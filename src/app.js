@@ -13,6 +13,7 @@ import { identifyInstaller, installerMessage } from './format/installers.js';
 import { telemetry } from './runtime/telemetry.js';
 import { windowSize, drawFrameStill, computeView } from './runtime/render.js';
 import { t, getLang, setLang, onLangChange, applyDom, errText, APP_NAME } from './i18n.js';
+import { formatControls } from './runtime/controls-info.js';
 
 const $ = (sel) => document.querySelector(sel);
 const logEl = $('#log');
@@ -166,6 +167,7 @@ function findGames(sources) {
 }
 
 let gameList = [];
+let currentEntry = null; // game list entry of the loaded game (frame list heading)
 let currentSources = []; // every file of the current selection (bank/.gam lookup)
 let currentGameSrc = null; // source of the loaded game (ExecuteFixedProgram)
 
@@ -237,6 +239,13 @@ function renderGameList(active) {
     div.onclick = () => { showMessage(''); loadGame(g, { autostart: true }); };
     box.appendChild(div);
   }
+  keepRows(box);
+}
+
+// a scrolling list keeps up to 4 rows when the sidebar runs out of height
+function keepRows(box) {
+  const n = box.children.length;
+  box.style.minHeight = `${Math.min(n, 4) * (box.firstElementChild?.offsetHeight || 29)}px`;
 }
 
 // Game list clicks load one after another; a load that is overtaken by a
@@ -256,6 +265,7 @@ async function loadGameNow(g, { autostart = true } = {}) {
   let lastError = null;
   for (const src of tries) {
     let buf;
+    currentEntry = g;
     try {
       buf = await src.read();
     } catch (e) {
@@ -437,6 +447,7 @@ function setGame(gd) {
     list.appendChild(div);
   });
   renderFrameNames();
+  keepRows(list);
   fitCanvas();
   if (gd.frames.length) selectFrame(0);
   updateUi();
@@ -466,6 +477,11 @@ function renderGameInfo() {
 
 function renderFrameNames() {
   if (!game) return;
+  // in a collection the heading names the game the frames belong to
+  const title = currentEntry && gameList.includes(currentEntry) && gameList.length > 1
+    ? t('ui.framesOf', { game: currentEntry.title }) : t('ui.frames');
+  $('#frames-title').textContent = title;
+  $('#frames-title').title = title;
   document.querySelectorAll('#framelist .entry').forEach((div, i) => {
     const f = game.frames[i];
     if (f) div.textContent = `${i + 1}. ${f.name || t('info.unnamedFrame')}`;
@@ -473,7 +489,11 @@ function renderFrameNames() {
 }
 
 function markFrame(i) {
-  document.querySelectorAll('#framelist .entry').forEach((el, j) => el.classList.toggle('active', j === i));
+  document.querySelectorAll('#framelist .entry').forEach((el, j) => {
+    const was = el.classList.contains('active');
+    el.classList.toggle('active', j === i);
+    if (j === i && !was) el.scrollIntoView?.({ block: 'nearest' });
+  });
 }
 
 function selectFrame(i) {
@@ -581,6 +601,8 @@ function updateUi() {
   setButton('#btn-pause', isPaused() ? '▶' : '⏸', isPaused() ? 'ui.resume' : 'ui.pause');
   $('#btn-pause').classList.toggle('on', isPaused());
   $('#btn-restart').disabled = !has;
+  $('#btn-keys').disabled = !has;
+  $('#btn-keys').classList.toggle('on', controls.open);
   setButton('#btn-sound', settings.muted ? '🔇' : '🔊', settings.muted ? 'ui.soundOff' : 'ui.soundOn');
   $('#btn-sound').classList.toggle('on', settings.muted);
   $('#sel-scale').value = settings.scale;
@@ -589,6 +611,77 @@ function updateUi() {
     currentFrame = runtime.frameIndex;
     markFrame(currentFrame);
   }
+  if (controls.open) {
+    blockGameInput();
+    if (controls.game !== game || controls.frame !== controlsFrame()) renderControls();
+  }
+}
+
+// ------------------------------------------------------- controls overlay
+// "Tastenbelegung": keys, mouse actions, controls and menu shortcuts of the
+// current frame and of the whole game (runtime/controls-info.js). While it
+// is open the game pauses and gets no keyboard input; Esc, the button again
+// or a click beside the panel closes it.
+const controls = { open: false, game: null, frame: -1, paused: false };
+const controlsFrame = () => (runtime && runtime.frameIndex >= 0 ? runtime.frameIndex : Math.max(0, currentFrame));
+
+function blockGameInput() {
+  const input = runtime?.input;
+  if (!input || !input.enabled) return;
+  input.enabled = false;
+  input._releaseAll?.();
+  input.pressed?.clear?.();
+}
+
+function renderControls() {
+  const body = $('#controls .ci-body');
+  if (!game) { body.innerHTML = ''; return; }
+  const fi = controlsFrame();
+  controls.game = game;
+  controls.frame = fi;
+  let info;
+  try {
+    info = formatControls(game, fi);
+  } catch (e) {
+    telemetry.error('controls', e);
+    body.innerHTML = `<p>${esc(t('ci.none'))}</p>`;
+    return;
+  }
+  const table = (rows) => {
+    let h = '';
+    for (const cat of ['keys', 'mouse', 'controls', 'menu']) {
+      const list = rows.filter((r) => r.cat === cat);
+      if (!list.length) continue;
+      h += `<h4>${esc(t(`ci.cat.${cat}`))}</h4><table>${list.map((r) => `<tr><td class="in">${esc(r.input)}</td>`
+        + `<td class="fx">${esc(r.effect)}${r.where ? `<small>${esc(r.where)}</small>` : ''}</td></tr>`).join('')}</table>`;
+    }
+    return h || `<p>${esc(t('ci.none'))}</p>`;
+  };
+  const f = game.frames[fi];
+  const name = `${fi + 1}. ${f?.name || t('info.unnamedFrame')}`;
+  const whole = game.frames.length > 1 ? info.game : info.game.filter((r) => r.cat === 'menu');
+  body.innerHTML = `<h3 class="ci-frame">${esc(t('ci.thisFrame', { frame: name }))}</h3>${table(info.frame)}`
+    + (whole.length || game.frames.length > 1 ? `<h3 class="ci-game">${esc(t('ci.wholeGame'))}</h3>${table(whole)}` : '')
+    + `<p class="ci-foot">${info.gamepad ? `${esc(t('ci.gamepad'))}<br>` : ''}${esc(t('ci.note'))}</p>`;
+}
+
+function setControlsOpen(open) {
+  if (open && !game) return;
+  if (open === controls.open) return;
+  controls.open = open;
+  $('#controls').hidden = !open;
+  if (open) {
+    renderControls();
+    $('#controls .ci-body').scrollTop = 0;
+    blockGameInput();
+    if (runtime?.running && !runtime.ended && !isPaused()) { controls.paused = true; setPaused(true); }
+  } else {
+    if (runtime?.input) runtime.input.enabled = true;
+    if (controls.paused && isPaused()) setPaused(false);
+    controls.paused = false;
+    focusGame();
+  }
+  updateUi();
 }
 let lastEnded = false;
 setInterval(() => {
@@ -669,6 +762,16 @@ $('#sel-scale').addEventListener('change', (e) => {
   focusGame();
 });
 $('#btn-full').addEventListener('click', toggleFullscreen);
+$('#btn-keys').addEventListener('click', () => setControlsOpen(!controls.open));
+$('#ci-close').addEventListener('click', () => setControlsOpen(false));
+$('#controls').addEventListener('click', (e) => { if (e.target === e.currentTarget) setControlsOpen(false); });
+// Esc closes the overlay (before the game's own keyboard handler sees it)
+window.addEventListener('keydown', (e) => {
+  if (!controls.open || e.key !== 'Escape') return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  setControlsOpen(false);
+}, true);
 $('#sel-lang').addEventListener('change', (e) => { setLang(e.target.value, { persist: true }); focusGame(); });
 $('#btn-side').addEventListener('click', () => { document.body.classList.toggle('no-sidebar'); fitCanvas(); });
 $('#btn-log').addEventListener('click', () => { document.body.classList.toggle('no-log'); fitCanvas(); });
@@ -755,6 +858,8 @@ telemetry.ui = {
   restart: () => play(0),
   setMuted(m) { settings.muted = !!m; applyMute(); updateUi(); },
   fit: fitCanvas,
+  setControlsOpen,
+  controlsOpen: () => controls.open,
 };
 // playfield -> page (CSS px) coordinates of the current view
 telemetry.frameToClient = (x, y) => {
@@ -835,6 +940,7 @@ function applyLang() {
   setPageTitle(false);
   renderGameInfo();
   renderFrameNames();
+  if (controls.open) renderControls();
   if (messageText) $('#message span').textContent = messageText();
   for (const line of logEl.children) if (line._text) line.textContent = line._text();
   updateUi();

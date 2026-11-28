@@ -197,9 +197,34 @@ abspielen/anhalten (cotncc).
 
 Leiste oben: Spielen (ausgewählter Frame), Pause/Weiter, Neustart, Ton an/aus,
 Skalierung (ganzzahlig / Fenster füllen / Originalgröße), Vollbild (Esc
-beendet), Seitenleiste und Protokoll ein/aus, Sprache „DE / EN“. Einstellungen bleiben im Browser
+beendet), Tastenbelegung (⌨), Seitenleiste und Protokoll ein/aus, Sprache „DE / EN“. Einstellungen bleiben im Browser
 gespeichert. In schmalen Fenstern zeigen die Knöpfe nur ihr Symbol (Name im
-Tooltip), damit die Leiste einzeilig bleibt.
+Tooltip), damit die Leiste einzeilig bleibt (⌨ schon unter 1500 px).
+
+Seitenleiste: Bei einer Sammlung steht unter der Spieleliste die Frameliste
+des gewählten Spiels („Frames von …“); beide scrollen für sich und teilen
+sich die Höhe im Verhältnis ihrer Länge (je mindestens 4 Zeilen, `keepRows`).
+
+**Tastenbelegung** (`src/runtime/controls-info.js`, ohne DOM; Einblendung in
+`app.js`): `analyzeControls(game)` liest je Frame die Event-Tabelle
+(Fusion `eventsData`, Altformate `parsedEvents`) und sammelt Eingaben –
+`PlayerKeyPressed/Down` (Bitmaske über `header.controls[p].keys` zu Tasten),
+`KeyPressed/KeyDown` (Tasten einer Zeile = Kombination), „beliebige Taste“,
+Mausklicks auf Objekte/Zonen, Maus über Objekt/Zone, Maustaste halten,
+Mausrad, Mauspositions-Ausdrücke, Frage-Objekte (`AnswerTrue/False/Matches`),
+Knöpfe/Listen/Eingabefelder der Erweiterungen – sowie die Bewegungen der
+Objekte im Frame (8 Richtungen mit den benutzten Richtungen, Plattform mit
+Sprungtaste nach `control`, Rennwagen, Maus) und die Menükürzel (nur bei
+angezeigter Menüleiste, Wirkung aus `MenuSelected` bzw. dem Standardbefehl).
+Wirkung einer Zeile: Framewechsel (über `frameIndexForHandle`), Neustart,
+Beenden, Pause, reine Ton-Aktionen; sonst „wird abgefragt“; hängt die Zeile
+von weiteren Bedingungen ab: „(je nach Spielsituation)“. Ausgelassen: Zeilen
+ohne Wirkung (Skip/SkipMonitor), mit `Never`, verneinte Eingaben, Gruppen,
+die inaktiv starten und im Frame nie aktiviert werden. Spielernamen nur bei
+mehr als einem Spieler. `formatControls(game, frame)` liefert die Zeilen in
+der Oberflächensprache. Solange die Einblendung offen ist, pausiert das Spiel
+und `input.enabled` ist aus (Esc, der Knopf oder ein Klick daneben
+schließt sie). Test: `test/controls-info.test.mjs`.
 
 ### Sprache (de/en)
 
@@ -326,6 +351,8 @@ node test/extensions.test.mjs [/k]       # VFS/INI, Erweiterungsdaten, kcpop-Hal
                                           # vam, MQbeta1 (headless)
 node test/apps.test.mjs [/k]             # Menüleiste, Unteranwendung, Programmstart, AVI,
                                           # MCI-Status, Ini Plus (sf2, ucp, nepro, pdo, wavedit, scombat)
+node test/controls-info.test.mjs [/k]    # Tastenbelegung aus den Spieldaten (Sonic 3D, South Pong,
+                                          # Kenny's Quest, Tic-Tac-Cartman, PacMan, mcad, tote Zeilen)
 node test/oldformat.test.mjs [/k] [--parse-only] [--seconds S] [filter…]
                                           # TGF/CnC/MMF1-Kandidaten unter tgf/, relive/, silkys/,
                                           # knp/, kgames/ klassifizieren, parsen, jeden Frame anspielen
@@ -407,7 +434,11 @@ Fokusverlust. Sprache: Browser auf en-US bzw. de-DE (CDP
 Deutsch; der Wechsel über das Auswahlfeld wirkt sofort, ohne das laufende
 Spiel anzuhalten, und bleibt nach Neuladen; die Leiste bleibt bei 720–1280 px
 einzeilig (darunter nie mehr Reihen auf Englisch als auf Deutsch), nichts wird
-abgeschnitten. Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
+abgeschnitten. Tastenbelegung: Knopf öffnet/schließt (auch Esc), Sonic 3D
+Frame 1 zeigt „S (Feuer 2)“ -> „nächster Bildschirm“, Tasten erreichen das
+Spiel bei offener Einblendung nicht, danach wieder; Sammlung: Spieleliste und
+darunter „Frames von …“, auch bei langen Listen in niedrigen Fenstern.
+Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
 
 ## Referenzen
 

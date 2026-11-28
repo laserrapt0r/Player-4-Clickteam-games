@@ -9,6 +9,11 @@
 //   - Tastatur: VK-Codes, Seitenmodifier, Loslassen bei Fokusverlust
 //   - Erweiterungs-Steuerelemente (HTML über dem Canvas): Lage in allen
 //     Skalierungen, verschoben und im Vollbild; Tippen erreicht das Spiel nicht
+//   - Tastenbelegung (⌨): Knopf öffnet/schließt die Einblendung (auch Esc),
+//     Inhalt für Sonic 3D (Frame 1 wartet auf Feuer 2 = S), Tasten erreichen
+//     das Spiel nicht, solange sie offen ist; danach wieder
+//   - Sammlung: Spieleliste und darunter die Frameliste des gewählten Spiels
+//     („Frames of …“), beide auch bei langen Listen sichtbar und scrollbar
 //   - Sprache: automatisch (en-US/de-DE), manueller Wechsel sofort und ohne
 //     Spielunterbrechung, bleibt nach Neuladen, Leiste bricht nicht um
 //   - nach schnellen Spielwechseln, Doppelklicks, Neustart, Pause und
@@ -48,7 +53,9 @@ class CDP {
         this.pending.delete(m.id);
         if (m.error) p.rej(new Error(`${p.method}: ${m.error.message}`)); else p.res(m.result);
       } else if (m.method === 'Runtime.exceptionThrown') {
-        this.events.push(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
+        const d = m.params.exceptionDetails || {};
+        const f = d.stackTrace?.callFrames?.[0];
+        this.events.push(`${d.exception?.description || d.text}${f ? ` @ ${f.functionName || '?'} ${String(f.url).split('/').pop()}:${f.lineNumber + 1}` : ''}`);
       }
     };
     return new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = () => rej(new Error('ws')); });
@@ -274,6 +281,8 @@ async function main() {
   const pong = `${opt.corpus}/South Pong/pong.exe`;
   await setFiles('#fileinput', [pong]);
   ok(await waitFor(running), 'Einzelne EXE (South Pong) laden + Spiel läuft');
+  const ft = await evalJs('({ t: document.querySelector("#frames-title").textContent, n: document.querySelectorAll("#framelist .entry").length, list: getComputedStyle(document.querySelector("#gamelist-wrap")).display })');
+  ok(ft.t === 'Frames' && ft.n === 5 && ft.list === 'none', `Einzelspiel: Überschrift „${ft.t}“, ${ft.n} Frames, keine Spieleliste`);
   await sleep(800);
   await screenshot('01-pong');
   const t1 = await evalJs('__knp.ticks'); await sleep(500);
@@ -370,6 +379,28 @@ async function main() {
     await evalJs('document.querySelectorAll("#gamelist .entry")[1].click()');
     ok(await waitFor(running), 'Spiel aus der Liste startet');
     await screenshot('03-zipwahl');
+    // collection: game list, below it the frame list of the chosen game
+    const side = `(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const gl = document.querySelector('#gamelist'), fl = document.querySelector('#framelist'), sb = r('#sidebar');
+      return { games: gl.children.length, frames: fl.children.length, want: __knp.game?.frames, title: document.querySelector('#frames-title').textContent,
+        active: document.querySelector('#gamelist .entry.active')?.textContent, glH: gl.clientHeight, flH: fl.clientHeight,
+        glScroll: gl.scrollHeight > gl.clientHeight + 1, flScroll: fl.scrollHeight > fl.clientHeight + 1,
+        order: r('#framelist').top >= r('#gamelist').bottom, inside: r('#framelist').bottom <= sb.bottom + 1 && r('#gamelist').bottom <= sb.bottom + 1,
+        row: fl.firstElementChild?.offsetHeight || 0 }; })()`;
+    const c0 = await evalJs(side);
+    ok(c0.games === 2 && c0.frames === c0.want && c0.frames > 0 && c0.order && c0.inside && c0.glH > 0 && c0.flH > 0
+      && (c0.title === `Frames of ${c0.active}` || c0.title === `Frames von ${c0.active}`), `Sammlung: ${c0.games} Spiele, darunter „${c0.title}“ mit ${c0.frames} Frames`);
+    // long lists in a low window: both stay visible (>= 2 rows) and scroll on their own
+    await evalJs(`(() => { for (const s of ['#gamelist', '#framelist']) { const b = document.querySelector(s); const e = b.firstElementChild;
+      for (let i = 0; i < 80; i++) { const c = e.cloneNode(true); c.classList.remove('active'); c.dataset.clone = '1'; b.appendChild(c); } } })()`);
+    await viewport(1280, 560);
+    await sleep(150);
+    const c1 = await evalJs(side);
+    await screenshot('03b-lange-listen');
+    ok(c1.glScroll && c1.flScroll && c1.glH >= 2 * c1.row && c1.flH >= 2 * c1.row && c1.order && c1.inside,
+      `lange Listen bei 560 px Höhe: Spiele ${c1.glH} px, Frames ${c1.flH} px, beide scrollbar, nichts ragt heraus`);
+    await evalJs('document.querySelectorAll("[data-clone]").forEach((e) => e.remove())');
+    await viewport(1280, 900);
 
     // 8b. one live runtime after fast switches: double clicks in the game
     // list (two loads at once), double "play", restart, pause, tab switches
@@ -448,6 +479,61 @@ async function main() {
     }
   } else {
     ok(false, 'mcad (Steuerelemente) nicht geladen');
+  }
+
+  // 12. controls overlay ("Tastenbelegung"): Sonic 3D (Klik & Play
+  // installer folder), frame 1 waits for fire 2 = S
+  const sonic = `${opt.corpus.replace(/\/sp\/SPGames_knp\/?$/, '')}/kgames/sonic3d`;
+  await setFiles('#dirinput', [sonic]).catch((e) => console.log(`(Ordner-Upload: ${e.message})`));
+  if (await waitFor(`${running} && /sonic/i.test(__knp.game?.name || '') && __knp.frameIndex === 0`, 15000)) {
+    const kb = await evalJs('(() => { const b = document.querySelector("#btn-keys").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()');
+    const ov = `(() => { const o = document.querySelector('#controls'); const td = o.querySelector('.ci-body table td');
+      return { open: !o.hidden && o.getBoundingClientRect().height > 0, first: td?.textContent, fx: td?.nextElementSibling?.textContent,
+        frameRows: (() => { const h = o.querySelector('.ci-game'); let n = 0; for (let e = o.querySelector('.ci-frame'); e && e !== h; e = e.nextElementSibling) n += e.querySelectorAll('tr').length; return n; })(),
+        game: !!o.querySelector('.ci-game'), paused: __knp.ui.isPaused(), on: document.querySelector('#btn-keys').classList.contains('on') }; })()`;
+    await click(kb.x, kb.y);
+    await sleep(150);
+    const o1 = await evalJs(ov);
+    await screenshot('07-tastenbelegung');
+    ok(o1.open && o1.on && o1.paused, `Knopf „Tastenbelegung“ öffnet die Einblendung (Spiel pausiert: ${o1.paused})`);
+    ok(/^S \((fire|Feuer) 2\)$/.test(o1.first || '') && /next screen|nächster Bildschirm/.test(o1.fx || '') && o1.frameRows === 1 && o1.game,
+      `Inhalt Sonic 3D, erster Bildschirm: „${o1.first}“ -> „${o1.fx}“ (${o1.frameRows} Zeile), Abschnitt „ganzes Spiel“ vorhanden`);
+    await key('rawKeyDown', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await key('rawKeyDown', { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    const blocked = await evalJs('({ down: __knp.runtime.input.down.size, pressed: __knp.runtime.input.pressed.size, frame: __knp.frameIndex })');
+    await key('keyUp', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await key('keyUp', { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    ok(blocked.down === 0 && blocked.pressed === 0 && blocked.frame === 0, `Tasten bei offener Einblendung erreichen das Spiel nicht (gehalten ${blocked.down}, gedrückt ${blocked.pressed})`);
+    await key('rawKeyDown', { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await key('keyUp', { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(150);
+    const o2 = await evalJs(ov);
+    const t2 = await evalJs('__knp.ticks'); await sleep(300);
+    ok(!o2.open && !o2.on && !o2.paused && (await evalJs('__knp.ticks')) > t2 && (await evalJs('__knp.runtime.input.enabled')), 'Esc schließt die Einblendung, Spiel läuft weiter');
+    await click(kb.x, kb.y); await sleep(150);
+    const o3 = (await evalJs(ov)).open;
+    await click(kb.x, kb.y); await sleep(150);
+    ok(o3 && !(await evalJs(ov)).open, 'erneuter Klick auf den Knopf schließt die Einblendung');
+    // now S reaches the game again: fire 2 -> next screen
+    await key('rawKeyDown', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await sleep(120);
+    await key('keyUp', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    ok(await waitFor('__knp.frameIndex === 1', 3000), `nach dem Schließen wirkt S wieder (Frame ${(await evalJs('__knp.frameIndex')) + 1})`);
+    // the open overlay follows a frame change and narrow windows
+    await evalJs('__knp.ui.setControlsOpen(true)');
+    await sleep(500);
+    const o4 = await evalJs(ov);
+    await viewport(420, 700);
+    await sleep(150);
+    const narrow = await evalJs(`(() => { const p = document.querySelector('#controls .ci-panel').getBoundingClientRect();
+      return { w: Math.round(p.width), fits: p.left >= 0 && p.right <= innerWidth + 1, overflow: document.documentElement.scrollWidth > innerWidth }; })()`);
+    await screenshot('07b-tastenbelegung-schmal');
+    await viewport(1280, 900);
+    ok(o4.open && /(A|S) \((fire|Feuer) \d\)/.test(o4.first || '') && narrow.fits && !narrow.overflow,
+      `Einblendung zeigt Frame 2 („${o4.first}“ -> „${o4.fx}“), passt bei 420 px (${narrow.w} px breit)`);
+    await evalJs('__knp.ui.setControlsOpen(false)');
+  } else {
+    ok(false, 'Sonic 3D (Tastenbelegung) nicht geladen');
   }
 
   await languageChecks(pong);

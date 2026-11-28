@@ -20,7 +20,7 @@ server: everything is a single HTML file.
    from a release — a double-click is enough, it works offline via `file://`.
 2. Drop a game onto the window, or use “choose file” / “choose folder”:
    - a game folder or a `.zip` (sub-folders and several games are fine — a
-     list appears on the left),
+     list appears on the left, with the frames of the chosen game below it),
    - single files: `.exe`, `.ccn`, `.mfa`, `.gam`, `.cca`, `.scr`,
    - original installers (`setup.exe` + `setup.bin` + `.dat`, Setup Factory,
      Clickteam self-extractors) are unpacked in the browser.
@@ -29,7 +29,10 @@ server: everything is a single HTML file.
    can be switched with the small “DE / EN” selector in the top bar; the
    choice is remembered. Controls: pause/resume, restart, sound on/off,
    scaling (integer, fit, original size) and full screen. Mouse, keyboard and gamepad work as in the
-   original; keys use the game’s own player controls.
+   original; keys use the game’s own player controls. The **⌨ Controls**
+   button shows which keys, mouse actions, controls and menu shortcuts the
+   game reads — for the current screen and the whole game, with their effect
+   where the game data tells it (e.g. “next screen”).
 
 Your files never leave your computer — they are only read locally by the
 browser. Saves (INI files, high scores) are kept in the browser’s local

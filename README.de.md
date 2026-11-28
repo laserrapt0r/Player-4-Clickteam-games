@@ -23,7 +23,8 @@ HTML-Datei.
    offline über `file://`.
 2. Ein Spiel auf das Fenster ziehen oder „Datei wählen“ / „Ordner wählen“:
    - Spieleordner oder `.zip` (Unterordner und mehrere Spiele sind möglich –
-     links erscheint dann eine Auswahlliste),
+     links erscheint dann eine Auswahlliste, darunter die Frames des
+     gewählten Spiels),
    - einzelne Dateien: `.exe`, `.ccn`, `.mfa`, `.gam`, `.cca`, `.scr`,
    - originale Installer (`setup.exe` + `setup.bin` + `.dat`, Setup Factory,
      Clickteam-Selbstentpacker) werden im Browser entpackt.
@@ -34,7 +35,10 @@ HTML-Datei.
    Bedienung: Pause/Weiter, Neustart, Ton an/aus, Skalierung (ganzzahlig,
    Fenster füllen, Originalgröße) und Vollbild. Maus, Tastatur und Gamepad
    funktionieren wie im Original; die Tasten folgen der Spielerbelegung des
-   jeweiligen Spiels.
+   jeweiligen Spiels. Der Knopf **⌨ Tastenbelegung** zeigt, welche Tasten,
+   Mausaktionen, Steuerelemente und Menükürzel das Spiel abfragt – für den
+   aktuellen Bildschirm und das ganze Spiel, mit der Wirkung, soweit sie
+   sich aus den Spieldaten ablesen lässt (z. B. „nächster Bildschirm“).
 
 Deine Dateien verlassen den Rechner nicht – der Browser liest sie nur lokal.
 Spielstände (INI-Dateien, Bestenlisten) liegen im lokalen Speicher des

@@ -128,6 +128,10 @@ export class Audio {
   // ------------------------------------------------------------- context
 
   ensureContext() {
+    // after dispose() the runtime is gone: late timers/callbacks of the old
+    // game must not touch (or recreate) a context
+    if (this.disposed) return null;
+    if (this.ctx && this.ctx.state === 'closed') this.ctx = null;
     if (!this.ctx) {
       try { this.ctx = this.createContext(); } catch (e) {
         this.reportOnce('ctx', () => this.log(t('rt.audioNoCtx', { detail: e.message })));
@@ -190,6 +194,8 @@ export class Audio {
     if (this.ownsContext && this.ctx && this.ctx.state !== 'closed') {
       try { this.ctx.close()?.catch?.(() => {}); } catch { /* noop */ }
     }
+    this.disposed = true;
+    if (this.ownsContext) this.ctx = null;
   }
 
   reportOnce(key, fn) {
