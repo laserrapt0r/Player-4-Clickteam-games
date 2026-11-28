@@ -27,6 +27,7 @@ import { ByteReader } from './bytereader.js';
 import { decodeToRGBA, decodeFlags } from './loaders/imagebank.js';
 import { convertOldEvents } from './oldevents.js';
 import { convertOldExtensionData } from './oldext.js';
+import { tError } from '../i18n.js';
 
 export const TGF_VERSION = 0x0207;
 const SIGNATURES = { GAME: 'cnc', PAME: 'cnc', GAPP: 'tgf', PAPP: 'tgf' };
@@ -119,7 +120,7 @@ function levelBlocks(level) {
     }
     if (ok) return { start, blocks: out };
   }
-  throw new Error('tgf: Level-Blöcke nicht lesbar');
+  throw tError('tgf: ', 'fmt.tgfLevelBlocks');
 }
 
 // ---------------------------------------------------------------- palette
@@ -692,14 +693,14 @@ const levelKey = (level, index) => ((level + 1) << 16) | (index & 0x7fff);
 
 export function parseTgf(u8, { name: fileName = '' } = {}) {
   const family = tgfFamily(u8);
-  if (family === 'knp') throw new Error('tgf: Klik & Play 1 (Version 0x0126) wird noch nicht unterstützt');
-  if (!family) throw new Error('tgf: keine TGF/CnC-Spieldatei (Version 0x0207)');
+  if (family === 'knp') throw tError('tgf: ', 'fmt.tgfKnp1');
+  if (!family) throw tError('tgf: ', 'fmt.tgfNotGame');
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const magic = magicOf(u8);
   const levelCount = dv.getUint16(0x15c, true);
   const segStart = 0x166 + 4 * levelCount;
   const segs = walkChain(u8, segStart, u8.length);
-  if (!segs) throw new Error('tgf: Segmentkette nicht lesbar');
+  if (!segs) throw tError('tgf: ', 'fmt.tgfSegments');
   const seg = (id) => segs.find((s) => s.id === id)?.data || null;
 
   const mode = dv.getUint16(0xf6, true);
@@ -843,7 +844,7 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     }
     gd.frames.push(frame);
   });
-  if (!gd.frames.length) throw new Error('tgf: keine Level gefunden');
+  if (!gd.frames.length) throw tError('tgf: ', 'fmt.tgfNoLevels');
   return gd;
 }
 

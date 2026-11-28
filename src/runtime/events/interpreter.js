@@ -12,6 +12,7 @@ import { Evaluator, compareValues } from './expressions.js';
 import { telemetry } from '../telemetry.js';
 import * as collisionModule from '../collision.js';
 import { extensionFor } from '../extensions.js';
+import { t } from '../../i18n.js';
 
 const OR_NONE = 0;
 const OR_LOGICAL = 1;
@@ -605,7 +606,7 @@ export class EventInterpreter {
       const key = `group${group.index}:${err.message}`;
       if (!this.loggedErrors.has(key)) {
         this.loggedErrors.add(key);
-        this.rt.log?.(`Events: Fehler in Gruppe ${group.index + 1}: ${err.message}`);
+        this.rt.log?.(t('rt.groupError', { n: group.index + 1, detail: err.message }));
       }
     } finally {
       this.groupDepth--;

@@ -15,6 +15,7 @@
 
 import { explode } from './blast.js';
 import { peOverlayStart } from './installers.js';
+import { tError } from '../i18n.js';
 
 const SIG = [0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6];
 
@@ -49,10 +50,10 @@ function unpack(data, size, crc, name) {
   } else if (size === data.length) {
     out = data;
   } else {
-    throw new Error(`Setup Factory: ${name} hat ein unbekanntes Packformat`);
+    throw tError('Setup Factory: ', 'fmt.sfPacking', { name });
   }
-  if (size >= 0 && out.length !== size) throw new Error(`Setup Factory: ${name} hat ${out.length} statt ${size} Bytes`);
-  if (crc && crc32(out) !== crc) throw new Error(`Setup Factory: Prüfsumme von ${name} falsch`);
+  if (size >= 0 && out.length !== size) throw tError('Setup Factory: ', 'fmt.sizeMismatch', { name, n: out.length, size });
+  if (crc && crc32(out) !== crc) throw tError('Setup Factory: ', 'fmt.sfChecksum', { name });
   return out;
 }
 
@@ -86,13 +87,13 @@ function scriptFiles(script) {
     for (let k = 0; k < cls.length; k++) if (script[i + k] !== cls.charCodeAt(k)) continue outer;
     if (dv.getUint16(i - 2, true) === cls.length && dv.getUint16(i - 6, true) === 0xffff) { at = i; break; }
   }
-  if (at < 0) throw new Error('Setup Factory: keine Dateiliste im Skript');
+  if (at < 0) throw tError('Setup Factory: ', 'fmt.sfNoList');
   const count = dv.getUint16(at - 8, true);
   const files = [];
   let p = at + cls.length;
   for (let n = 0; n < count; n++) {
     const r = readRecord(script, dv, p);
-    if (!r) throw new Error(`Setup Factory: Dateieintrag ${n + 1} unlesbar`);
+    if (!r) throw tError('Setup Factory: ', 'fmt.sfEntryUnreadable', { n: n + 1 });
     const base = r.src.split(/[\\/]/).pop();
     const app = /^%AppDir%(\\|$)/i.test(r.dest);
     const dir = app ? r.dest.replace(/^%AppDir%\\?/i, '').replace(/\\/g, '/') : null;
@@ -103,7 +104,7 @@ function scriptFiles(script) {
     for (let q = r.end; q + 2 < script.length; q++) {
       if (script[q + 1] === 0x80 && readRecord(script, dv, q + 2)) { next = q + 2; break; }
     }
-    if (next < 0) throw new Error(`Setup Factory: Dateieintrag ${n + 2} nicht gefunden`);
+    if (next < 0) throw tError('Setup Factory: ', 'fmt.sfEntry', { n: n + 2 });
     p = next;
   }
   return files;
@@ -113,34 +114,34 @@ function scriptFiles(script) {
 // files: the installed files; dir is the folder below %AppDir% (null for
 // system/Windows folders).
 export function readSetupFactory(u8) {
-  if (!isSetupFactory(u8)) throw new Error('kein Setup-Factory-Installer');
+  if (!isSetupFactory(u8)) throw tError('', 'fmt.notSf');
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let p = peOverlayStart(u8) + 7;
   const n = u8[p++];
   const setupFiles = [];
   let script = null;
   for (let i = 0; i < n; i++) {
-    if (p + 24 > u8.length) throw new Error('Setup Factory: Kopf abgeschnitten');
+    if (p + 24 > u8.length) throw tError('Setup Factory: ', 'fmt.headerTruncated');
     let name = '';
     for (let k = 0; k < 16 && u8[p + k]; k++) name += String.fromCharCode(u8[p + k]);
     const comp = dv.getUint32(p + 16, true);
     const crc = dv.getUint32(p + 20, true);
     p += 24;
-    if (p + comp > u8.length) throw new Error(`Setup Factory: ${name} abgeschnitten`);
+    if (p + comp > u8.length) throw tError('Setup Factory: ', 'fmt.truncated', { name });
     setupFiles.push({ name, size: comp });
     if (name.toLowerCase() === 'irsetup.dat') script = unpack(u8.subarray(p, p + comp), -1, crc, name);
     p += comp;
   }
-  if (!script) throw new Error('Setup Factory: irsetup.dat fehlt');
+  if (!script) throw tError('Setup Factory: ', 'fmt.missing', { what: 'irsetup.dat' });
   const list = scriptFiles(script);
   const files = [];
   for (const f of list) {
-    if (p + f.comp > u8.length) throw new Error(`Setup Factory: ${f.name} abgeschnitten`);
+    if (p + f.comp > u8.length) throw tError('Setup Factory: ', 'fmt.truncated', { name: f.name });
     const data = u8.subarray(p, p + f.comp);
     p += f.comp;
     let cache = null;
     files.push({ name: f.name, dir: f.dir, dest: f.dest, size: f.size, extract: () => (cache ||= unpack(data, f.size, f.crc, f.name)) });
   }
-  if (p !== u8.length) throw new Error(`Setup Factory: ${u8.length - p} Bytes nach den Dateien`);
+  if (p !== u8.length) throw tError('Setup Factory: ', 'fmt.sfTrailing', { n: u8.length - p });
   return { setupFiles, files };
 }

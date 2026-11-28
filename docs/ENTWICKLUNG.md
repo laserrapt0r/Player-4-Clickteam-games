@@ -197,8 +197,36 @@ abspielen/anhalten (cotncc).
 
 Leiste oben: Spielen (ausgewählter Frame), Pause/Weiter, Neustart, Ton an/aus,
 Skalierung (ganzzahlig / Fenster füllen / Originalgröße), Vollbild (Esc
-beendet), Seitenleiste und Protokoll ein/aus. Einstellungen bleiben im Browser
-gespeichert. Die Tastatur geht an das Spiel (Windows-VK-Codes, auch
+beendet), Seitenleiste und Protokoll ein/aus, Sprache „DE / EN“. Einstellungen bleiben im Browser
+gespeichert. In schmalen Fenstern zeigen die Knöpfe nur ihr Symbol (Name im
+Tooltip), damit die Leiste einzeilig bleibt.
+
+### Sprache (de/en)
+
+`src/i18n.js` enthält das Wörterbuch (`DE`, `EN`) und `t(key, params)`
+(Platzhalter `{name}`). Sprache: `?lang=de|en` (Test-Hook) > manuelle Wahl
+(localStorage `knp-player-lang`) > Browsersprachen (`navigator.languages`, eine
+beginnt mit `de` -> Deutsch) > Englisch. Ein Wechsel (`setLang`) ruft die
+`onLangChange`-Abonnenten auf: `app.js` setzt alles neu (statisches HTML,
+Spielinfo, Frameliste, Meldung, Protokollzeilen, `<html lang>`, Seitentitel),
+ein offenes Meldungsfenster tauscht seine Standardknöpfe; das Spiel läuft
+ungestört weiter.
+
+Neuen Text hinzufügen:
+
+1. Schlüssel in `DE` **und** `EN` eintragen (gleiche Platzhalter; prüft
+   `test/i18n.test.mjs`, ebenso dass jeder benutzte Schlüssel existiert).
+2. Im Code `t('bereich.name', { … })`. Statisches HTML: `data-i18n="key"`
+   (Text), `data-i18n-html` (Markup aus dem Wörterbuch), `data-i18n-title`
+   (Tooltip). Fehler aus `src/format`: `throw tError('tgf: ', 'fmt.…', {…})`
+   (Präfix bleibt, `errText(e)` rendert neu); Meldungen/Protokollzeilen, die
+   einem Sprachwechsel folgen sollen, als Funktion übergeben
+   (`showMessage(() => t(…))`, `log(() => t(…))`).
+3. Nicht übersetzt werden Texte aus den Spielen (Spieltexte, Menüs, Fragen
+   und Antworten); die Windows-Standardknöpfe der Meldungsfenster
+   (OK/Abbrechen/Ja/Nein, `btn.*`) folgen der Oberflächensprache. Tests mit
+   deutschen Texten setzen die Sprache fest (`setLang('de')`, im Szenario
+   `"lang": "de"`). Die Tastatur geht an das Spiel (Windows-VK-Codes, auch
 Ziffernblock, F-Tasten, linke/rechte Strg/Shift/Alt); bei Fokusverlust werden
 alle Tasten losgelassen. Spieler 1–4 nutzen die Tastenbelegung aus den
 Spieldaten; ein Gamepad steuert den jeweiligen Spieler (Steuerkreuz/Stick,
@@ -223,7 +251,7 @@ aber zeilenweise: Zeilen, deren Mitte in der Box liegt (mindestens die
 erste), bleiben samt Unterlängen ganz; weitere Zeilen bleiben verborgen.
 Ersatzschriften werden bei Bedarf horizontal gestaucht.
 
-Test-Hook: `index.html?game=<url>&autoplay=1&frame=N[&scale=int|fill|1][&seed=N]` lädt
+Test-Hook: `index.html?game=<url>&autoplay=1&frame=N[&scale=int|fill|1][&seed=N][&lang=de|en]` lädt
 Zip/EXE/MFA per fetch und startet optional sofort (Frame 1-basiert);
 `&with=a|b` lädt Nachbardateien mit, `&pick=main|Text` wählt bei mehreren
 Spielen das oberste bzw. das passende.
@@ -231,7 +259,7 @@ Spielen das oberste bzw. das passende.
 Laufzeitfehler, nicht implementierte Conditions/Actions/Expressions/Movements/
 Objekttypen/Extensions und Audio-Ereignisse; `__knp.snapshot()` gibt alles als
 JSON, `__knp.frameToClient(x, y)` rechnet Spielfeld- in Seitenkoordinaten um,
-`__knp.ui` steuert Pause/Skalierung/Ton.
+`__knp.ui` steuert Pause/Skalierung/Ton/Sprache (`setLang`, `getLang`).
 
 ## Aufbau
 
@@ -311,7 +339,9 @@ Score/Leben/Frames (`frames`, `notFrames`: 0-basiert; `minFrameStarts`/
 `moved`/`still` gegenüber der ersten Probe, `xMin`/`xMax`, `direction`/
 `directionNot`, Zählerwert `value`/`valueMin`/`valueMax`), Ton (`samplesMin`/`musicMin`:
 gestartete Sounds/Musikstücke). `"seed": N` macht
-`Math.random` reproduzierbar (Test-Hook `index.html?seed=N`). Nur im Browser-Sweep:
+`Math.random` reproduzierbar (Test-Hook `index.html?seed=N`), `"lang": "de"`
+legt die Oberflächensprache fest (`?lang=de`; nötig für `clickText` auf
+Ja/Nein usw.). Nur im Browser-Sweep:
 `clickText`/`dblclickText` (Erweiterungs-Steuerelement, Listeneintrag,
 Meldungsfenster-Knopf oder Menüeintrag nach Text ohne `&`/Kürzel bzw.
 Objektname), `type` (Text ins
@@ -372,7 +402,12 @@ in allen Skalierungen, verschoben und im Vollbild, Tippen ins Eingabefeld), klic
 Skalierungen, im Vollbild, bei zentriertem und bei gescrolltem Frame und
 prüft, dass der Klick in Spielfeldkoordinaten im Objekt landet; außerdem
 Menüklick -> Frame-Wechsel, Pause, VK-Codes und Tasten-Loslassen bei
-Fokusverlust. Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
+Fokusverlust. Sprache: Browser auf en-US bzw. de-DE (CDP
+`Emulation.setUserAgentOverride` mit `acceptLanguage`) ergibt Englisch bzw.
+Deutsch; der Wechsel über das Auswahlfeld wirkt sofort, ohne das laufende
+Spiel anzuhalten, und bleibt nach Neuladen; die Leiste bleibt bei 720–1280 px
+einzeilig (darunter nie mehr Reihen auf Englisch als auf Deutsch), nichts wird
+abgeschnitten. Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
 
 ## Referenzen
 

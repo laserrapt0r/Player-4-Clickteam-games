@@ -14,6 +14,7 @@
 
 import { inflateClick } from './inflate.js';
 import { peOverlayStart } from './installers.js';
+import { tError } from '../i18n.js';
 
 const CLS = 'CCompFileInfo';
 
@@ -37,23 +38,23 @@ const pstr = (u8, p) => { let s = ''; for (let i = 0; i < u8[p]; i++) s += Strin
 // -> { title, run, files: [{ name, size (packed), extract() }] }
 export function readClickInstall(u8) {
   const h = header(u8);
-  if (!h) throw new Error('kein Clickteam-Installer');
+  if (!h) throw tError('', 'fmt.notClickInstaller');
   const { o, t, dv, count } = h;
   let p = t + 12 + CLS.length;
   const files = [];
   for (let i = 0; i < count; i++) {
     if (i > 0) {
-      if ((dv.getUint16(p, true) & 0x8000) === 0) throw new Error(`Clickteam-Installer: Eintrag ${i + 1} fehlt`);
+      if ((dv.getUint16(p, true) & 0x8000) === 0) throw tError('Clickteam-Installer: ', 'fmt.entryMissing', { n: i + 1 });
       p += 2;
     }
-    if (p + 9 > u8.length) throw new Error('Clickteam-Installer: Liste abgeschnitten');
+    if (p + 9 > u8.length) throw tError('Clickteam-Installer: ', 'fmt.listTruncated');
     const name = pstr(u8, p + 9);
     p += 10 + name.length;
-    if (p + 16 > u8.length) throw new Error('Clickteam-Installer: Liste abgeschnitten');
+    if (p + 16 > u8.length) throw tError('Clickteam-Installer: ', 'fmt.listTruncated');
     const start = dv.getUint32(p + 8, true);
     const end = dv.getUint32(p + 12, true);
     p += 16;
-    if (start < 4 || end < start || o + end > t) throw new Error(`Clickteam-Installer: ${name} liegt außerhalb der Daten`);
+    if (start < 4 || end < start || o + end > t) throw tError('Clickteam-Installer: ', 'fmt.outsideData', { name });
     if (end === start) continue;
     const data = u8.subarray(o + start, o + end);
     let cache = null;
@@ -62,7 +63,7 @@ export function readClickInstall(u8) {
       extract: () => {
         if (!cache) {
           const r = inflateClick(data);
-          if (r.consumed !== data.length) throw new Error(`Clickteam-Installer: ${name} nicht vollständig entpackt`);
+          if (r.consumed !== data.length) throw tError('Clickteam-Installer: ', 'fmt.incomplete', { name });
           cache = r.data;
         }
         return cache;

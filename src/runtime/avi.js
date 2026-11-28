@@ -15,6 +15,8 @@
 // V1-Eintrag (jede Helligkeit 2×2 Pixel) oder vier V4-Einträge (je 2×2).
 // Alle Werte big-endian. Unkomprimierte DIBs (BI_RGB, 24 Bit) gehen auch.
 
+import { tError } from '../i18n.js';
+
 const fourcc = (u8, o) => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
 
 function chunks(u8, start, end, out) {
@@ -33,7 +35,7 @@ function chunks(u8, start, end, out) {
 }
 
 export function decodeAvi(u8) {
-  if (fourcc(u8, 0) !== 'RIFF' || fourcc(u8, 8) !== 'AVI ') throw new Error('keine AVI-Datei');
+  if (fourcc(u8, 0) !== 'RIFF' || fourcc(u8, 8) !== 'AVI ') throw tError('', 'fmt.notAvi');
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const all = chunks(u8, 12, u8.length, []);
   const avih = all.find((c) => c.id === 'avih');
@@ -51,7 +53,7 @@ export function decodeAvi(u8) {
     stream = n;
     break;
   }
-  if (!bih) throw new Error('kein Videostrom');
+  if (!bih) throw tError('', 'fmt.noVideo');
   const codec = bih.compression === '\0\0\0\0' ? 'rgb' : bih.compression || handler;
   const width = bih.width, height = Math.abs(bih.height);
   const tag = String(stream).padStart(2, '0');
@@ -62,7 +64,7 @@ export function decodeAvi(u8) {
     decode = (data) => dec.decode(data);
   } else if (codec === 'rgb' && bih.bits === 24) {
     decode = (data) => rgb24(data, width, height, bih.height > 0);
-  } else throw new Error(`Codec ${codec.trim() || '?'} nicht unterstützt`);
+  } else throw tError('', 'fmt.codec', { codec: codec.trim() || '?' });
   const frames = [];
   let last = null;
   for (const p of packets) {
@@ -70,7 +72,7 @@ export function decodeAvi(u8) {
     last = data.length ? decode(data) : last; // leeres Paket = Bild wiederholen
     if (last) frames.push(last.slice());
   }
-  if (!frames.length) throw new Error('keine Bilder');
+  if (!frames.length) throw tError('', 'fmt.noImages');
   return { width, height, fps: 1e6 / (usPerFrame || 66667), frames, codec };
 }
 

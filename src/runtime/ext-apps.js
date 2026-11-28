@@ -8,6 +8,7 @@
 import { profileInt } from './vfs.js';
 import { decodeAvi } from './avi.js';
 import { telemetry } from './telemetry.js';
+import { t } from '../i18n.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
@@ -61,7 +62,7 @@ function loadPicture(rt, inst, file) {
   inst.ext.found = !!hit;
   if (!hit || !rt.widgets || typeof createImageBitmap !== 'function') return;
   createImageBitmap(new Blob([hit.data])).then((bmp) => { inst.ext.picture = bmp; }, () => {
-    rt.log?.(`KCPICT: ${file} nicht dekodierbar`);
+    rt.log?.(t('rt.pictUndecodable', { file }));
   });
 }
 
@@ -82,7 +83,7 @@ const KcPrint = {
   create(inst) { inst.ext = { printed: [] }; },
   conditions: {},
   actions: {
-    4: { executeInstance(interp) { interp.rt.log?.('Drucker einrichten: im Browser nicht möglich'); } },
+    4: { executeInstance(interp) { interp.rt.log?.(t('rt.printSetup')); } },
     11: { executeInstance(interp, e, inst) { printFile(interp.rt, inst, str(interp.expr(e, 0))); } },
   },
   expressions: {},
@@ -92,14 +93,14 @@ function printFile(rt, inst, file) {
   const data = rt.vfs.read(file) ?? rt.vfs.find(file)?.data ?? null;
   inst.ext.printed.push({ file, found: !!data });
   telemetry.note('print', { file, found: !!data });
-  if (!data) { rt.log?.(`Drucken: ${file} nicht gefunden`); return; }
-  if (!rt.widgets || typeof document === 'undefined' || testHook()) { rt.log?.(`Drucken: ${file} (${data.length} Bytes)${testHook() ? ' – Test-Hook, kein Druckdialog' : ''}`); return; }
+  if (!data) { rt.log?.(t('rt.printMissing', { file })); return; }
+  if (!rt.widgets || typeof document === 'undefined' || testHook()) { rt.log?.(t('rt.printTest', { file, n: data.length }) + (testHook() ? t('rt.printTestHook') : '')); return; }
   const html = /\.html?$/i.test(file);
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   frame.src = URL.createObjectURL(new Blob([data], { type: html ? 'text/html' : 'text/plain' }));
   frame.onload = () => {
-    try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { rt.log?.(`Drucken: ${e.message}`); }
+    try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { rt.log?.(t('rt.printError', { detail: e.message })); }
     setTimeout(() => { URL.revokeObjectURL(frame.src); frame.remove(); }, 60000);
   };
   document.body.appendChild(frame);
@@ -166,12 +167,12 @@ function playVideo(rt, inst) {
   if (!s.tried) {
     s.tried = true;
     const hit = s.file ? rt.vfs.find(s.file) : null;
-    if (!hit) s.skipped = `${s.file} nicht im Spielordner`;
+    if (!hit) s.skipped = t('rt.fileNotInFolder', { file: s.file });
     else {
       try { s.video = decodeAvi(hit.data); } catch (e) { s.skipped = `${s.file}: ${e.message}`; }
     }
-    if (s.skipped) rt.log?.(`Video übersprungen: ${s.skipped}`);
-    else rt.log?.(`Video: ${s.file} (${s.video.width}×${s.video.height}, ${s.video.frames.length} Bilder, ${+s.video.fps.toFixed(2)} fps)`);
+    if (s.skipped) rt.log?.(t('rt.videoSkipped', { reason: s.skipped }));
+    else rt.log?.(t('rt.video', { file: s.file, w: s.video.width, h: s.video.height, n: s.video.frames.length, fps: +s.video.fps.toFixed(2) }));
     telemetry.note('video', { file: s.file, decoded: !s.skipped, frames: s.video?.frames.length ?? 0 });
   }
   if (s.playing) return; // läuft schon (MCI: "play" setzt nicht zurück)

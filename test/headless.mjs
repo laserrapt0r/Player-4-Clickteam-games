@@ -29,6 +29,7 @@ import { GameData } from '../src/format/gamedata.js';
 import { LOADERS } from '../src/format/loaders/index.js';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
+import { setLang } from '../src/i18n.js';
 
 export const KEY_VK = {
   Space: 32, Enter: 13, Left: 37, Up: 38, Right: 39, Down: 40, Shift: 16, Ctrl: 17,
@@ -437,6 +438,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const sc = JSON.parse(await readFile(opt.script, 'utf8'));
       steps = sc.steps || [];
       if (sc.frame && !args.includes('--frame')) frame = sc.frame - 1;
+      if (sc.lang) setLang(sc.lang); // interface language (message box buttons)
       if (sc.seed !== undefined) {
         // reproducible random numbers like index.html?seed=N (mulberry32)
         let seed = sc.seed | 0;

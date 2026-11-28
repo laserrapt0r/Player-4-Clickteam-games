@@ -9,6 +9,11 @@
 //   - Tastatur: VK-Codes, Seitenmodifier, Loslassen bei Fokusverlust
 //   - Erweiterungs-Steuerelemente (HTML über dem Canvas): Lage in allen
 //     Skalierungen, verschoben und im Vollbild; Tippen erreicht das Spiel nicht
+//   - Sprache: automatisch (en-US/de-DE), manueller Wechsel sofort und ohne
+//     Spielunterbrechung, bleibt nach Neuladen, Leiste bricht nicht um
+//   - nach schnellen Spielwechseln, Doppelklicks, Neustart, Pause und
+//     Tab-Wechseln läuft genau eine rAF-Kette (Tick-Rate = Frame-Rate, ein
+//     offener AudioContext) – sonst zeichnen alte Runtimes mit und es flackert
 // Ausgabe: Zeilen "OK"/"FEHLER" + Screenshots in --out; Exit-Code 1 bei Fehlern.
 
 import { writeFile } from 'node:fs/promises';
@@ -92,6 +97,25 @@ async function viewport(w, h) {
   await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await sleep(250);
 }
+// counts pending requestAnimationFrame callbacks (= live rAF chains) and
+// open AudioContexts; installed before the page scripts run
+const LOOP_PROBE = `(() => {
+  const pending = new Set();
+  const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+  window.requestAnimationFrame = (cb) => { const id = raf((t) => { pending.delete(id); cb(t); }); pending.add(id); return id; };
+  window.cancelAnimationFrame = (id) => { pending.delete(id); caf(id); };
+  const contexts = new Set();
+  const AC = window.AudioContext;
+  if (AC) window.AudioContext = class extends AC {
+    constructor(...a) { super(...a); contexts.add(this); }
+    close() { contexts.delete(this); return super.close(); }
+  };
+  window.__loops = { chains: () => pending.size, audioContexts: () => [...contexts].filter((c) => c.state !== 'closed').length };
+})()`;
+// simulated tab switch: document.hidden + visibilitychange
+const setHidden = (h) => evalJs(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${h} });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${h ? 'hidden' : 'visible'}' });
+  document.dispatchEvent(new Event('visibilitychange'))`);
 const running = '!!(window.__knp && __knp.runtime && __knp.runtime.running && __knp.ticks > 5)';
 
 // Clicks the centers of up to `max` visible objects; checks that the
@@ -143,6 +167,93 @@ async function widgetAlignment(label) {
     `Steuerelemente ${label}: ${res.length} HTML-Elemente auf ihren Objekten, max. Abweichung ${worst.toFixed(2)} px (Grenze ${limit.toFixed(2)})`);
 }
 
+// Interface language (src/i18n.js): automatic from the browser languages
+// (en-US -> English, de-DE -> German), manual choice applies at once without
+// disturbing the running game and survives a reload, no header wrap.
+async function browserLocale(locale) {
+  const { userAgent } = await cdp.send('Browser.getVersion');
+  await send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: `${locale},${locale.split('-')[0]}` });
+  await send('Emulation.setLocaleOverride', { locale: '' }).catch(() => {});
+  await send('Emulation.setLocaleOverride', { locale }).catch((e) => console.log(`  (setLocaleOverride: ${e.message})`));
+}
+const langState = `({ lang: __knp.ui.getLang(), html: document.documentElement.lang, nav: [...navigator.languages].join(','),
+  log: document.querySelector('#btn-log').textContent, drop: document.querySelector('#dropzone b').textContent,
+  scale: document.querySelector('#sel-scale option').textContent, side: document.querySelector('#btn-side').title,
+  sel: document.querySelector('#sel-lang').value, title: document.title })`;
+async function freshPage() {
+  await evalJs('try { localStorage.removeItem("knp-player-lang"); } catch {}').catch(() => {});
+  await send('Page.navigate', { url: opt.url });
+  await sleep(300);
+  return waitFor('typeof window.__knp === "object" && !!__knp.ui && !!__knp.ui.getLang');
+}
+// header: one line, nothing overflowing (buttons, page width)
+const headerState = `(() => { const h = document.querySelector('header'); const tb = document.querySelector('#toolbar');
+  const btns = [...tb.children];
+  const mids = [document.querySelector('header h1'), ...btns].map((b) => { const r = b.getBoundingClientRect(); return r.top + r.height / 2; }).sort((a, b) => a - b);
+  const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 6).length;
+  return { h: Math.round(h.getBoundingClientRect().height), rows,
+    clipped: btns.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.id),
+    overflow: document.documentElement.scrollWidth > innerWidth }; })()`;
+
+async function languageChecks(game) {
+  for (const [locale, want, logText] of [['en-US', 'en', 'Log'], ['de-DE', 'de', 'Protokoll']]) {
+    await browserLocale(locale);
+    ok(await freshPage(), `Seite startet mit Browsersprache ${locale}`);
+    const st = await evalJs(langState);
+    ok(st.lang === want && st.html === want && st.sel === want && st.log === logText,
+      `Automatische Sprache bei ${locale}: ${st.lang} (navigator.languages ${st.nav}, <html lang=${st.html}>, „${st.log}“, „${st.drop}“)`);
+  }
+  // manual switch while a game runs (browser on en-US)
+  await browserLocale('en-US');
+  await freshPage();
+  await setFiles('#fileinput', [game]);
+  await waitFor(running);
+  await sleep(300);
+  const before = await evalJs('({ rt: (window.__rt0 = __knp.runtime, 1), frame: __knp.frameIndex, ticks: __knp.ticks, play: document.querySelector("#btn-play .lbl").textContent })');
+  await evalJs('(() => { const s = document.querySelector("#sel-lang"); s.value = "de"; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  const now = await evalJs(langState);
+  const play = await evalJs('document.querySelector("#btn-play .lbl").textContent');
+  ok(now.lang === 'de' && now.html === 'de' && now.log === 'Protokoll' && now.scale === 'Ganzzahlig skalieren' && now.side === 'Seitenleiste ein/aus' && play === 'Frame neu',
+    `Wechsel EN -> DE wirkt sofort: „${before.play}“ -> „${play}“, „${now.log}“, „${now.scale}“, Tooltip „${now.side}“, <html lang=${now.html}>, Titel „${now.title}“`);
+  await sleep(400);
+  const after = await evalJs('({ same: __knp.runtime === window.__rt0, frame: __knp.frameIndex, ticks: __knp.ticks, running: __knp.runtime.running })');
+  ok(after.same && after.running && after.frame === before.frame && after.ticks > before.ticks,
+    `Spiel läuft beim Sprachwechsel ungestört weiter (gleiche Runtime, Frame ${after.frame + 1}, Ticks ${before.ticks} -> ${after.ticks})`);
+  ok(/Player 4 Clickteam games/.test(now.title), `Seitentitel mit Spielname: „${now.title}“`);
+  await send('Page.reload', {});
+  await sleep(300);
+  await waitFor('typeof window.__knp === "object" && !!__knp.ui && !!__knp.ui.getLang');
+  const kept = await evalJs(langState);
+  ok(kept.lang === 'de' && kept.log === 'Protokoll' && kept.sel === 'de', `Manuelle Wahl (DE) bleibt nach Neuladen trotz Browsersprache en-US: ${kept.lang}`);
+  // switching back to EN, title follows
+  await evalJs('__knp.ui.setLang("en")');
+  const en = await evalJs(langState);
+  ok(en.lang === 'en' && en.log === 'Log' && en.title === 'Player 4 Clickteam games' && en.html === 'en', `Wechsel DE -> EN: „${en.log}“, Titel „${en.title}“`);
+
+  // layout: longest button states (game running, paused, muted) in both
+  // languages; one header row down to 720 px (narrower: icon-only buttons,
+  // index.html), below that EN never takes more rows than DE; nothing is
+  // clipped or scrolls sideways
+  await setFiles('#fileinput', [game]);
+  await waitFor(running);
+  await evalJs('__knp.ui.setPaused(true); __knp.ui.setMuted(true)');
+  for (const w of [1280, 1250, 1100, 1000, 820, 720, 640, 420]) {
+    await viewport(w, 700);
+    const res = {};
+    for (const l of ['de', 'en']) {
+      await evalJs(`__knp.ui.setLang("${l}")`);
+      await sleep(80);
+      res[l] = await evalJs(headerState);
+    }
+    if (w === 820 || w === 1280) await screenshot(`06-leiste-en-${w}`);
+    const fine = (r) => !r.clipped.length && !r.overflow;
+    ok(fine(res.de) && fine(res.en) && res.en.rows <= res.de.rows && (w < 720 || (res.de.rows === 1 && res.en.rows === 1 && res.de.h <= 46 && res.en.h <= 46)),
+      `Leiste bei ${w} px: DE ${res.de.h} px/${res.de.rows} Reihe(n), EN ${res.en.h} px/${res.en.rows} Reihe(n)${[...res.de.clipped, ...res.en.clipped].length ? `, abgeschnitten: ${[...res.de.clipped, ...res.en.clipped].join(',')}` : ''}${res.de.overflow || res.en.overflow ? ', seitlicher Überlauf' : ''}`);
+  }
+  await evalJs('__knp.ui.setPaused(false); __knp.ui.setMuted(false); try { localStorage.removeItem("knp-player-lang"); } catch {}');
+  await viewport(1280, 900);
+}
+
 async function main() {
   const v = await (await fetch(`http://127.0.0.1:${opt.chromePort}/json/version`)).json();
   cdp = new CDP(v.webSocketDebuggerUrl);
@@ -153,6 +264,7 @@ async function main() {
   await send('Runtime.enable');
   await send('DOM.enable');
   await viewport(1280, 900);
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: LOOP_PROBE });
 
   // 1. page start
   await send('Page.navigate', { url: opt.url });
@@ -258,6 +370,29 @@ async function main() {
     await evalJs('document.querySelectorAll("#gamelist .entry")[1].click()');
     ok(await waitFor(running), 'Spiel aus der Liste startet');
     await screenshot('03-zipwahl');
+
+    // 8b. one live runtime after fast switches: double clicks in the game
+    // list (two loads at once), double "play", restart, pause, tab switches
+    for (let i = 0; i < 4; i++) {
+      await evalJs(`(() => { const e = document.querySelectorAll('#gamelist .entry'); e[${i % 2}].click(); e[${(i + 1) % 2}].click(); e[${i % 2}].click(); })()`);
+      await sleep(i * 120);
+      await evalJs(`document.querySelectorAll('#gamelist .entry')[${i % 2}].click()`);
+      await waitFor(running);
+      await evalJs(`(() => { const b = document.querySelector('#btn-play'); b.click(); b.click(); document.querySelector('#btn-restart').click(); })()`);
+      await waitFor(running);
+      await evalJs('__knp.ui.setPaused(true); __knp.ui.setPaused(false); __knp.ui.setPaused(false)');
+      await setHidden(true); await sleep(60); await setHidden(false);
+      await setHidden(true); await setHidden(false);
+    }
+    await waitFor(running);
+    await sleep(600);
+    const m0 = await evalJs('({ t: __knp.runtime.globalTicks, ms: performance.now() })');
+    await sleep(2000);
+    const m1 = await evalJs('({ t: __knp.runtime.globalTicks, ms: performance.now(), fps: __knp.runtime.frameRate, chains: __loops.chains(), ac: __loops.audioContexts() })');
+    const tps = (m1.t - m0.t) / ((m1.ms - m0.ms) / 1000);
+    ok(m1.chains === 1, `nach Spielwechseln/Doppelklicks/Neustart/Pause/Tabwechsel genau eine rAF-Kette (${m1.chains})`);
+    ok(Math.abs(tps - m1.fps) <= m1.fps * 0.2, `Tick-Rate ${tps.toFixed(1)}/s = Frame-Rate ${m1.fps}`);
+    ok(m1.ac <= 1, `höchstens ein offener AudioContext (${m1.ac})`);
   }
 
   // 9. folder input (webkitdirectory)
@@ -314,6 +449,8 @@ async function main() {
   } else {
     ok(false, 'mcad (Steuerelemente) nicht geladen');
   }
+
+  await languageChecks(pong);
 
   ok(cdp.events.length === 0, `keine JS-Ausnahmen${cdp.events.length ? `: ${cdp.events.slice(0, 3).join(' | ')}` : ''}`);
   await cdp.send('Target.closeTarget', { targetId });

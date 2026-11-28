@@ -14,6 +14,7 @@ import { decodeToRGBA, decodeFlags } from './loaders/imagebank.js';
 import { convertOldEvents } from './oldevents.js';
 import { readOldMovement } from './tgf.js';
 import { convertOldExtensionData } from './oldext.js';
+import { tError } from '../i18n.js';
 
 // Offset of the package header ('PAME', product <= 1, major 3, first chunk
 // 0x2223 at +16), or -1.
@@ -511,7 +512,7 @@ function readExtensions(d10, d15) {
 
 export function parseMmf1(u8) {
   const at = u8[0] === 0x50 && u8[1] === 0x41 ? 0 : findMmf1Package(u8);
-  if (at < 0) throw new Error('mmf1: kein MMF-1.x-Paket gefunden');
+  if (at < 0) throw tError('mmf1: ', 'fmt.mmf1NoPack');
   const product = u8[at + 4];
   const chunks = walkChunks(u8, at + 16, u8.length);
   const top = [];
@@ -534,7 +535,7 @@ export function parseMmf1(u8) {
 
   // App header (anaconda onepointfive AppHeader)
   const h = data(0x2223);
-  if (!h) throw new Error('mmf1: Anwendungskopf fehlt');
+  if (!h) throw tError('mmf1: ', 'fmt.mmf1NoHeader');
   {
     const r = new ByteReader(h);
     const flags = r.u16();
@@ -631,6 +632,6 @@ export function parseMmf1(u8) {
       p.width = img?.width || 0; p.height = img?.height || 0;
     }
   }
-  if (!gd.frames.length) throw new Error('mmf1: keine Frames gefunden');
+  if (!gd.frames.length) throw tError('mmf1: ', 'fmt.noFrames');
   return gd;
 }

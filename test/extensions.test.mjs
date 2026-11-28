@@ -13,6 +13,9 @@ import { VirtualFS, IniFile, profileInt, wildcard } from '../src/runtime/vfs.js'
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
 import { FakeInput, FakeAudio, loadGameFile, attachExternalFiles } from './headless.mjs';
+import { setLang } from '../src/i18n.js';
+
+setLang('de'); // feste Sprache: Standardknöpfe der Meldungsfenster auf Deutsch (Ja/Nein)
 
 const root = process.argv[2] || '/k';
 let failures = 0;

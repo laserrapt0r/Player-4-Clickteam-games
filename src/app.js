@@ -12,15 +12,18 @@ import { expandInstallers, sfxEntries, knpBanksFor, knpGamFor } from './format/k
 import { identifyInstaller, installerMessage } from './format/installers.js';
 import { telemetry } from './runtime/telemetry.js';
 import { windowSize, drawFrameStill, computeView } from './runtime/render.js';
+import { t, getLang, setLang, onLangChange, applyDom, errText, APP_NAME } from './i18n.js';
 
 const $ = (sel) => document.querySelector(sel);
 const logEl = $('#log');
 const canvas = $('#stage');
 const wrap = $('#stage-wrap');
 
+// msg: string or () => string (rendered again when the language changes)
 function log(msg, cls = '') {
   const line = document.createElement('div');
   if (cls) line.className = cls;
+  if (typeof msg === 'function') { line._text = msg; msg = msg(); }
   line.textContent = msg;
   telemetry.log(cls ? `[${cls}] ${msg}` : msg);
   logEl.appendChild(line);
@@ -40,35 +43,36 @@ function saveSettings() {
 
 // ------------------------------------------------------------- messages
 
+// text: string or () => string (follows a language change while shown)
+let messageText = null;
 function showMessage(text, kind = 'err') {
   const m = $('#message');
   m.className = kind === 'info' ? 'info' : '';
-  m.querySelector('span').textContent = text;
-  m.style.display = text ? 'block' : 'none';
-  if (text && kind !== 'info') log(text, 'err');
+  messageText = typeof text === 'function' ? text : null;
+  const s = messageText ? messageText() : text;
+  m.querySelector('span').textContent = s;
+  m.style.display = s ? 'block' : 'none';
+  if (s && kind !== 'info') log(messageText || s, 'err');
 }
 $('#message button').addEventListener('click', () => showMessage(''));
 
-function friendlyError(e, name) {
-  const m = e?.message || String(e);
+// user message for a load error, as () => string in the current language
+const friendlyError = (e, name) => () => friendlyText(e, name);
+function friendlyText(e, name) {
+  if (e?.render) return e.render();
+  const m = errText(e);
   if (e?.userMessage) return m;
-  if (/missing MZ|not an executable/.test(m)) return `„${name}“ ist keine Windows-Programmdatei und keine Spieldatei.`;
-  if (/PAME\/PAMU game data not found|no sections|PackData|missing PE/.test(m)) {
-    return `„${name}“ enthält keine Klik & Play-/Fusion-Spieldaten (vielleicht ein Installer oder ein anderes Programm).`;
-  }
-  if (/unknown magic|unknown chunk flag/.test(m)) return `„${name}“: unbekanntes oder beschädigtes Spieldatenformat (${m}).`;
-  if (/end-of-central-directory|bad central directory|bad local header/.test(m)) {
-    return `„${name}“ ist kein gültiges Zip-Archiv (beschädigt oder unvollständig heruntergeladen?).`;
-  }
-  if (/unsupported compression method/.test(m)) {
-    return `Das Zip-Archiv „${name}“ nutzt ein nicht unterstütztes Packverfahren. Unterstützt werden „Speichern“ und „Deflate“ – bitte das Archiv als normales Zip neu packen.`;
-  }
-  if (/encrypted/.test(m)) return `Das Zip-Archiv „${name}“ ist passwortgeschützt – bitte entpacken und den Ordner laden.`;
-  if (/^(tgf|mmf1|knp|lha):/.test(m)) return `„${name}“: ${m.replace(/^(tgf|mmf1|knp|lha): /, '')}`;
+  if (/missing MZ|not an executable/.test(m)) return t('err.notExe', { name });
+  if (/PAME\/PAMU game data not found|no sections|PackData|missing PE/.test(m)) return t('err.noGameData', { name });
+  if (/unknown magic|unknown chunk flag/.test(m)) return t('err.unknownFormat', { name, detail: m });
+  if (/end-of-central-directory|bad central directory|bad local header/.test(m)) return t('err.badZip', { name });
+  if (/unsupported compression method/.test(m)) return t('err.zipMethod', { name });
+  if (/encrypted/.test(m)) return t('err.zipEncrypted', { name });
+  if (/^(tgf|mmf1|knp|lha):/.test(m)) return t('err.named', { name, detail: m.replace(/^(tgf|mmf1|knp|lha): /, '') });
   if (/^Installer:/.test(m)) return m;
-  if (/^mfa:/.test(m)) return `Die MFA-Datei „${name}“ konnte nicht gelesen werden (${m}).`;
-  if (/inflate|zlib/i.test(m)) return `Daten in „${name}“ sind beschädigt (${m}).`;
-  return `Fehler beim Laden von „${name}“: ${m}`;
+  if (/^mfa:/.test(m)) return t('err.mfa', { name, detail: m });
+  if (/inflate|zlib/i.test(m)) return t('err.corrupt', { name, detail: m });
+  return t('err.load', { name, detail: m });
 }
 
 // --------------------------------------------------------- file sources
@@ -93,7 +97,7 @@ async function expandZips(sources, depth = 0) {
       showMessage(friendlyError(e, baseName(s.path)));
       continue;
     }
-    log(`Zip ${baseName(s.path)}: ${zip.entries.length} Einträge`);
+    log(() => t('log.zip', { name: baseName(s.path), n: zip.entries.length }));
     const inner = [];
     for (const entry of zip.entries) {
       if (/\/$/.test(entry.name) || /(^|\/)__MACOSX\//.test(entry.name)) continue;
@@ -171,7 +175,7 @@ function launchProgram(rel) {
   const dir = currentGameSrc ? dirName(currentGameSrc.path) : '';
   const want = `${dir ? `${dir}/` : ''}${rel}`.toLowerCase();
   const src = currentSources.find((x) => x.path.toLowerCase() === want);
-  if (!src) { log(`Programm starten: ${rel} nicht gefunden`, 'err'); return; }
+  if (!src) { log(() => t('log.launchMissing', { file: rel }), 'err'); return; }
   setTimeout(() => { loadGame({ title: baseName(src.path), primary: src, alts: [] }, { autostart: true }); }, 0);
 }
 
@@ -198,25 +202,25 @@ async function openSources(sources, { autostart = true } = {}) {
         try { inner = sfxEntries(buf, h.path); } catch (e) { log(`${baseName(h.path)}: ${e.message}`, 'err'); }
       }
       if (inner?.length) {
-        log(`${baseName(h.path)}: Installer mit ${inner.length} Dateien entpackt`);
+        log(() => t('log.sfxUnpacked', { name: baseName(h.path), n: inner.length }));
         return openSources(inner.map((s) => ({ ...s, fromSfx: true })), { autostart });
       }
       try { info = buf && identifyInstaller(buf, h.path); } catch { /* unreadable */ }
       if (info) {
-        showMessage(installerMessage(info, baseName(h.path)));
+        showMessage(() => installerMessage(info, baseName(h.path)));
         telemetry.loadError = installerMessage(info, baseName(h.path));
         return false;
       }
     }
     if (!$('#message').textContent || $('#message').style.display === 'none') {
-      const what = sources.length === 1 ? `„${baseName(sources[0].path)}“` : 'der Auswahl';
-      showMessage(`In ${what} wurde keine Spieldatei gefunden (.exe, .mfa, .ccn, .gam, .cca oder ein Installer mit setup.bin + .dat).`);
+      const one = sources.length === 1 ? baseName(sources[0].path) : null;
+      showMessage(() => (one ? t('err.noGameIn', { name: one }) : t('err.noGameSel')));
     }
     telemetry.loadError = 'Keine Spieldatei gefunden';
     return false;
   }
   if (games.length === 1) return loadGame(games[0], { autostart });
-  showMessage(`${games.length} Spiele gefunden – bitte links eines auswählen.`, 'info');
+  showMessage(() => t('msg.pickGame', { n: games.length }), 'info');
   document.body.classList.remove('no-sidebar');
   return false;
 }
@@ -235,8 +239,19 @@ function renderGameList(active) {
   }
 }
 
-async function loadGame(g, { autostart = true } = {}) {
+// Game list clicks load one after another; a load that is overtaken by a
+// newer click before its turn is skipped (no interleaved setGame/play).
+let loadQueue = Promise.resolve();
+let loadGen = 0;
+function loadGame(g, opts) {
+  const gen = ++loadGen;
   renderGameList(g);
+  const run = loadQueue.then(() => (gen === loadGen ? loadGameNow(g, opts) : false));
+  loadQueue = run.catch(() => false);
+  return run;
+}
+
+async function loadGameNow(g, { autostart = true } = {}) {
   const tries = [g.primary, ...g.alts];
   let lastError = null;
   for (const src of tries) {
@@ -250,11 +265,11 @@ async function loadGame(g, { autostart = true } = {}) {
     const ok = await loadBuffer(baseName(src.path), buf, { silentError: src !== tries[tries.length - 1], src });
     if (ok) {
       currentGameSrc = src;
-      if (src !== g.primary) log(`Hinweis: ${baseName(g.primary.path)} war nicht lesbar, nutze ${baseName(src.path)}.`);
+      if (src !== g.primary) log(() => t('log.altUsed', { a: baseName(g.primary.path), b: baseName(src.path) }));
       if (autostart) await play(0);
       return true;
     }
-    lastError = telemetry.loadError;
+    lastError = loadErrorText || telemetry.loadError;
   }
   if (lastError) showMessage(lastError);
   return false;
@@ -265,13 +280,15 @@ async function loadGame(g, { autostart = true } = {}) {
 let game = null;        // parsed GameData
 let currentFrame = -1;
 let runtime = null;     // active Runtime instance
+let loadErrorText = null; // () => string of the last load error
 
 async function loadBuffer(name, buf, { silentError = false, src = null } = {}) {
   logEl.textContent = '';
   telemetry.reset();
   stopRuntime();
   game = null;
-  log(`Lade ${name} (${(buf.length / 1024 / 1024).toFixed(1)} MB) …`);
+  loadErrorText = null;
+  log(() => t('log.loading', { name, mb: (buf.length / 1024 / 1024).toFixed(1) }));
   try {
     if (/\.zip$/i.test(name)) {
       return await openSources([{ path: name, size: buf.length, read: async () => buf }], { autostart: false });
@@ -286,17 +303,18 @@ async function loadBuffer(name, buf, { silentError = false, src = null } = {}) {
         if (!inner) {
           // an installer type the player cannot unpack: say so plainly
           const info = identifyInstaller(buf, src?.path || name);
-          if (info) throw Object.assign(new Error(installerMessage(info, name)), { userMessage: true });
+          if (info) throw Object.assign(new Error(installerMessage(info, name)), { userMessage: true, render: () => installerMessage(info, name) });
           throw e;
         }
-        log(`${name}: selbstentpackendes Archiv mit ${inner.length} Dateien`);
+        log(() => t('log.sfx', { name, n: inner.length }));
         return await openSources(inner, { autostart: false });
       }
     }
   } catch (e) {
     const msg = friendlyError(e, name);
     if (silentError) log(msg, 'err'); else showMessage(msg);
-    telemetry.loadError = msg;
+    loadErrorText = msg;
+    telemetry.loadError = msg();
     telemetry.error('load', e);
     return false;
   }
@@ -338,7 +356,7 @@ async function attachExternalFiles(gd, src) {
     } catch { /* unreadable: skipped */ }
   }
   gd.externalFiles = files;
-  log(`Dateien aus dem Spielordner für Erweiterungen: ${files.size ? [...files.keys()].slice(0, 12).join(', ') + (files.size > 12 ? ` … (${files.size})` : '') : 'keine'}`);
+  log(() => t('log.externalFiles', { list: files.size ? [...files.keys()].slice(0, 12).join(', ') + (files.size > 12 ? ` … (${files.size})` : '') : t('log.none') }));
 }
 
 async function loadExe(buf, src = null) {
@@ -350,7 +368,8 @@ async function loadExe(buf, src = null) {
     // Klik & Play runtime: the game is the .gam beside it
     const gam = knpGamFor(src.path, currentSources);
     if (gam) {
-      log(`${baseName(src.path)} ist die Klik-&-Play-Laufzeit – lade ${baseName(gam.path)}`);
+      const exe = baseName(src.path), gamName = baseName(gam.path);
+      log(() => t('log.knpRuntime', { exe, gam: gamName }));
       buf = await gam.read();
       src = gam;
       old = oldFormatKind(buf);
@@ -359,15 +378,15 @@ async function loadExe(buf, src = null) {
   if (old === 'knp') {
     const banks = src ? await knpBanksFor(src.path, currentSources) : {};
     const have = Object.entries(banks).filter(([, v]) => v).map(([k]) => k);
-    log(`Klik-&-Play-Bänke: ${have.length ? have.join(', ') : 'keine gefunden'}`);
+    log(() => t('log.knpBanks', { list: have.length ? have.join(', ') : t('log.noneFound') }));
     opts = { banks, name: src ? baseName(src.path).replace(/\.[^.]*$/, '') : '' };
   }
   if (old) {
     const gd = loadOldGame(buf, old, opts);
     const ms = (performance.now() - t0).toFixed(0);
-    log(`Geparst in ${ms} ms: "${gd.name}" (${gd.oldFormat.label})`);
-    log(`Frames: ${gd.frames.length}, Objekte: ${gd.frameItems.size}, Bilder: ${gd.images.size}, Sounds: ${gd.sounds.length}, Musik: ${gd.music.length}`);
-    for (const w of gd.warnings || []) log(`Hinweis: ${w}`);
+    log(() => t('log.parsed', { ms, name: gd.name, kind: gd.oldFormat.label }));
+    logStats(gd);
+    for (const w of gd.warnings || []) log(() => t('log.note', { text: w }));
     await attachExternalFiles(gd, src);
     setGame(gd);
     return;
@@ -377,52 +396,80 @@ async function loadExe(buf, src = null) {
   else reader = openExe(buf).reader;
   const gd = new GameData();
   gd.read(reader, { loaders: LOADERS });
-  if (!gd.frames.length) throw new Error('Spieldaten ohne Frames');
+  if (!gd.frames.length) throw new Error(t('err.noFrames'));
   const ms = (performance.now() - t0).toFixed(0);
-  log(`Geparst in ${ms} ms: "${gd.name}" (Build ${gd.productBuild})`);
-  log(`Frames: ${gd.frames.length}, Objekte: ${gd.frameItems.size}, Bilder: ${gd.images.size}, Sounds: ${gd.sounds.length}, Musik: ${gd.music.length}`);
+  log(() => t('log.parsed', { ms, name: gd.name, kind: `Build ${gd.productBuild}` }));
+  logStats(gd);
   await attachExternalFiles(gd, src);
   setGame(gd);
+}
+
+function logStats(gd) {
+  log(() => t('log.stats', { frames: gd.frames.length, objects: gd.frameItems.size, images: gd.images.size, sounds: gd.sounds.length, music: gd.music.length }));
 }
 
 async function loadMfa(buf) {
   const { adaptMfa } = await import('./format/mfa-adapter.js');
   const gd = adaptMfa(buf);
-  log(`MFA geparst: "${gd.name}", Frames: ${gd.frames.length}`);
-  log('Hinweis: MFA-Events sind nur teilweise unterstützt — für volle Logik das EXE mitladen.');
+  log(() => t('log.mfaParsed', { name: gd.name, n: gd.frames.length }));
+  log(() => t('log.mfaPartial'));
   setGame(gd);
 }
 
 function setGame(gd) {
   game = gd;
   stopRuntime();
-  const h = gd.header || {};
   const win = windowSize(gd, gd.frames[0]);
   canvas.width = win.width;
   canvas.height = win.height;
   canvas.style.display = 'block';
   $('#placeholder').style.display = 'none';
   $('#title').textContent = gd.name || '';
-  document.title = `${gd.name || 'Spiel'} – Klik & Play Player`;
-  $('#gameinfo').innerHTML = `
-    <b>${esc(gd.name || 'Unbenannt')}</b><br>
-    ${gd.author ? `von ${esc(gd.author)}<br>` : ''}
-    Fenster: ${win.width}×${win.height} @ ${h.frameRate || '?'} fps<br>
-    Frames: ${gd.frames.length} · Objekte: ${gd.frameItems?.size ?? 0}
-  `;
+  setPageTitle();
+  renderGameInfo();
   $('#frames-title').style.display = '';
   const list = $('#framelist');
   list.innerHTML = '';
   gd.frames.forEach((f, i) => {
     const div = document.createElement('div');
     div.className = 'entry';
-    div.textContent = `${i + 1}. ${f.name || '(ohne Namen)'}`;
     div.onclick = () => selectFrame(i);
     list.appendChild(div);
   });
+  renderFrameNames();
   fitCanvas();
   if (gd.frames.length) selectFrame(0);
   updateUi();
+}
+
+// page title: game name + app name (a title set by the game itself, e.g.
+// via kcwctrl, is kept on a language change)
+let pageTitle = APP_NAME;
+function setPageTitle(force = true) {
+  if (!force && document.title !== pageTitle) return;
+  pageTitle = game ? `${game.name || t('info.game')} – ${APP_NAME}` : APP_NAME;
+  document.title = pageTitle;
+}
+
+function renderGameInfo() {
+  const gd = game;
+  if (!gd) return;
+  const h = gd.header || {};
+  const win = windowSize(gd, gd.frames[0]);
+  $('#gameinfo').innerHTML = `
+    <b>${esc(gd.name || t('info.untitled'))}</b><br>
+    ${gd.author ? `${esc(t('info.by', { author: gd.author }))}<br>` : ''}
+    ${esc(t('info.window', { w: win.width, h: win.height, fps: h.frameRate || '?' }))}<br>
+    ${esc(t('info.counts', { frames: gd.frames.length, objects: gd.frameItems?.size ?? 0 }))}
+  `;
+}
+
+function renderFrameNames() {
+  if (!game) return;
+  document.querySelectorAll('#framelist .entry').forEach((div, i) => {
+    const f = game.frames[i];
+    if (f) div.textContent = `${i + 1}. ${f.name || t('info.unnamedFrame')}`;
+  });
 }
 
 function markFrame(i) {
@@ -436,21 +483,29 @@ function selectFrame(i) {
   try {
     drawFrameStill(canvas.getContext('2d'), game, game.frames[i]);
   } catch (e) {
-    log(`Vorschau: ${e.message}`, 'err');
+    log(() => t('log.preview', { detail: errText(e) }), 'err');
   }
   updateUi();
 }
 
 // ------------------------------------------------------------- runtime
 
+// Every play()/stopRuntime() bumps this: a play() that resumes after its
+// await while a newer one (double click, fast game switch) has started must
+// not create a second Runtime, which would keep ticking and drawing on the
+// shared canvas next to the current one (flicker between two games/frames).
+let playGen = 0;
+
 async function play(frame = currentFrame) {
   if (!game || frame < 0) return;
   stopRuntime();
+  const gen = ++playGen;
   currentFrame = frame;
   markFrame(frame);
   wrap.classList.remove('paused');
   try {
     const { Runtime } = await import('./runtime/runtime.js');
+    if (gen !== playGen) return;
     const win = windowSize(game, game.frames[0]);
     if (canvas.width !== win.width || canvas.height !== win.height) {
       canvas.width = win.width; // kcwctrl may have resized the window
@@ -468,14 +523,15 @@ async function play(frame = currentFrame) {
     await runtime.startFrame(frame);
     canvas.focus({ preventScroll: true });
   } catch (e) {
-    log(`Runtime-Fehler: ${e.message}`, 'err');
-    showMessage(`Das Spiel konnte nicht gestartet werden: ${e.message}`);
+    log(() => t('log.runtimeError', { detail: errText(e) }), 'err');
+    showMessage(() => t('err.start', { detail: errText(e) }));
     telemetry.error('play', e);
   }
   updateUi();
 }
 
 function stopRuntime() {
+  playGen++;
   if (runtime) {
     try { runtime.stop(); } catch (e) { telemetry.error('stop', e); }
     runtime = null;
@@ -509,18 +565,26 @@ function applyMute() {
 }
 setInterval(() => { if (settings.muted) applyMute(); }, 150);
 
+// toolbar button: icon + label (label hidden in narrow windows, index.html)
+function setButton(sel, icon, key) {
+  const b = $(sel);
+  b.querySelector('.ic').textContent = icon;
+  b.querySelector('.lbl').textContent = t(key);
+}
+
 function updateUi() {
   const has = !!game;
   const live = !!runtime && runtime.running && !runtime.ended;
   $('#btn-play').disabled = !has;
-  $('#btn-play').textContent = live ? '▶ Frame neu' : '▶ Spielen';
+  setButton('#btn-play', '▶', live ? 'ui.replayFrame' : 'ui.play');
   $('#btn-pause').disabled = !live;
-  $('#btn-pause').textContent = isPaused() ? '▶ Weiter' : '⏸ Pause';
+  setButton('#btn-pause', isPaused() ? '▶' : '⏸', isPaused() ? 'ui.resume' : 'ui.pause');
   $('#btn-pause').classList.toggle('on', isPaused());
   $('#btn-restart').disabled = !has;
-  $('#btn-sound').textContent = settings.muted ? '🔇 Ton aus' : '🔊 Ton an';
+  setButton('#btn-sound', settings.muted ? '🔇' : '🔊', settings.muted ? 'ui.soundOff' : 'ui.soundOn');
   $('#btn-sound').classList.toggle('on', settings.muted);
   $('#sel-scale').value = settings.scale;
+  $('#sel-lang').value = getLang();
   if (runtime && runtime.frameIndex >= 0 && runtime.frameIndex !== currentFrame) {
     currentFrame = runtime.frameIndex;
     markFrame(currentFrame);
@@ -530,7 +594,7 @@ let lastEnded = false;
 setInterval(() => {
   updateUi();
   const ended = !!runtime?.ended;
-  if (ended && !lastEnded) showMessage('Das Spiel wurde beendet. „↻ Neustart“ startet es neu.', 'info');
+  if (ended && !lastEnded) showMessage(() => t('msg.ended'), 'info');
   lastEnded = ended;
 }, 400);
 
@@ -576,7 +640,7 @@ new ResizeObserver(fitCanvas).observe(wrap);
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.();
-  else (wrap.requestFullscreen || wrap.webkitRequestFullscreen)?.call(wrap)?.catch?.((e) => log(`Vollbild: ${e.message}`, 'err'));
+  else (wrap.requestFullscreen || wrap.webkitRequestFullscreen)?.call(wrap)?.catch?.((e) => log(() => t('log.fullscreen', { detail: e.message }), 'err'));
 }
 
 function esc(s) {
@@ -605,6 +669,7 @@ $('#sel-scale').addEventListener('change', (e) => {
   focusGame();
 });
 $('#btn-full').addEventListener('click', toggleFullscreen);
+$('#sel-lang').addEventListener('change', (e) => { setLang(e.target.value, { persist: true }); focusGame(); });
 $('#btn-side').addEventListener('click', () => { document.body.classList.toggle('no-sidebar'); fitCanvas(); });
 $('#btn-log').addEventListener('click', () => { document.body.classList.toggle('no-log'); fitCanvas(); });
 canvas.addEventListener('mousedown', () => canvas.focus({ preventScroll: true }));
@@ -753,7 +818,7 @@ async function loadFromQuery() {
     }
     if (!ok || !game) return;
   } catch (e) {
-    showMessage(`Laden von ${url} fehlgeschlagen: ${e.message}`);
+    showMessage(() => t('err.fetch', { url, detail: errText(e) }));
     telemetry.loadError = e.message;
     telemetry.error('fetch', e);
     return;
@@ -763,6 +828,21 @@ async function loadFromQuery() {
   if (params.get('autoplay') === '1') await play();
 }
 
-updateUi();
-log('Bereit. Spiel (Zip, Ordner, .exe/.mfa/.ccn/.gam/.cca) laden.');
+// ------------------------------------------------------------- language
+// everything visible follows at once; the running game is not touched
+function applyLang() {
+  applyDom(document);
+  setPageTitle(false);
+  renderGameInfo();
+  renderFrameNames();
+  if (messageText) $('#message span').textContent = messageText();
+  for (const line of logEl.children) if (line._text) line.textContent = line._text();
+  updateUi();
+}
+onLangChange(applyLang);
+telemetry.ui.setLang = (l) => setLang(l, { persist: true });
+telemetry.ui.getLang = getLang;
+applyLang();
+
+log(() => t('log.ready'));
 loadFromQuery();

@@ -1,0 +1,15 @@
+{
+  "match": "Attack of the Friggin",
+  "comment": "Blinken nach Spiel-/Framewechseln: Frame 10 'PICK A LEVEL' ist laut Event-Tabelle statisch (nur StartOfFrame-Musik, Klicks auf die drei Figuren, Q; die Figuren animieren nur langsam). Mehrere play()-Aufrufe kurz hintereinander (schneller Spielwechsel in der Liste, Doppelklick) legten früher je eine eigene Runtime an: nach dem await in play() blieb nur die letzte erreichbar, die anderen tickten und zeichneten weiter auf dasselbe Canvas (mit eigener Phase bzw. Frame-Rate -> wildes Blinken zwischen zwei Bildern, auch nach weiteren Spielwechseln). Prüft per nachträglich eingehängtem requestAnimationFrame-Zähler, dass danach genau eine Schleife läuft (ohne Korrektur: 3), und per __knp.tickers genau eine laufende Runtime.",
+  "frame": 10,
+  "duration": 7,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 2, "assert": "(__knp.play(0), __knp.play(4), __knp.play(9), true)" },
+    { "t": 4, "assert": "(() => { const raf = window.requestAnimationFrame.bind(window), seen = new Set(); window.__rafLoops = null; window.requestAnimationFrame = (cb) => { seen.add(cb); return raf(cb); }; setTimeout(() => { window.__rafLoops = seen.size; }, 500); return true; })()" },
+    { "t": 5.5, "assert": "window.__rafLoops === 1" },
+    { "t": 5.5, "assert": "__knp.tickers.size === 1" },
+    { "t": 6, "probe": "end" }
+  ],
+  "expect": { "frames": [9], "running": true }
+}

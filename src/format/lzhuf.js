@@ -6,6 +6,8 @@
 //   unLzhuf(src, size) -> Uint8Array   (src: bit stream after the u32 size;
 //   .consumed = bytes of src read)
 
+import { tError } from '../i18n.js';
+
 const N = 4096;
 const F = 60;
 const THRESHOLD = 2;
@@ -105,7 +107,7 @@ export function unLzhuf(src, size) {
   let n = 0;
   const limit = src.length + 8;
   while (n < size) {
-    if (pos > limit) throw new Error('lzhuf: Daten zu kurz');
+    if (pos > limit) throw tError('lzhuf: ', 'fmt.tooShort');
     let c = son[R];
     while (c < T) c = son[c + bit()];
     c -= T;

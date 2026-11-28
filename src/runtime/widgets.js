@@ -14,6 +14,8 @@
 // Browser only: RuntimeCore (Node tests) has no WidgetHost; extensions keep
 // their state without DOM.
 
+import { t, onLangChange } from '../i18n.js';
+
 const CSS = `
 .knp-widgets { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none;
   overflow: hidden; font: 11px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; z-index: 2; }
@@ -196,7 +198,7 @@ export class WidgetHost {
     d.setAttribute('role', 'alertdialog');
     const title = document.createElement('div');
     title.className = 'title';
-    title.textContent = spec.title || ' ';
+    title.textContent = (spec.titleKey ? t(spec.titleKey) : spec.title) || ' ';
     const body = document.createElement('div');
     body.className = 'body';
     if (spec.icon) {
@@ -214,7 +216,7 @@ export class WidgetHost {
     const buttons = spec.buttons.map((label, i) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = label;
+      b.textContent = spec.buttonKeys?.[i] ? t(spec.buttonKeys[i]) : label;
       b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(i); });
       row.appendChild(b);
       return b;
@@ -235,10 +237,17 @@ export class WidgetHost {
     d.addEventListener('mousedown', (e) => e.stopPropagation());
     this.root.appendChild(d);
     this.dialog = d;
+    // standard buttons / own titles follow a language change while open
+    this.dialogLang = onLangChange(() => {
+      if (spec.titleKey) title.textContent = t(spec.titleKey);
+      buttons.forEach((b, i) => { if (spec.buttonKeys?.[i]) b.textContent = t(spec.buttonKeys[i]); });
+    });
     buttons[0]?.focus({ preventScroll: true });
   }
 
   closeDialog() {
+    this.dialogLang?.();
+    this.dialogLang = null;
     if (!this.dialog) return;
     const had = this.dialog.contains(document.activeElement);
     this.dialog.remove();

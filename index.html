@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Klik &amp; Play HTML5-Player</title>
+<title>Player 4 Clickteam games</title>
 <style>
   :root {
     --bg: #17171f;
@@ -28,6 +28,10 @@
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 44px;
   }
   header h1 { font-size: 15px; margin: 0; color: var(--accent); white-space: nowrap; }
+  header h1 small { font-weight: normal; opacity: .6; font-size: 11px; }
+  #toolbar button .lbl { margin-left: .35em; }
+  #sel-lang { padding: 3px 4px; font-size: 11.5px; color: var(--dim); background: transparent; }
+  #sel-lang option { background: var(--panel2); color: var(--text); }
   header #title { color: var(--dim); font-size: 13px; flex: 1; min-width: 80px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -99,56 +103,74 @@
   @media (max-width: 700px) {
     #sidebar { width: 200px; }
   }
+  /* narrow windows: icon-only buttons (the tooltip names them), then
+     without game title and "unofficial", so the bar stays on one line */
+  @media (max-width: 1240px) {
+    #toolbar button .lbl { display: none; }
+  }
+  @media (max-width: 900px) {
+    header #title, header h1 small { display: none; }
+    header { gap: 8px; }
+  }
+  @media (max-width: 760px) {
+    #toolbar { gap: 4px; }
+    #toolbar button, #sel-scale { padding: 5px 8px; }
+    #sel-scale { max-width: 118px; }
+  }
 </style>
 </head>
 <body class="no-log">
 <header>
-  <h1 title="Inoffizielles Projekt, nicht mit Clickteam verbunden · Lizenz: AGPL-3.0">Klik &amp; Play Player <small style="font-weight:normal;opacity:.6;font-size:11px">inoffiziell</small></h1>
+  <h1 data-i18n-title="ui.about" title="Inoffizielles Projekt, nicht mit Clickteam verbunden · Lizenz: AGPL-3.0">Player 4 Clickteam games <small data-i18n="ui.unofficial">inoffiziell</small></h1>
   <span id="title"></span>
   <div id="toolbar">
-    <button id="btn-play" class="primary" title="Ausgewählten Frame starten" disabled>▶ Spielen</button>
-    <button id="btn-pause" title="Pause / Fortsetzen (Pause-Taste)" disabled>⏸ Pause</button>
-    <button id="btn-restart" title="Spiel neu starten" disabled>↻ Neustart</button>
-    <button id="btn-sound" title="Ton an/aus">🔊 Ton an</button>
-    <select id="sel-scale" title="Skalierung">
-      <option value="int">Ganzzahlig skalieren</option>
-      <option value="fill">Fenster füllen</option>
-      <option value="1">Originalgröße</option>
+    <button id="btn-play" class="primary" data-i18n-title="ui.play.title" title="Ausgewählten Frame starten" disabled><span class="ic">▶</span><span class="lbl">Spielen</span></button>
+    <button id="btn-pause" data-i18n-title="ui.pause.title" title="Pause / Fortsetzen (Pause-Taste)" disabled><span class="ic">⏸</span><span class="lbl">Pause</span></button>
+    <button id="btn-restart" data-i18n-title="ui.restart.title" title="Spiel neu starten" disabled><span class="ic">↻</span><span class="lbl" data-i18n="ui.restart">Neustart</span></button>
+    <button id="btn-sound" data-i18n-title="ui.sound.title" title="Ton an/aus"><span class="ic">🔊</span><span class="lbl">Ton an</span></button>
+    <select id="sel-scale" data-i18n-title="ui.scale.title" title="Skalierung">
+      <option value="int" data-i18n="ui.scale.int">Ganzzahlig skalieren</option>
+      <option value="fill" data-i18n="ui.scale.fill">Fenster füllen</option>
+      <option value="1" data-i18n="ui.scale.orig">Originalgröße</option>
     </select>
-    <button id="btn-full" title="Vollbild (Esc beendet)">⛶ Vollbild</button>
-    <button id="btn-side" title="Seitenleiste ein/aus">☰</button>
-    <button id="btn-log" title="Protokoll ein/aus">Protokoll</button>
+    <button id="btn-full" data-i18n-title="ui.full.title" title="Vollbild (Esc beendet)"><span class="ic">⛶</span><span class="lbl" data-i18n="ui.full">Vollbild</span></button>
+    <button id="btn-side" data-i18n-title="ui.side.title" title="Seitenleiste ein/aus">☰</button>
+    <button id="btn-log" data-i18n="ui.log" data-i18n-title="ui.log.title" title="Protokoll ein/aus">Protokoll</button>
+    <select id="sel-lang" data-i18n-title="ui.lang.title" title="Sprache der Oberfläche">
+      <option value="de">DE</option>
+      <option value="en">EN</option>
+    </select>
   </div>
 </header>
 <main>
   <div id="sidebar">
     <div id="dropzone">
-      <b>Spiel hierher ziehen</b><br>
-      <small>Zip, Ordner, .exe, .mfa, .ccn, .gam oder .cca</small>
+      <b data-i18n="ui.drop">Spiel hierher ziehen</b><br>
+      <small data-i18n="ui.drop.types">Zip, Ordner, .exe, .mfa, .ccn, .gam oder .cca</small>
       <div class="pick">
-        <button id="btn-file">Datei wählen …</button>
-        <button id="btn-dir">Ordner wählen …</button>
+        <button id="btn-file" data-i18n="ui.pickFile">Datei wählen …</button>
+        <button id="btn-dir" data-i18n="ui.pickDir">Ordner wählen …</button>
       </div>
       <input type="file" id="fileinput" accept=".zip,.exe,.scr,.mfa,.ccn,.gam,.cca,.img,.snd,.mus,.mtf,.bin,.dat,.da_,.op_" multiple>
       <input type="file" id="dirinput" webkitdirectory multiple>
     </div>
     <div id="gamelist-wrap" style="display:none">
-      <div class="section">Gefundene Spiele</div>
+      <div class="section" data-i18n="ui.gamesFound">Gefundene Spiele</div>
       <div id="gamelist"></div>
     </div>
     <div id="gameinfo"></div>
-    <div class="section" id="frames-title" style="display:none">Frames</div>
+    <div class="section" id="frames-title" data-i18n="ui.frames" style="display:none">Frames</div>
     <div id="framelist"></div>
   </div>
   <div id="stage-wrap">
-    <div id="placeholder">
+    <div id="placeholder" data-i18n-html="ui.placeholder">
       <b>Kein Spiel geladen.</b><br>
       Spieleordner, Zip-Archiv oder die <b>.exe</b> eines Klik&nbsp;&amp;&nbsp;Play-/Fusion-Spiels
       auf dieses Fenster ziehen – oder links „Datei wählen“ / „Ordner wählen“.
     </div>
     <canvas id="stage" width="640" height="480" tabindex="0" style="display:none"></canvas>
-    <div id="paused">PAUSE</div>
-    <div id="message"><span></span><button title="Schließen">×</button></div>
+    <div id="paused" data-i18n="ui.paused">PAUSE</div>
+    <div id="message"><span></span><button data-i18n-title="ui.close" title="Schließen">×</button></div>
   </div>
 </main>
 <div id="log"></div>

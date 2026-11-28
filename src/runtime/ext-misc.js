@@ -17,6 +17,8 @@
 // (a button event); when the browser blocks it, it is only logged. Under the
 // test hook (index.html?game=…, sweeps) nothing is opened.
 
+import { t } from '../i18n.js';
+
 const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
 
 // ------------------------------------------------------------- kcdraw
@@ -106,7 +108,7 @@ function openUrl(rt, inst, url, reuse) {
   let href = target;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(target) && !/^mailto:/i.test(target)) {
     const data = rt.vfs.read(target);
-    if (!data) { rt.log?.(`Netscape: ${target} nicht gefunden`); return; }
+    if (!data) { rt.log?.(t('rt.netMissing', { file: target })); return; }
     const ext = target.split('.').pop().toLowerCase();
     if (s.blobUrl) URL.revokeObjectURL(s.blobUrl);
     s.blobUrl = URL.createObjectURL(new Blob([data], { type: MIME[ext] || 'application/octet-stream' }));
@@ -114,11 +116,11 @@ function openUrl(rt, inst, url, reuse) {
   }
   // automated runs (test hook index.html?game=…) open no windows and make
   // no requests to the internet
-  if (/[?&]game=/.test(window.location?.search || '')) { rt.log?.(`Netscape: ${target} (Test-Hook, nicht geöffnet)`); return; }
+  if (/[?&]game=/.test(window.location?.search || '')) { rt.log?.(t('rt.netTestHook', { file: target })); return; }
   let win = null;
   try { win = window.open(href, 'knp-netscape'); } catch { /* blocked */ }
   if (win) s.win = win;
-  else rt.log?.(`Netscape: Fenster für ${target} vom Browser blockiert`);
+  else rt.log?.(t('rt.netBlocked', { file: target }));
 }
 
 const KcNetscp = {

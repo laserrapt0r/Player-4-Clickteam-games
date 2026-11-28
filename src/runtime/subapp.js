@@ -23,17 +23,18 @@ import { GameData } from '../format/gamedata.js';
 import { LOADERS } from '../format/loaders/index.js';
 import { loadOldGame, oldFormatKind } from '../format/oldgame.js';
 import { telemetry } from './telemetry.js';
+import { t as tr } from '../i18n.js';
 
 // Spieldaten aus Dateibytes (.exe, .ccn, .gam, .cca); wirft bei Fremddaten
 export function parseGameBytes(u8) {
   const old = oldFormatKind(u8);
   if (old === 'tgf' || old === 'mmf1') return loadOldGame(u8, old);
-  if (old) throw new Error(`Format ${old} hier nicht ladbar`);
+  if (old) throw new Error(tr('rt.subFormat', { format: old }));
   const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
   const reader = magic === 'PAME' || magic === 'PAMU' ? new ByteReader(u8) : openExe(u8).reader;
   const gd = new GameData();
   gd.read(reader, { loaders: LOADERS });
-  if (!gd.frames.length) throw new Error('Spieldaten ohne Frames');
+  if (!gd.frames.length) throw new Error(tr('err.noFrames'));
   return gd;
 }
 
@@ -91,14 +92,14 @@ class SubApp {
     const rt = this.parent;
     const hit = this.file ? rt.vfs?.find(this.file) : null;
     if (!hit) {
-      rt.log?.(`Unteranwendung: ${this.file || '(ohne Datei)'} nicht im Spielordner`);
+      rt.log?.(tr('rt.subNotFound', { file: this.file || tr('rt.subNoFile') }));
       telemetry.note('subapp', { file: this.file, loaded: false });
       this.finished = true;
       return;
     }
     let game;
     try { game = parseGameBytes(hit.data); } catch (e) {
-      rt.log?.(`Unteranwendung ${hit.name}: ${e.message}`);
+      rt.log?.(tr('rt.subError', { name: hit.name, detail: e.message }));
       this.finished = true;
       return;
     }
@@ -125,7 +126,7 @@ class SubApp {
     this.rt = sub;
     this.game = game;
     this.name = hit.name;
-    rt.log?.(`Unteranwendung gestartet: ${hit.name} ("${game.name}", ${game.frames.length} Frames)`);
+    rt.log?.(tr('rt.subStarted', { name: hit.name, game: game.name, n: game.frames.length }));
     telemetry.note('subapp', { file: hit.name, game: game.name, loaded: true });
     this.restart();
   }

@@ -1,6 +1,7 @@
 import { telemetry } from './telemetry.js';
 import { decodeWav, isWav } from './wav.js';
 import { parseSMF, MidiPlayer } from './midi.js';
+import { t } from '../i18n.js';
 
 // Sound player with Clickteam runtime semantics (port of the CSoundPlayer
 // logic of the Fusion HTML5/Android runtimes, adapted to WebAudio):
@@ -94,6 +95,7 @@ export class Audio {
     this.game = game;
     this.log = log;
     this.clock = clock;
+    this.ownsContext = !createContext; // a sub-application borrows the parent's
     this.createContext = createContext || (() => {
       const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
       return AC ? new AC() : null;
@@ -128,7 +130,7 @@ export class Audio {
   ensureContext() {
     if (!this.ctx) {
       try { this.ctx = this.createContext(); } catch (e) {
-        this.reportOnce('ctx', () => this.log(`Audio: kein AudioContext (${e.message})`));
+        this.reportOnce('ctx', () => this.log(t('rt.audioNoCtx', { detail: e.message })));
         this.ctx = null;
       }
       if (!this.ctx) return null;
@@ -183,6 +185,11 @@ export class Audio {
       }
     }
     this.gestureHooked = false;
+    // the runtime is gone: release its own AudioContext (each Runtime makes
+    // one; left open, every game switch would leave another one running)
+    if (this.ownsContext && this.ctx && this.ctx.state !== 'closed') {
+      try { this.ctx.close()?.catch?.(() => {}); } catch { /* noop */ }
+    }
   }
 
   reportOnce(key, fn) {
@@ -222,11 +229,11 @@ export class Audio {
       try {
         const w = decodeWav(data, this.bankDefaults());
         entry = { duration: w.length / w.sampleRate, sampleRate: w.sampleRate, channels: w.channels, buffer: null };
-        if (w.guessed) this.log(`Audio: ${item.name || item.handle} hat einen defekten WAV-Kopf — als ${w.format.bits}-Bit/${w.sampleRate} Hz gespielt`);
+        if (w.guessed) this.log(t('rt.audioBadWav', { name: item.name || item.handle, bits: w.format.bits, rate: w.sampleRate }));
       } catch (e) {
         if (!e.unsupported) {
           telemetry.audioError('sample', item.name || item.handle, e);
-          this.log(`Audio: Sample ${item.name || item.handle} nicht dekodierbar (${e.message})`);
+          this.log(t('rt.audioUndecodable', { name: item.name || item.handle, detail: e.message }));
         } else entry = this.decodeAsync(item);
       }
     } else {
@@ -252,7 +259,7 @@ export class Audio {
     }, (e) => {
       this.decoded.set(item.handle, null);
       telemetry.audioError('sample', item.name || item.handle, e);
-      this.log(`Audio: Sample ${item.name || item.handle} nicht dekodierbar (${e?.message})`);
+      this.log(t('rt.audioUndecodable', { name: item.name || item.handle, detail: e?.message }));
       for (const ch of this.channels) if (ch.voice && ch.voice.sound === entry) this.stopVoice(ch.voice);
     });
     return entry;
@@ -292,7 +299,7 @@ export class Audio {
     // An empty name is a reference to an item deleted in the editor — the
     // original runtime silently does nothing as well.
     if (!name) {
-      this.reportOnce(key, () => this.log(`Audio: ${kind} handle ${refHandle(ref)} verweist auf gelöschtes Element (ignoriert)`));
+      this.reportOnce(key, () => this.log(t('rt.audioDeleted', { kind, handle: refHandle(ref) })));
       return;
     }
     this.reportOnce(key, () => telemetry.audioError(kind, `${name} (handle ${refHandle(ref)})`,
@@ -561,7 +568,7 @@ export class Audio {
       song = parseSMF(item.data);
     } catch (e) {
       telemetry.audioError('music', item.name || item.handle, e);
-      this.log(`Musik ${item.name || item.handle}: nicht lesbar (${e.message})`);
+      this.log(t('rt.musicUnreadable', { name: item.name || item.handle, detail: e.message }));
     }
     this.songs.set(item.handle, song);
     return song;
@@ -612,7 +619,7 @@ export class Audio {
     } catch (e) {
       m.player = null;
       telemetry.audioError('music', m.item.name || m.handle, e);
-      this.log(`Musik ${m.item.name || m.handle}: MIDI-Wiedergabe nicht verfügbar (${e.message})`);
+      this.log(t('rt.midiUnavailable', { name: m.item.name || m.handle, detail: e.message }));
     }
   }
 

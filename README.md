@@ -24,8 +24,11 @@ server: everything is a single HTML file.
    - single files: `.exe`, `.ccn`, `.mfa`, `.gam`, `.cca`, `.scr`,
    - original installers (`setup.exe` + `setup.bin` + `.dat`, Setup Factory,
      Clickteam self-extractors) are unpacked in the browser.
-3. The interface is in German. Controls: pause/resume, restart, sound on/off, scaling (integer, fit,
-   original size) and full screen. Mouse, keyboard and gamepad work as in the
+3. The interface is in English or German: it follows the browser language
+   (German if one of the browser languages is German, otherwise English) and
+   can be switched with the small “DE / EN” selector in the top bar; the
+   choice is remembered. Controls: pause/resume, restart, sound on/off,
+   scaling (integer, fit, original size) and full screen. Mouse, keyboard and gamepad work as in the
    original; keys use the game’s own player controls.
 
 Your files never leave your computer — they are only read locally by the

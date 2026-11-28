@@ -4,6 +4,8 @@
 // PKZIP/LHA stub, Setup Factory 4/5, Clickteam's MMF 1.x installer; nor a
 // Klik & Play/INSA setup.bin or GkSetup SETUP.DA_ folder, see knpload.js).
 
+import { t } from '../i18n.js';
+
 const ascii = (s) => Array.from(s, (c) => c.charCodeAt(0));
 
 function find(u8, text, from = 0, to = u8.length) {
@@ -59,7 +61,7 @@ export function identifyInstaller(u8, name = '') {
   if (find(u8, 'WiseMain', 0, head) >= 0 || find(u8, 'Wise Installation', 0, head) >= 0) return { type: 'Wise' };
   if (find(u8, 'GKSETUP', 0, head) >= 0) return { type: 'GkSetup', folder: 'SETUP.DA_' };
   if (find(u8, 'InstallWizard', 0, head) >= 0 && /^instal/i.test(name.split('/').pop())) {
-    return { type: 'Installations-Assistent (instal32.exe + Data.bin)' };
+    return { type: t('inst.wizard'), typeKey: 'inst.wizard' };
   }
   // a small program with a large blob appended: some self-extractor
   // (not Clickteam game data, which starts with PAME/PAMU or the 0x7777
@@ -68,20 +70,17 @@ export function identifyInstaller(u8, name = '') {
     || find(u8, 'PAMU', overlay, overlay + 0x10000) >= 0
     || (u8[overlay] === 0x77 && u8[overlay + 1] === 0x77));
   if (!gameData && overlay > 0 && u8.length - overlay > 0x10000 && u8.length - overlay > u8.length / 3) {
-    return { type: 'unbekannter Selbstentpacker', detail: trailingExeName(u8) };
+    return { type: t('inst.unknownSfx'), typeKey: 'inst.unknownSfx', detail: trailingExeName(u8) };
   }
   // named like an installer, no game data
-  if (/^(setup|install|instal)/i.test(name.split('/').pop())) return { type: 'unbekannter Typ' };
+  if (/^(setup|install|instal)/i.test(name.split('/').pop())) return { type: t('inst.unknown'), typeKey: 'inst.unknown' };
   return null;
 }
 
 export function installerMessage(info, name) {
   // unpackable, but the data file beside it is missing
-  if (info.folder) {
-    return `„${name}“ ist ein Installer (${info.type}); die Spieldateien stecken in ${info.folder} daneben – `
-      + 'bitte den ganzen Installer-Ordner (oder ein Zip davon) laden.';
-  }
-  const what = info.detail ? `${info.type}, startet „${info.detail}“` : info.type;
-  return `„${name}“ ist ein Installer (${what}). Dieser Installer-Typ wird nicht unterstützt – `
-    + 'bitte das Spiel vorher unter Windows/Wine installieren und dann den Installationsordner laden.';
+  const type = info.typeKey ? t(info.typeKey) : info.type;
+  if (info.folder) return t('inst.folder', { name, type, folder: info.folder });
+  const what = info.detail ? t('inst.launches', { type, detail: info.detail }) : type;
+  return t('inst.unsupported', { name, what });
 }

@@ -13,6 +13,7 @@
 // stubs) are handled by the callers through zip.js / lha.js.
 
 import { unLzhuf } from './lzhuf.js';
+import { tError } from '../i18n.js';
 
 export function installerKind(bin) {
   if (!bin || bin.length < 0x70) return null;
@@ -36,7 +37,7 @@ const stem = (n) => n.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').toLowerCas
 // Returns { kind, title, mainExe, dat, files: [{ name, type, size, extract() }] }.
 export function readInstaller(bin, getFile, datNames = []) {
   const kind = installerKind(bin);
-  if (!kind) throw new Error('setup.bin: kein Klik-&-Play-/TGF-Installer');
+  if (!kind) throw tError('setup.bin: ', 'fmt.notKnpInstaller');
   const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   const mainExe = cstr(bin, 4, 20);
   const title = cstr(bin, kind === 'INF' ? 0x18 : 0x108, 80);
@@ -66,11 +67,11 @@ export function readInstaller(bin, getFile, datNames = []) {
     files.push({
       name: r.name, type: r.type, size: r.kib * 1024, disk: r.disk,
       extract: () => {
-        if (!dat) throw new Error(`Installer: ${datName || stem(mainExe) + '.dat'} fehlt`);
-        if (r.offset + 4 > dat.length || r.offset + r.packed > dat.length) throw new Error(`Installer: ${r.name} liegt außerhalb der .dat (Mehrdisketten-Installer?)`);
+        if (!dat) throw tError('Installer: ', 'fmt.missing', { what: datName || stem(mainExe) + '.dat' });
+        if (r.offset + 4 > dat.length || r.offset + r.packed > dat.length) throw tError('Installer: ', 'fmt.outsideDat', { name: r.name });
         const ddv = new DataView(dat.buffer, dat.byteOffset, dat.byteLength);
         const size = ddv.getUint32(r.offset, true);
-        if (size > 64 * 1024 * 1024) throw new Error(`Installer: ${r.name} hat unplausible Größe ${size}`);
+        if (size > 64 * 1024 * 1024) throw tError('Installer: ', 'fmt.badSize', { name: r.name, size });
         return unLzhuf(dat.subarray(r.offset + 4, r.offset + r.packed), size);
       },
     });

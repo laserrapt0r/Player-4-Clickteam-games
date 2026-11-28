@@ -15,6 +15,7 @@
 
 import { cssColor, cssFont } from './widgets.js';
 import { imageCanvas } from './render.js';
+import { t } from '../i18n.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
@@ -568,10 +569,10 @@ const KcEdit = {
 // 4 No (conditions 0-3).
 
 const POP_SETS = [
-  [['OK', 1]],
-  [['OK', 1], ['Abbrechen', 2]],
-  [['Ja', 3], ['Nein', 4]],
-  [['Ja', 3], ['Nein', 4], ['Abbrechen', 2]],
+  [['btn.ok', 1]],
+  [['btn.ok', 1], ['btn.cancel', 2]],
+  [['btn.yes', 3], ['btn.no', 4]],
+  [['btn.yes', 3], ['btn.no', 4], ['btn.cancel', 2]],
 ];
 
 function popAction(index) {
@@ -586,7 +587,8 @@ function popAction(index) {
       interp.rt.openPopup({
         title: str(interp.expr(e, 1)),
         text: str(interp.expr(e, 0)),
-        buttons: set.map(([label]) => label),
+        buttons: set.map(([key]) => t(key)), // Windows-Standardknöpfe: UI-Sprache
+        buttonKeys: set.map(([key]) => key),
         icon: index % 5,
         cancel: cancel >= 0 ? cancel : (set.length === 1 ? 0 : undefined),
         done: (i) => { s.result = set[i]?.[1] ?? 0; },

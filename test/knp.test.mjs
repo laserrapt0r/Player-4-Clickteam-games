@@ -24,6 +24,9 @@ import { expandInstallers, sfxEntries, knpBanksFor } from '../src/format/knpload
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
 import { FakeInput, FakeAudio } from './headless.mjs';
+import { setLang } from '../src/i18n.js';
+
+setLang('de'); // feste Sprache: prüft deutsche Protokollzeilen („… Dateien“)
 
 const args = process.argv.slice(2);
 const flag = (f) => { const i = args.indexOf(f); if (i >= 0) args.splice(i, 1); return i >= 0; };

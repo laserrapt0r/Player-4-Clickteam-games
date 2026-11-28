@@ -428,7 +428,8 @@ async function runGame(browser, game) {
     ]);
     const gameUrl = `/corpus/${[game.dir, ...game.file.split('/')].map(encodeURIComponent).join('/')}`;
     const frameArg = (game.scenario?.frame ? `&frame=${game.scenario.frame}` : '')
-      + (game.scenario?.seed !== undefined ? `&seed=${game.scenario.seed}` : '');
+      + (game.scenario?.seed !== undefined ? `&seed=${game.scenario.seed}` : '')
+      + (game.scenario?.lang ? `&lang=${game.scenario.lang}` : '');
     const withArg = (game.with?.length ? `&with=${encodeURIComponent(game.with.join('|'))}` : '')
       + (game.pick ? `&pick=${encodeURIComponent(game.pick)}` : '');
     report.url = `http://127.0.0.1:${opt.httpPort}/index.html?game=${encodeURIComponent(gameUrl)}${withArg}&autoplay=1${frameArg}`;
@@ -807,7 +808,9 @@ const PROBE_JS = `(() => {
 // ({ name: { minCount, maxCount, value, valueMin, valueMax (counters), xMin, xMax, direction,
 // directionNot, moved: true, still: true } } vs. the first probe), js (page
 // expressions that must be true, e.g. on __knp.runtime.vfs); "seed": N in a
-// scenario makes Math.random reproducible (index.html?seed=N). Steps beyond
+// scenario makes Math.random reproducible (index.html?seed=N); "lang": "de"|"en"
+// fixes the interface language (index.html?lang=…, e.g. for clickText on the
+// standard buttons of a message box). Steps beyond
 // test/headless.mjs: clickText / dblclickText (extension control or message
 // box button by its text), type (text into the focused control), reload
 // ({ frame }: reload the page, localStorage kept)

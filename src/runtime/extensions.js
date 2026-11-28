@@ -15,6 +15,7 @@ import { MISC_EXTENSIONS } from './ext-misc.js';
 import { APP_EXTENSIONS } from './ext-apps.js';
 import { APP_DRIVE, APP_DIR } from './vfs.js';
 import { CONTROL_EXTENSIONS, buttonWidget, syncButton, buttonImageSize } from './ext-controls.js';
+import { t } from '../i18n.js';
 
 const bits = (value, names) => {
   const out = {};
@@ -212,7 +213,7 @@ const KcHisc = {
     if (!s.pending.length || rt.textPrompt) return;
     const [score, player] = s.pending.pop();
     if (score <= s.scores[s.scores.length - 1][1]) return;
-    rt.askText?.(`Enter your name, player ${player}`, s.nameLength || 15,
+    rt.askText?.(() => t('rt.enterName', { n: player }), s.nameLength || 15,
       (name) => addScore(rt, s, name, score));
   },
   conditions: {
@@ -402,7 +403,7 @@ export function mciCommand(rt, inst, command) {
     case 'play': {
       if (!MCI_EXT.test(target)) return;
       const item = mciFile(rt, target);
-      if (!item) { rt.log?.(`MCI: Datei ${target} nicht im Spielordner`); return; }
+      if (!item) { rt.log?.(t('rt.mciMissing', { file: target })); return; }
       const loops = words.some((w) => w.toLowerCase() === 'repeat') ? 0 : 1;
       if (isMidi(item.name)) audio.playMusic(item, loops);
       else audio.playSample(item, { loops });

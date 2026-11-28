@@ -7,6 +7,8 @@
 //   explode(src[, { expectedSize, header }]) -> Uint8Array
 // header: optional [lit, dict] when the stream omits the two header bytes.
 
+import { tError } from '../i18n.js';
+
 const MAXBITS = 13;
 
 function construct(rep) {
@@ -52,7 +54,7 @@ export function explode(src, { expectedSize = -1, header = null } = {}) {
   const bits = (need) => {
     let val = bitbuf;
     while (bitcnt < need) {
-      if (pos >= src.length) throw new Error('blast: Daten zu kurz');
+      if (pos >= src.length) throw tError('blast: ', 'fmt.tooShort');
       val |= src[pos++] << bitcnt;
       bitcnt += 8;
     }
@@ -82,16 +84,16 @@ export function explode(src, { expectedSize = -1, header = null } = {}) {
       }
       left = (MAXBITS + 1) - len;
       if (left === 0) break;
-      if (pos >= src.length) throw new Error('blast: Daten zu kurz');
+      if (pos >= src.length) throw tError('blast: ', 'fmt.tooShort');
       buf = src[pos++];
       if (left > 8) left = 8;
     }
-    throw new Error('blast: ungültiger Code');
+    throw tError('blast: ', 'fmt.blastCode');
   };
   const lit = header ? header[0] : bits(8);
   const dict = header ? header[1] : bits(8);
-  if (lit > 1) throw new Error('blast: ungültiger Literalmodus');
-  if (dict < 4 || dict > 6) throw new Error('blast: ungültige Wörterbuchgröße');
+  if (lit > 1) throw tError('blast: ', 'fmt.blastLiteral');
+  if (dict < 4 || dict > 6) throw tError('blast: ', 'fmt.blastDict');
   let out = new Uint8Array(expectedSize > 0 ? expectedSize : Math.max(1024, src.length * 4));
   let n = 0;
   const grow = (need) => {
@@ -109,7 +111,7 @@ export function explode(src, { expectedSize = -1, header = null } = {}) {
       let dist = decode(t.dist) << symd;
       dist += bits(symd);
       dist++;
-      if (dist > n) throw new Error('blast: Distanz zu groß');
+      if (dist > n) throw tError('blast: ', 'fmt.blastDist');
       grow(len);
       for (let k = 0; k < len; k++, n++) out[n] = out[n - dist];
     } else {

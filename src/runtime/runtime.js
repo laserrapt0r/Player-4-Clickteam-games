@@ -22,6 +22,7 @@ import { MenuState, MENU_CMD } from './menubar.js';
 import { parseGameBytes } from './subapp.js';
 import { oldFormatKind } from '../format/oldgame.js';
 import { videoCanvas } from './ext-apps.js';
+import { t } from '../i18n.js';
 
 export class RuntimeCore {
   constructor(game, { input, audio, log = console.log } = {}) {
@@ -95,7 +96,7 @@ export class RuntimeCore {
       this.endOfApplication();
       if (!this.isSub) telemetry.endReason = `Sprung zu Frame ${index + 1} (von ${this.game.frames.length}) aus Frame ${this.frameIndex + 1}`;
       this.destroyExtensions();
-      this.log('Anwendung beendet.');
+      this.log(t('rt.ended'));
       this.running = false;
       this.ended = true;
       return false;
@@ -130,19 +131,19 @@ export class RuntimeCore {
         this.events = new EventInterpreter(this, frame.parsedEvents);
       }
     } catch (e) {
-      this.log(`Events: ${e.message} — Frame läuft ohne Logik.`);
+      this.log(t('rt.eventsFailed', { detail: e.message }));
       telemetry.error('events-init', e);
     }
 
     try {
       this.frameState.populate();
     } catch (e) {
-      this.log(`Frame-Aufbau: ${e.message}`);
+      this.log(t('rt.frameSetup', { detail: e.message }));
       telemetry.error('populate', e);
     }
     this.running = true;
     if (!this.isSub) telemetry.frameStarted(index, frame.name);
-    this.log(`Frame ${index + 1} gestartet: "${frame.name}"`);
+    this.log(t('rt.frameStarted', { n: index + 1, name: frame.name }));
     return true;
   }
 
@@ -184,7 +185,7 @@ export class RuntimeCore {
     } catch (e) {
       if (!this.isSub) telemetry.tickErrors++;
       const entry = telemetry.error('tick', e);
-      if (entry.count === 1) this.log(`Laufzeitfehler im Tick: ${e.message}`);
+      if (entry.count === 1) this.log(t('rt.tickError', { detail: e.message }));
       this.input.endTick();
     }
     if (!this.isSub) telemetry.ticks++;
@@ -243,14 +244,14 @@ export class RuntimeCore {
       case MENU_CMD.FULLSCREEN: this.onFullscreen?.(); break;
       case MENU_CMD.ABOUT:
         this.openPopup({
-          title: 'Info', text: [this.game.name, this.game.author, this.game.copyright].filter(Boolean).join('\n'),
-          buttons: ['OK'], icon: 2, cancel: 0, done() {},
+          title: t('rt.about'), titleKey: 'rt.about', text: [this.game.name, this.game.author, this.game.copyright].filter(Boolean).join('\n'),
+          buttons: [t('btn.ok')], buttonKeys: ['btn.ok'], icon: 2, cancel: 0, done() {},
         });
         break;
       default:
         this.log(id >= 1009 && id <= 1025
-          ? `Menü: Standardbefehl ${id} „${m.state(id)?.text ?? ''}“ hat im Browser keine Entsprechung`
-          : `Menü: ${id} „${m.state(id)?.text ?? ''}“ – kein Ereignis in diesem Frame`);
+          ? t('rt.menuStd', { id, text: m.state(id)?.text ?? '' })
+          : t('rt.menuNoEvent', { id, text: m.state(id)?.text ?? '' }));
     }
   }
 
@@ -271,11 +272,11 @@ export class RuntimeCore {
     const rel = hit ? hit.name.replace(/^\/GAME\//i, '') : null;
     if (!this.isSub) telemetry.note('execute', { path: String(path), command: String(command ?? ''), found: rel, game: ok });
     if (ok && this.onExecuteProgram) {
-      this.log(`Programm starten: ${path} -> lade ${rel}`);
+      this.log(t('rt.execLoad', { path, rel }));
       this.onExecuteProgram(rel, hit.data);
       return true;
     }
-    this.log(`Programm starten: ${path}${command ? ` ${command}` : ''} – ${hit ? (ok ? 'Spiel gefunden, Laden hier nicht möglich' : 'kein Clickteam-Spiel') : 'nicht im Spielordner'}, ignoriert`);
+    this.log(t('rt.execIgnored', { cmd: `${path}${command ? ` ${command}` : ''}`, reason: t(hit ? (ok ? 'rt.execNoLoad' : 'rt.execNotGame') : 'rt.notInFolder') }));
     return false;
   }
 
@@ -377,7 +378,7 @@ export class RuntimeCore {
     this.ended = true;
     this.destroyExtensions();
     this.audio.stopAll?.();
-    this.log('Anwendung beendet.');
+    this.log(t('rt.ended'));
   }
 
   // --- question object (anaconda objects/question.py) ---
@@ -496,6 +497,11 @@ export class RuntimeCore {
 
 RuntimeCore.Core = RuntimeCore; // für Unteranwendungen (subapp.js)
 
+// Browser runtimes with a running rAF chain (test hook __knp.tickers.size:
+// more than one means an old runtime still ticks and draws on the canvas)
+const liveTickers = new Set();
+telemetry.tickers = liveTickers;
+
 export class Runtime extends RuntimeCore {
   constructor(game, canvas, { log = console.log } = {}) {
     super(game, { input: new Input(canvas), audio: new Audio(game, { log }), log });
@@ -543,6 +549,9 @@ export class Runtime extends RuntimeCore {
   }
 
   async startFrame(index) {
+    // a stopped runtime (game switch, "play" again) stays dead: a late frame
+    // change must not set it running again next to its successor
+    if (this.stopped) return;
     this.stopTicker();
     this.scrollX = 0;
     this.scrollY = 0;
@@ -568,12 +577,18 @@ export class Runtime extends RuntimeCore {
     this.stopTicker();
   }
 
+  // Exactly one rAF chain per runtime: a new start ends the previous one, and
+  // a callback of an ended chain (cancelled too late, held back while the
+  // tab was hidden) stops instead of re-arming itself.
   startTicker() {
+    this.stopTicker();
+    const gen = this.tickerGen = (this.tickerGen || 0) + 1;
+    liveTickers.add(this);
     const interval = 1000 / this.frameRate;
     let last = performance.now();
     let acc = 0;
     const step = (now) => {
-      if (!this.running) return;
+      if (!this.running || gen !== this.tickerGen) return;
       this.rafId = requestAnimationFrame(step);
       acc += now - last;
       last = now;
@@ -584,6 +599,10 @@ export class Runtime extends RuntimeCore {
         ticks++;
         this.safeTick();
       }
+      // no backlog: after a stall (busy machine, throttled background
+      // window) the game goes on at normal speed instead of running three
+      // ticks per display frame until the lost time is made up
+      if (acc >= interval) acc = 0;
       if (ticks) {
         try {
           this.render();
@@ -598,14 +617,17 @@ export class Runtime extends RuntimeCore {
   stopTicker() {
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = null;
+    this.tickerGen = (this.tickerGen || 0) + 1;
+    liveTickers.delete(this);
   }
 
   stop() {
+    this.stopped = true;
     this.running = false;
     this.destroyExtensions();
     this.stopTicker();
     this.input.detach();
-    this.audio.stopAll();
+    this.audio.dispose();
     this.vfs.flush();
     this.widgets.destroy();
   }
@@ -706,7 +728,7 @@ export class Runtime extends RuntimeCore {
     ctx.font = 'bold 13px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(p.title, x + W / 2, y + 18);
+    ctx.fillText(typeof p.title === 'function' ? p.title() : p.title, x + W / 2, y + 18);
     ctx.font = '13px Arial, sans-serif';
     ctx.fillText(`${p.text}_`, x + W / 2, y + 47);
     ctx.restore();

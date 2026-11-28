@@ -11,6 +11,8 @@
 // attributes (0x10 = folder), 3 × FILETIME, u32 size, then the raw bytes.
 // A folder entry descends into it, ".." goes back up.
 
+import { tError } from '../i18n.js';
+
 const latin1z = (u8, p, n) => { let s = ''; for (let i = 0; i < n && u8[p + i]; i++) s += String.fromCharCode(u8[p + i]); return s; };
 
 export function isSzdd(u8) {
@@ -19,7 +21,7 @@ export function isSzdd(u8) {
 }
 
 export function unSzdd(u8) {
-  if (!isSzdd(u8)) throw new Error('keine SZDD-Datei');
+  if (!isSzdd(u8)) throw tError('', 'fmt.notSzdd');
   const size = new DataView(u8.buffer, u8.byteOffset, u8.byteLength).getUint32(10, true);
   const out = new Uint8Array(size);
   const win = new Uint8Array(4096).fill(0x20);
@@ -44,7 +46,7 @@ export function unSzdd(u8) {
       }
     }
   }
-  if (n !== size) throw new Error(`SZDD: ${n} statt ${size} Bytes`);
+  if (n !== size) throw tError('SZDD: ', 'fmt.sizeMismatch', { name: 'SZDD', n, size });
   return out;
 }
 
@@ -57,7 +59,7 @@ export function isGkData(u8) {
 // -> [{ section, path, size, data }] (path with '/', relative to the
 // install folder)
 export function readGkData(u8) {
-  if (!isGkData(u8)) throw new Error('GkSetup: keine SETUP.DAT');
+  if (!isGkData(u8)) throw tError('GkSetup: ', 'fmt.gkNoData');
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const sections = [];
   let first = u8.length;
@@ -68,7 +70,7 @@ export function readGkData(u8) {
     sections.push({ name, start });
     first = Math.min(first, start);
   }
-  if (!sections.length) throw new Error('GkSetup: keine Abschnitte');
+  if (!sections.length) throw tError('GkSetup: ', 'fmt.gkNoSections');
   const files = [];
   sections.forEach((sec, si) => {
     const end = sections.slice(si + 1).reduce((m, s) => (s.start > sec.start ? Math.min(m, s.start) : m), u8.length);
@@ -79,13 +81,13 @@ export function readGkData(u8) {
       const attr = dv.getUint32(p + 0x104, true);
       const size = dv.getUint32(p + 0x120, true);
       p += 0x124;
-      if (p + size > end) throw new Error(`GkSetup: ${name} abgeschnitten`);
+      if (p + size > end) throw tError('GkSetup: ', 'fmt.truncated', { name });
       if (name === '..') dirs.pop();
       else if (attr & 0x10) dirs.push(name);
       else if (name) files.push({ section: sec.name, path: [...dirs, name].join('/'), size, data: u8.subarray(p, p + size) });
       p += size;
     }
-    if (p !== end) throw new Error(`GkSetup: Abschnitt ${sec.name} endet nicht sauber`);
+    if (p !== end) throw tError('GkSetup: ', 'fmt.gkSection', { name: sec.name });
   });
   return files;
 }

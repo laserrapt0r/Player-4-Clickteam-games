@@ -9,6 +9,8 @@
 //   { sampleRate, channels: Float32Array[], length, format, guessed }
 // Throws on input that is not RIFF/WAVE at all.
 
+import { tError } from '../i18n.js';
+
 const TAG_PCM = 1, TAG_MSADPCM = 2, TAG_FLOAT = 3, TAG_ALAW = 6, TAG_MULAW = 7,
   TAG_IMAADPCM = 17, TAG_EXTENSIBLE = 0xfffe;
 
@@ -237,9 +239,9 @@ function decodeMsAdpcm(dv, off, size, f) {
 }
 
 export function decodeWav(d, { fallbackRate = 11025, fallbackBits = 8 } = {}) {
-  if (!isWav(d)) throw new Error('keine RIFF/WAVE-Datei');
+  if (!isWav(d)) throw tError('', 'fmt.notWav');
   const { dv, fmt, data } = readChunks(d);
-  if (!data) throw new Error('WAV ohne data-Chunk');
+  if (!data) throw tError('', 'fmt.wavNoData');
   let f = fmt ? parseFmt(dv, fmt) : null;
   let guessed = false;
   if (!f || !plausible(f)) {
@@ -248,7 +250,7 @@ export function decodeWav(d, { fallbackRate = 11025, fallbackBits = 8 } = {}) {
     const sane = f && f.channels >= 1 && f.channels <= 8 && f.sampleRate >= 1000
       && f.sampleRate <= 192000 && f.byteRate > 0 && f.blockAlign > 0;
     if (sane && ![TAG_PCM, TAG_FLOAT, TAG_ALAW, TAG_MULAW, TAG_IMAADPCM, TAG_MSADPCM].includes(f.tag)) {
-      const e = new Error(`WAV-Format ${f.tag} nicht unterstützt`);
+      const e = tError('', 'fmt.wavFormat', { tag: f.tag });
       e.unsupported = true;
       throw e;
     }
@@ -261,7 +263,7 @@ export function decodeWav(d, { fallbackRate = 11025, fallbackBits = 8 } = {}) {
     case TAG_ALAW: case TAG_MULAW: channels = decodeLaw(d, data.off, data.size, f); break;
     case TAG_IMAADPCM: channels = decodeIma(dv, data.off, data.size, f); break;
     case TAG_MSADPCM: channels = decodeMsAdpcm(dv, data.off, data.size, f); break;
-    default: throw new Error(`WAV-Format ${f.tag} nicht unterstützt`);
+    default: throw tError('', 'fmt.wavFormat', { tag: f.tag });
   }
   // WebAudio wants at least one frame; keep silent 1-frame buffers for empties.
   if (!channels[0].length) channels = channels.map(() => new Float32Array(1));

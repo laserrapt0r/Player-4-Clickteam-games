@@ -27,7 +27,11 @@ HTML-Datei.
    - einzelne Dateien: `.exe`, `.ccn`, `.mfa`, `.gam`, `.cca`, `.scr`,
    - originale Installer (`setup.exe` + `setup.bin` + `.dat`, Setup Factory,
      Clickteam-Selbstentpacker) werden im Browser entpackt.
-3. Bedienung: Pause/Weiter, Neustart, Ton an/aus, Skalierung (ganzzahlig,
+3. Die Oberfläche gibt es auf Deutsch und Englisch: Sie folgt der
+   Browsersprache (Deutsch, wenn eine der Browsersprachen Deutsch ist, sonst
+   Englisch) und lässt sich oben in der Leiste mit dem kleinen Auswahlfeld
+   „DE / EN“ umschalten; die Wahl wird gespeichert.
+   Bedienung: Pause/Weiter, Neustart, Ton an/aus, Skalierung (ganzzahlig,
    Fenster füllen, Originalgröße) und Vollbild. Maus, Tastatur und Gamepad
    funktionieren wie im Original; die Tasten folgen der Spielerbelegung des
    jeweiligen Spiels.

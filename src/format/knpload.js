@@ -9,6 +9,7 @@ import { findLha, readLha } from './lha.js';
 import { isSetupFactory, readSetupFactory } from './setupfactory.js';
 import { isClickInstall, readClickInstall } from './clickinstall.js';
 import { isSzdd, unSzdd, isGkData, readGkData } from './gksetup.js';
+import { t } from '../i18n.js';
 
 export const BANK_EXTS = ['img', 'snd', 'mus', 'mtf'];
 
@@ -56,7 +57,7 @@ export async function expandInstallers(sources, log = () => {}) {
       info = readInstaller(bin, () => null, datNames);
     } catch (e) { log(`Installer ${binSrc.path}: ${e.message}`); continue; }
     const datSrc = info.dat ? here.find((s) => baseName(s.path) === info.dat) : null;
-    if (!datSrc) { log(`Installer ${binSrc.path}: Datendatei fehlt`); continue; }
+    if (!datSrc) { log(t('fmt.dataFileMissing', { path: binSrc.path })); continue; }
     let full = null;
     const getInfo = async () => {
       if (!full) {
@@ -83,7 +84,7 @@ export async function expandInstallers(sources, log = () => {}) {
       });
       added++;
     }
-    if (added) log(`Installer ${baseName(binSrc.path)} (${info.title || info.mainExe}): ${added} Dateien`);
+    if (added) log(t('fmt.installerFiles', { name: baseName(binSrc.path), title: info.title || info.mainExe, n: added }));
   }
   // GkSetup: SETUP.DA_ (SZDD) or an unpacked SETUP.DAT with the GK header.
   // Section NORMAL goes to the folder, SYSTEM to SYSTEM/, option sections
@@ -107,7 +108,7 @@ export async function expandInstallers(sources, log = () => {}) {
       out.push({ path, size: m.size, fromInstaller: datSrc.path, read: async () => m.data });
       added++;
     }
-    if (added) log(`GkSetup ${baseName(datSrc.path)}: ${added} Dateien`);
+    if (added) log(t('fmt.gkFiles', { name: baseName(datSrc.path), n: added }));
   }
   // a lone .dat (no setup.bin, no game file beside it): scan its members
   const dirs = new Set(sources.map((s) => dirName(s.path)));
@@ -122,7 +123,7 @@ export async function expandInstallers(sources, log = () => {}) {
         if (here.some((s) => baseName(s.path).toLowerCase() === m.name.toLowerCase())) continue;
         out.push({ path: `${d ? d + '/' : ''}${m.name}`, size: m.size, fromInstaller: datSrc.path, read: async () => m.extract() });
       }
-      log(`Datendatei ${baseName(datSrc.path)}: ${members.length} Dateien`);
+      log(t('fmt.dataFiles', { name: baseName(datSrc.path), n: members.length }));
     }
   }
   return out;

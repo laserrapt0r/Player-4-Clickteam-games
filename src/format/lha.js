@@ -7,6 +7,8 @@
 //   findLha(u8) -> offset of the first member header or -1
 //   readLha(u8) -> [{ name, method, size, extract() }]
 
+import { tError } from '../i18n.js';
+
 function isMethod(u8, i) {
   return u8[i] === 0x2d && u8[i + 1] === 0x6c && (u8[i + 2] === 0x68 || u8[i + 2] === 0x7a)
     && u8[i + 4] === 0x2d;
@@ -34,7 +36,7 @@ export function readLha(u8) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const out = [];
   let h = findLha(u8);
-  if (h < 0) throw new Error('lha: kein LHA-Archiv gefunden');
+  if (h < 0) throw tError('lha: ', 'fmt.lhaNone');
   while (h + 22 <= u8.length && u8[h] !== 0) {
     if (!isMethod(u8, h + 2)) break;
     const method = cstr(u8, h + 2, 5);
@@ -83,10 +85,10 @@ export function readLha(u8) {
         if (method === '-lh0-' || method === '-lz4-') res = raw.slice();
         else {
           const bits = { '-lh5-': 13, '-lh6-': 15, '-lh7-': 16 }[method];
-          if (!bits) throw new Error(`lha: Methode ${method} nicht unterstützt (${name})`);
+          if (!bits) throw tError('lha: ', 'fmt.lhaMethod', { method, name });
           res = unLh5(raw, size, bits);
         }
-        if (crc >= 0 && crc16(res) !== crc) throw new Error(`lha: Prüfsumme falsch (${name})`);
+        if (crc >= 0 && crc16(res) !== crc) throw tError('lha: ', 'fmt.checksum', { name });
         return res;
       },
     });
@@ -152,7 +154,7 @@ export function unLh5(src, size, dictBits = 13) {
       if (code - c < first) return t.symbol[index + (code - first)];
       index += c; first += c; first <<= 1; code <<= 1;
     }
-    throw new Error('lha: ungültiger Huffman-Code');
+    throw tError('lha: ', 'fmt.huffman');
   };
   const np = dictBits + 1;
   const pbit = dictBits >= 15 ? 5 : 4;

@@ -14,6 +14,7 @@
 import { tgfFamily, isTgfRuntimeExe, parseTgf } from './tgf.js';
 import { findMmf1Package, parseMmf1 } from './mmf1.js';
 import { parseKnp } from './knp.js';
+import { t, tError } from '../i18n.js';
 
 export function oldFormatKind(u8) {
   if (!u8 || u8.length < 16) return null;
@@ -61,7 +62,7 @@ export function loadOldGame(u8, kind = oldFormatKind(u8), opts = {}) {
   switch (kind) {
     case 'tgf': {
       const gd = parseTgf(u8);
-      gd.oldFormat.label = `${LABELS[gd.oldFormat.family]}${gd.oldFormat.protected ? ', geschützt' : ''}`;
+      gd.oldFormat.label = `${LABELS[gd.oldFormat.family]}${gd.oldFormat.protected ? `, ${t('fmt.protected')}` : ''}`;
       return gd;
     }
     case 'mmf1': {
@@ -71,12 +72,12 @@ export function loadOldGame(u8, kind = oldFormatKind(u8), opts = {}) {
     case 'knp':
       return parseKnp(u8, opts);
     case 'knp-runtime':
-      throw new Error('tgf: Das ist nur die Klik-&-Play-Laufzeit (oder ihr Installer); das Spiel steckt in der .gam daneben – bitte den ganzen Ordner laden.');
+      throw tError('tgf: ', 'fmt.knpRuntimeOnly');
     case 'runtime':
-      throw new Error('tgf: Das ist nur die TGF/Click & Create-Laufzeit; das Spiel steckt in der .gam/.cca-Datei daneben – bitte den ganzen Ordner laden.');
+      throw tError('tgf: ', 'fmt.tgfRuntimeOnly');
     case 'cnc2':
-      throw new Error('mmf1: Multimedia-Fusion-1-Projektdateien (.cca mit Kennung „CnC2“, Editorformat) werden nicht gelesen – bitte das gebaute Spiel (.exe, .scr oder .ccn) laden, im Ordner-/Zip-Modus geschieht das automatisch.');
+      throw tError('mmf1: ', 'fmt.cnc2');
     default:
-      throw new Error('tgf: unbekanntes Format');
+      throw tError('tgf: ', 'fmt.unknownFormat');
   }
 }

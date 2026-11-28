@@ -14,6 +14,9 @@ import { readClickInstall } from '../src/format/clickinstall.js';
 import { unSzdd, readGkData } from '../src/format/gksetup.js';
 import { identifyInstaller } from '../src/format/installers.js';
 import { loadGameFile, runHeadless } from './headless.mjs';
+import { setLang } from '../src/i18n.js';
+
+setLang('de'); // feste Sprache: die Prüfungen erwarten die deutschen Meldungen
 
 const root = process.argv[2] || process.env.KNP_OLD_KORPUS || '/k';
 const T = join(root, 'tgf/tgfcnc');

@@ -34,6 +34,7 @@ import { readAnimations, readMovement, readText, readCounterParts, placementPare
 import { convertOldEvents } from './oldevents.js';
 import { KNP_PALETTE, readKnpImages, readKnpSounds, readKnpMusic, readKnpFonts, decodeKnpImage } from './knpbanks.js';
 import { decodeKnpPicture, decodeFlic } from './knppicture.js';
+import { t, tError } from '../i18n.js';
 
 export const KNP_VERSION = 0x0126;
 
@@ -62,18 +63,18 @@ function readObjects(u8, dv, fo, count, end, isProtected = false) {
   const out = [];
   let o = fo + 0x7c;
   for (let index = 0; index < count; index++) {
-    if (o + HEAD > end) throw new Error(`knp: Objektliste endet vorzeitig (${index}/${count})`);
+    if (o + HEAD > end) throw tError('knp: ', 'fmt.knpObjectList', { index, count });
     const head = u8.subarray(o, o + HEAD);
     const type = head[0x2a];
     const obj = { index, name: cstr(head, 0, 22), type, head, data: null, icon: null };
     o += HEAD;
     if (type !== 0xff) {
       const size = dv.getUint16(o, true);
-      if (size < 2 || o + size > end) throw new Error(`knp: Objekt ${index} („${obj.name}“) hat ungültige Datengröße ${size}`);
+      if (size < 2 || o + size > end) throw tError('knp: ', 'fmt.knpObjectSize', { index, name: obj.name, size });
       obj.data = u8.subarray(o + 2, o + size); // starts at the checksum, like TGF's block
       o += size;
       if (isProtected) { out.push(obj); continue; } // protected files drop the editor icons
-      if (o + 24 > end) throw new Error(`knp: Objekt ${index}: Symbol fehlt`);
+      if (o + 24 > end) throw tError('knp: ', 'fmt.knpObjectIcon', { index });
       const iconSize = dv.getUint32(o + 6, true);
       obj.icon = u8.subarray(o, o + 24 + iconSize);
       o += 24 + iconSize;
@@ -201,7 +202,7 @@ const frameKey = (frame, index) => ((frame + 1) << 16) | (index & 0x7fff);
 
 // banks: { img, snd, mus, mtf } (Uint8Array or null)
 export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
-  if (!isKnpData(u8)) throw new Error('knp: keine Klik-&-Play-Spieldatei (GAME, Version 0x0126)');
+  if (!isKnpData(u8)) throw tError('knp: ', 'fmt.knpNotGame');
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const frameCount = dv.getUint16(0x15c, true);
   const palette = gamePalette(u8, dv);
@@ -215,7 +216,7 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
   }
   const gd = {
     isOld: 'knp',
-    oldFormat: { family: 'knp', magic: u8[0] === 0x50 ? 'PAME' : 'GAME', protected: u8[0] === 0x50, version: KNP_VERSION, label: u8[0] === 0x50 ? 'Klik & Play, geschützt' : 'Klik & Play' },
+    oldFormat: { family: 'knp', magic: u8[0] === 0x50 ? 'PAME' : 'GAME', protected: u8[0] === 0x50, version: KNP_VERSION, label: u8[0] === 0x50 ? `Klik & Play, ${t('fmt.protected')}` : 'Klik & Play' },
     unicode: false, productBuild: 0, twoFivePlus: false,
     name: cstr(u8, 6, 80) || fileName,
     author: cstr(u8, 0x56, 80),
@@ -240,7 +241,7 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
     fonts: [], extensions: [], warnings: [],
     palette,
   };
-  if (!banks.img) gd.warnings.push('Bildbank (.img) fehlt – Objekte bleiben unsichtbar');
+  if (!banks.img) gd.warnings.push(t('fmt.knpNoImg'));
 
   for (let fi = 0; fi < frameCount; fi++) {
     const fo = dv.getUint32(0x166 + 4 * fi, true);
@@ -250,7 +251,7 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
       layers: [], instances: [], eventsData: null, parsedEvents: null, knpFrame: fi,
     };
     gd.frames.push(frame);
-    if (!fo || fo + 0x7c > u8.length) { gd.warnings.push(`Frame ${fi + 1}: Offset ungültig`); continue; }
+    if (!fo || fo + 0x7c > u8.length) { gd.warnings.push(t('fmt.frameOffset', { n: fi + 1 })); continue; }
     frame.width = dv.getUint16(fo + 4, true) || frame.width;
     frame.height = dv.getUint16(fo + 6, true) || frame.height;
     frame.name = cstr(u8, fo + 8, 32) || frame.name;
@@ -266,7 +267,7 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
       gd.warnings.push(`Frame ${fi + 1}: ${e.message.replace(/^knp: /, '')}`);
     }
   }
-  if (!gd.frames.length) throw new Error('knp: keine Frames gefunden');
+  if (!gd.frames.length) throw tError('knp: ', 'fmt.noFrames');
   return gd;
 }
 
@@ -323,9 +324,9 @@ function readLevel(gd, frame, u8, dv, fo, fi, end) {
       mapObject: (oi) => ((oi & 0x8000) ? oi : frameKey(fi, oi)),
       objectTypeOf: (oi) => objects[oi]?.type,
     });
-    if (frame.parsedEvents.unknownAces.length) gd.warnings.push(`Frame ${fi + 1}: unbekannte ACEs ${frame.parsedEvents.unknownAces.join(', ')}`);
+    if (frame.parsedEvents.unknownAces.length) gd.warnings.push(t('fmt.frameAces', { n: fi + 1, list: frame.parsedEvents.unknownAces.join(', ') }));
   } else {
-    gd.warnings.push(`Frame ${fi + 1}: Events nicht gefunden`);
+    gd.warnings.push(t('fmt.frameNoEvents', { n: fi + 1 }));
   }
 }
 
@@ -339,12 +340,12 @@ function readMediaFrame(gd, frame, u8, dv, fo, fi, end, kind) {
   let delay = 0;
   if (kind === 3) {
     const flic = decodeFlic(body);
-    if (!flic) throw new Error('FLI/FLC-Animation nicht lesbar');
+    if (!flic) throw tError('', 'fmt.fliUnreadable');
     images = flic.frames;
     delay = flic.delayMs;
   } else {
     const pic = decodeKnpPicture(body);
-    if (!pic) throw new Error('Bild nicht lesbar');
+    if (!pic) throw tError('', 'fmt.pictureUnreadable');
     images = [pic];
   }
   const base = 0x100000 + fi * 0x1000;
