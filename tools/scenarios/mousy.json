@@ -1,0 +1,51 @@
+{
+ "match": "silkys-MAZE-mousy",
+ "comment": "Klik & Play Labyrinth (silkys MAZE/mousy): Leertaste -> Level 'high tech'; die Maus (8 Richtungen) verlässt den Käfig nach oben, läuft rechts und frisst unten zwei Knöpfe (+1 Punkt je Knopf). 4 der 41 Knöpfe sind Erzeugungs-Platzierungen (erscheinen erst beim Abschuss eines Krabblers). Zeiten in Spielzeit (\"clock\": \"ticks\"): die Tasten gehen tick-genau über RuntimeCore.scheduleInput wie in test/headless.mjs. Mit Wanduhr-Haltezeiten schwankte der Laufweg um einige Ticks, und schon 5 Ticks später stößt die Maus bei x=272 an die Wand (Weg nur pixelgenau frei).",
+ "duration": 10,
+ "steps": [
+  {
+   "t": 1,
+   "key": "Space"
+  },
+  {
+   "t": 1.6,
+   "probe": "start"
+  },
+  {
+   "t": 2,
+   "key": "Up",
+   "hold": 1.0
+  },
+  {
+   "t": 3.5,
+   "key": "Right",
+   "hold": 1.35
+  },
+  {
+   "t": 5.5,
+   "key": "Down",
+   "hold": 1.2
+  },
+  {
+   "t": 8,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "scoreMin": 1,
+  "livesMin": 3,
+  "objects": {
+   "mouse": {
+    "moved": true,
+    "minCount": 1
+   },
+   "button": {
+    "maxCount": 36
+   }
+  }
+ },
+ "clock": "ticks"
+}

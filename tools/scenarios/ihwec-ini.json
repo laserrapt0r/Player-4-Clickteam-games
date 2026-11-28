@@ -1,0 +1,32 @@
+{
+ "match": "tgf-ihwec_share",
+ "comment": "KCINI (tgf/ihwec_share): Frame 8 „Speichern“ schreibt Level 8 und Punkte in ihwec_level.ini/ihwec_score.ini (ohne Pfad: C:\\WINDOWS, im Browser localStorage). Nach Neuladen springt „Weiter“ im Menü (Frame 5) per JumpToFrame(GetValue) zu Frame 8.",
+ "frame": 8,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 1.5,
+   "clickText": "Button"
+  },
+  {
+   "t": 3.0,
+   "reload": {
+    "frame": 5
+   }
+  },
+  {
+   "t": 6.0,
+   "clickText": "Button 2"
+  },
+  {
+   "t": 9.0,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "/=8/.test(__knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\ihwec_level.ini') || '')",
+   "__knp.frameHistory.some((f) => f.index === 4) && __knp.frameHistory.some((f) => f.index === 7)"
+  ]
+ }
+}

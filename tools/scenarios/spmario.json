@@ -1,0 +1,65 @@
+{
+ "match": "tgf-spmario",
+ "comment": "Click & Create Plattformer (tgf/spmario, Level 1 direkt, 7000 px breit mit CenterDisplay): rechts laufen, Shift springt. Röhren sind Aktive mit 'Kollision -> Stop'; nach der Landung zwingt 'Bewegung gestoppt' die Animation 12, deren Maske die Röhre wieder überlappt. Vorher blockierte das jeden weiteren Schritt (auch den Sprung weg von der Röhre): Mario blieb bei x=484 stehen. Danach kcpop: Esc öffnet das Meldungsfenster „Do you want to quit?“ (Ja/Nein, das Spiel wartet); „Nein“ spielt weiter, beim zweiten Esc beendet „Ja“ die Anwendung.",
+ "frame": 5,
+ "duration": 9,
+ "steps": [
+  {
+   "t": 0.4,
+   "probe": "start"
+  },
+  {
+   "t": 0.5,
+   "key": "Right",
+   "hold": 3.5
+  },
+  {
+   "t": 1.5,
+   "key": "Shift"
+  },
+  {
+   "t": 2.5,
+   "key": "Shift"
+  },
+  {
+   "t": 3.5,
+   "key": "Shift"
+  },
+  {
+   "t": 4.2,
+   "probe": "end"
+  },
+  {
+   "t": 4.6,
+   "key": "Esc"
+  },
+  {
+   "t": 5.4,
+   "clickText": "Nein"
+  },
+  {
+   "t": 6.2,
+   "key": "Esc"
+  },
+  {
+   "t": 7.0,
+   "clickText": "Ja"
+  }
+ ],
+ "expect": {
+  "frames": [
+   4
+  ],
+  "objects": {
+   "mario": {
+    "xMin": 650,
+    "minCount": 1
+   }
+  },
+  "running": false,
+  "js": [
+   "__knp.runtime.popup === null",
+   "__knp.runtime.frameState.instances.some((i) => i.item?.name === 'Popup Window object' && i.ext?.result === 3)"
+  ]
+ }
+}

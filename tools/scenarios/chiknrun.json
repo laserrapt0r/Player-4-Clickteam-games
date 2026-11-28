@@ -1,0 +1,13 @@
+{
+ "match": "kgames-chiknrun",
+ "comment": "Klik & Play Zwischensequenzen (kgames/chiknrun): Leertaste startet, dann tragen 'Timer gleich'-Zeilen (Animationen, Samples) und 'Pfad beendet' durch die Frames 2-7 und 10-12; Frame 8/9 warten auf die Leertaste. Headless: F8 nach 35,3 s, F13 nach 51,7 s.",
+ "duration": 56,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 1, "key": "Space"},
+  {"t": 38, "key": "Space"},
+  {"t": 39.5, "key": "Space"},
+  {"t": 55, "probe": "end"}
+ ],
+ "expect": {"frames": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "maxFrameStarts": 13}
+}

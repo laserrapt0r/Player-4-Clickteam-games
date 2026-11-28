@@ -1,0 +1,382 @@
+# Entwicklerdokumentation (deutsch)
+
+Ein Interpreter für Clickteam-Spiele (Klik & Play-Ära, als Fusion 2.5-Builds
+vorliegend), der komplett im Browser läuft. Gezippte Spieleordner werden per
+Drag & Drop geladen, das Spiel wird direkt aus den EXE-Daten (PAME-Block)
+bzw. der MFA-Datei interpretiert.
+
+## Starten
+
+**Ohne Server (empfohlen):** `dist/knp-player.html` per Doppelklick im Browser
+öffnen. Die Datei enthält den kompletten Player (eine HTML-Datei, kein
+Nachladen, läuft über `file://`). Erzeugen bzw. nach Änderungen neu bauen:
+
+```
+tools/build.sh            # -> dist/knp-player.html (minifiziert)
+tools/build.sh --debug    # unminifiziert, lesbare Stacktraces
+```
+
+Das Build-Skript startet esbuild (feste Version) per `npx` im Container
+`node:22-alpine`; im Projekt entsteht kein `node_modules`.
+
+**Entwicklung:** `python3 serve.py` und `http://127.0.0.1:8321/` öffnen
+(ES-Module direkt aus `src/`, kein Build nötig).
+
+### Spiele laden
+
+- Spieleordner oder Zip auf das Fenster ziehen, oder „Datei wählen“ /
+  „Ordner wählen“. Einzelne `.exe`, `.mfa`, `.ccn`, `.gam`, `.cca` gehen auch.
+- Zips dürfen Unterordner und mehrere Spiele enthalten (auch Zips im Zip);
+  bei mehreren Spielen erscheint links eine Auswahlliste. Pro Ordner wird die
+  Spiel-EXE bevorzugt, `setup.exe`/`uninstall.exe` u. ä. werden ignoriert,
+  eine MFA im selben Ordner dient als Rückfall. Zip-Verfahren: Speichern und
+  Deflate.
+
+### Ältere Clickteam-Produkte
+
+Neben Fusion 2.5 (EXE/CCN/MFA) werden gespielt:
+
+- **The Games Factory** (`.gam`, Kennung `GAPP`/geschützt `PAPP`) und
+  **Click & Create / MMF Express** (`.cca`, `GAME`/`PAME`), Dateiversion
+  0x0207 (`src/format/tgf.js`). Deren `.exe` ist nur die Laufzeit; das
+  Spiel steckt in der `.gam`/`.cca` daneben (im Ordner-/Zip-Modus wird sie
+  automatisch genommen).
+- **Multimedia Fusion 1.0/1.2/1.5** gebaute Spiele (`.exe`, `.ccn`;
+  `src/format/mmf1.js`, Clickteam-Kompression `inflateClick`).
+- **Klik & Play 1** (`.gam`, Version 0x0126, auch geschützt; `src/format/
+  knp.js`) mit den Bänken `.img`/`.snd`/`.mus`/`.mtf` daneben (Ordner/Zip
+  laden oder die Dateien zusammen auswählen). Die `.exe` daneben ist nur die
+  Laufzeit; Bild- und FLI/FLC-Frames werden abgespielt. Format:
+  [`docs/knp-format.md`](docs/knp-format.md).
+- **Installer** (`setup.exe` + `setup.bin` + `.dat`, Klik & Play „INF“ und
+  TGF/Click & Create „INSA“) werden im Browser entpackt, auch eine lose
+  `.dat` ohne `setup.bin`; ebenso selbstentpackende EXEs (PKZIP-, LHA-Stub),
+  Indigo Rose Setup Factory 4/5 (PKWARE-DCL-Implode, `blast.js`), der
+  Installer aus Multimedia Fusion 1.x (Clickteam-DEFLATE) und GkSetup
+  (`SETUP.DA_`, SZDD). Einen Installer-Ordner oder -Zip einfach laden.
+  Formate: [`docs/weitere-formate.md`](docs/weitere-formate.md).
+- Bildschirmschoner (`.scr`) aus Click & Create/MMF laden wie eine `.exe`.
+
+Die Events dieser Produkte werden beim Laden ins MMF2-Schema übersetzt
+(`src/format/oldevents.js`; TGF/CnC nutzen die Klik-&-Play-Nummern mit
+Werten A–C, die Tabellen sind aus dem Korpus erschlossen). Nicht
+unterstützt: MMF-1-Projektdateien (`.cca` mit Kennung `CnC2`, Editorformat;
+Befund in [`docs/weitere-formate.md`](docs/weitere-formate.md)) – im
+Ordner-/Zip-Modus wird stattdessen das gebaute Spiel daneben geladen.
+FLC-Intros (Erweiterungen GFFLX/KCFLX, Aktionen „abspielen“/„anhalten“
+erschlossen) werden nur zeitlich simuliert. Die MCI-Erweiterung KCMCI
+spielt MIDI/WAV-Dateien aus dem Spielordner (`play`/`stop`/`close`/`pause`/
+`resume`/`seek`, `open … alias`, über das virtuelle Dateisystem, s. u.) und
+beantwortet `status <gerät> length|position|mode|channels|bitspersample|
+samplespersec` für WAV-Dateien (Zeit in ms); Ausdruck 0 = Ergebnis als
+Zahl, Ausdruck 1 = als Text (erschlossen am Wave Editor). CD-Audio/Video
+über MCI wird ignoriert.
+
+### Erweiterungen: Dateien und Windows-Steuerelemente
+
+Nachgebildet nach Vollerhebung des Korpus (ACE-Nummern und EDITDATA aus
+Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
+`src/format/oldext.js` ins Fusion-Layout übersetzt; Code in
+`src/runtime/ext-files.js`, `ext-controls.js`, `vfs.js`, `widgets.js`):
+
+- **Virtuelles Dateisystem** (`src/runtime/vfs.js`): `C:\GAME\` = alle Dateien
+  des geladenen Spielordners/Zips/Installers (`ApplicationDrive` +
+  `ApplicationDirectory`), `C:\WINDOWS\` anfangs leer (INI-Dateien ohne Pfad
+  landen dort wie bei `GetPrivateProfileString`). Schreibzugriffe (neue,
+  geänderte, gelöschte Dateien) liegen je Spiel in `localStorage`
+  (`knp-vfs:<Spielname>`) und bleiben nach Neuladen erhalten.
+- **KCINI / GFINI** (INI-Objekt; GFINI ist die TGF-Ausgabe): Gruppe/Eintrag
+  setzen, Wert/Text lesen und schreiben, Löschen, Datei wechseln;
+  Abschnitte/Schlüssel ohne Groß-/Kleinschreibung, Startwerte leer.
+  „Position speichern/laden“: Abschnitt `pos.<Objektname>`, Schlüssel `pos`,
+  Wert `x,y` (rekonstruiert).
+- **kcfile**: Kopieren, Löschen, Umbenennen, Anhängen, Ordner anlegen/
+  wechseln, „Name existiert“, aktueller/Windows-Ordner, Namensteile.
+  „Programm starten“ geht im Browser nicht (Protokollmeldung, „letzte Aktion
+  OK“ = falsch); Dateiauswahl-Dialoge kommen im Korpus nicht vor.
+- **KCLIST / KCCOMBO / KCEDIT / KcButton / GFBUTTON**: HTML-Elemente in einer
+  Ebene über dem Canvas, in Spielfeldkoordinaten (Scroll, Zentrierung) und
+  mit dem Canvas skaliert, auch im Vollbild. Listen: Zeilen (0-basiert,
+  sortiert wenn eingestellt), Datei-/Ordner-/Laufwerkslisten aus dem
+  virtuellen Dateisystem (`[ordner]`, `[..]`, `[-c-]`), Listendatei laden/
+  speichern, „Doppelklick“/„Auswahl geändert“ nur bei Benutzeraktion.
+  Combo: Klappliste. Eingabefeld: Text, „geändert“, Fokus, Groß-/
+  Kleinschreibung, Passwort, mehrzeilig, Datei laden/speichern (auch über
+  Dateiauswahl bzw. Download), Auswahl ersetzen, Ausschneiden/Kopieren/
+  Einfügen, Rückgängig, Position (16-Bit-Aktionen 24–26); Tasten im
+  Feld (und in Listen/Meldungsfenster) erreichen das Spiel nicht. Knöpfe
+  (Text, Kontrollkästchen, Optionsfelder, Bildknöpfe mit den Bildern aus der
+  Bildbank) sind nur Anzeige; ihre Klicks wertet weiter der Interpreter aus.
+- **kcpop** (Meldungsfenster, ohne Referenz aus dem Korpus erschlossen):
+  20 Aktionen = 4 Knopfsätze (OK, OK/Abbrechen, Ja/Nein, Ja/Nein/Abbrechen)
+  × 5 Symbole, Bedingungen „OK/Abbrechen/Ja/Nein geklickt“ (bis zum nächsten
+  Fenster wahr). Das Fenster ist modal wie `MessageBox`: der Event-Durchlauf
+  hält nach der Aktion an und läuft nach der Antwort an derselben Stelle
+  weiter (SP Mario: Esc → „Do you want to quit?“, „Ja“ beendet).
+- **kcwctrl** (Fenstersteuerung): Fenstergröße = Canvasgröße, Titel =
+  Seitentitel. Position, Vordergrund/„immer oben“, Minimieren/Maximieren,
+  Fokus, Blinken, Desktop-Anbindung haben keine Browser-Entsprechung und
+  ändern nur den Zustand, den Ausdrücke/Bedingungen melden.
+
+- **kcdraw** (Zeichenfläche, Lines.scr; ohne Referenz erschlossen):
+  Stiftfarbe, Löschen, Linie zum Punkt (1-Pixel-Linien wie GDI) auf einer
+  eigenen Fläche über dem Spielfeld.
+- **KCNETSCP** (Netscape-Steuerung, ohne Referenz erschlossen): „Netscape
+  vorhanden“ = wahr, URL öffnen / im laufenden Fenster öffnen / nach vorn →
+  `window.open` (Dateien aus `C:\GAME` als Blob-URL); blockiert der Browser
+  das Fenster, steht es nur im Protokoll (unter dem Test-Hook `?game=` wird
+  nie ein Fenster geöffnet).
+
+### Menüleiste, Unteranwendungen, Programmstart
+
+- **Menüleiste** (`src/format/menu.js`, `src/runtime/menubar.js`, Anzeige in
+  `widgets.js`): die Win32-Menüvorlage samt Tastenkürzeln aus den Spieldaten
+  (Fusion Chunk 8742, MMF 1.x Chunk 0x2226, TGF/CnC Segment 09) als
+  HTML-Leiste direkt über dem Canvas (Klappmenüs, Untermenüs, Häkchen,
+  gesperrte Einträge; `app.js` hält die Höhe frei, auch im Vollbild).
+  Angezeigt wie im Original, wenn der App-Kopf „Menüleiste“ setzt und nicht
+  „Menü verbergen“ (TGF/CnC: dasselbe Flag-Wort bei 0x100 im Dateikopf,
+  erschlossen). Auswahl/Kürzel lösen im nächsten Tick `MenuSelected` aus;
+  ein Kürzel verbraucht die Taste wie `TranslateAccelerator`.
+  `MenuChecked/Enabled/Visible`, `Activate/Deactivate/Check/Uncheck/Show/
+  HideMenu`. Die Standardbefehle (1009 Beenden, 1010 Neu, 1012 Pause,
+  1020/1021 Samples/Musik, 1022 Leiste ein/aus, 1024 Info, 1025 Vollbild)
+  führt der Player aus, wenn das Spiel die id nicht selbst behandelt
+  (sf2 nutzt 1020 für seinen Mixer). Hinweis: SP Mario fragt die Menü-ids
+  2000/2002 (Speichern/Laden) ab, seine Vorlage enthält sie aber nicht und
+  das Spiel blendet die Leiste aus – diese Ereignisse waren schon im
+  Original tot.
+- **Unteranwendungen** (`src/runtime/subapp.js`, Objekttyp 9): Click &
+  Create/MMF 1.x speichern einen .ccn-Pfad vom Rechner des Autors
+  (`C:\IMSI\…\data.ccn`, `Z:\cart.ccn`); er wird im virtuellen Dateisystem
+  bzw. per Dateiname im Spielordner gesucht (`VirtualFS.find`). Die
+  Unteranwendung ist ein eigener `RuntimeCore` mit eigenem Canvas im
+  Objekt-Rechteck (Tastatur geteilt, Maus relativ, Ton über denselben
+  AudioContext); alle Unteranwendungs-ACEs nach anaconda. Interne Frames
+  einer Fusion-2-Anwendung kommen im Korpus nicht vor und fehlen.
+- **Programm starten** (`ExecuteFixedProgram`, kcfile „Programm starten“):
+  ist das Ziel ein Clickteam-Spiel im geladenen Ordner (bei einer TGF/CnC-
+  Laufzeit-EXE die .cca daneben), wird es anstelle des laufenden geladen;
+  alles andere (Notepad.exe, …) wird protokolliert und ignoriert.
+- **Ende der Anwendung** (`Game.EndOfApplication`) feuert einmal vor dem
+  Ende (EndApplication, Sprung hinter den letzten Frame, Menü „Beenden“).
+- Weitere: Text-Ausdrücke `CurrentText`, `CurrentParagraphIndex`,
+  `GetParagraph` (anaconda; ein Absatzwechsel setzt den Ersatztext zurück),
+  TGF-Aktiv-Ausdruck 17 = Animationsnummer (erschlossen, gts4), Komma vor
+  den Parametern von TGF/CnC-Erweiterungsausdrücken, Erweiterungsobjekte
+  mit eigener Bewegung, Datenreste hinter TGF-Ereignislisten (Bedingungen
+  an Backdrops) werden verworfen.
+
+### Erweiterungen der Anwendungsprogramme (`src/runtime/ext-apps.js`)
+
+Ohne Referenz (außer kcdirect) aus Objektdaten und Verwendung erschlossen:
+
+- **kctitle**: Fenstertitel -> Seitentitel. **KCPICT**: Bilddatei aus dem
+  virtuellen Dateisystem auf Objektgröße. **string**, **kcshare**: angelegt,
+  ohne Wirkung (keine ACEs im Korpus).
+- **kcprint**: „Drucken“ (Aktion 11) öffnet die Datei in einem unsichtbaren
+  Rahmen und ruft `print()` auf (unter dem Test-Hook nur Protokoll);
+  Druckeinrichtung hat kein Gegenstück.
+- **CragEdit** (QuickHtml): KCEDIT mit 2 Zusatzbytes in den Objektdaten.
+- **KCMIXER**: Wave-/MIDI-Regler (Aktionen 0/3, 0–100) als Faktor auf die
+  Sample-/Musikschiene der Audio-Engine.
+- **KCVFW**: AVI abspielen/beenden, Bedingung „läuft nicht“. Browser spielen
+  kein AVI; `src/runtime/avi.js` dekodiert Cinepak und 24-Bit-RGB selbst
+  (pdo: E3D1.avi), andere Codecs/fehlende Dateien werden protokolliert
+  übersprungen, das Video gilt dann sofort als beendet.
+- **kcdirect** (anaconda kcdirect.py): Drehen zu Richtung/Punkt,
+  Umrechnungs-Ausdrücke; „Richtungsgeschwindigkeit addieren“ fehlt (im
+  Korpus unbenutzt).
+- **INIPLUS** („Ini Plus“, nicht das spätere INI++): Gruppe/Eintrag/Wert/
+  Text wie KCINI, Ausdruck 2 = Wert aus (Gruppe, Eintrag).
+
+Nicht nachgebildet: F1-Hilfe (WinHelp), KCFLX-Aktionen außer
+abspielen/anhalten (cotncc).
+
+### Bedienung
+
+Leiste oben: Spielen (ausgewählter Frame), Pause/Weiter, Neustart, Ton an/aus,
+Skalierung (ganzzahlig / Fenster füllen / Originalgröße), Vollbild (Esc
+beendet), Seitenleiste und Protokoll ein/aus. Einstellungen bleiben im Browser
+gespeichert. Die Tastatur geht an das Spiel (Windows-VK-Codes, auch
+Ziffernblock, F-Tasten, linke/rechte Strg/Shift/Alt); bei Fokusverlust werden
+alle Tasten losgelassen. Spieler 1–4 nutzen die Tastenbelegung aus den
+Spieldaten; ein Gamepad steuert den jeweiligen Spieler (Steuerkreuz/Stick,
+Knöpfe 1–4).
+
+### Darstellung
+
+Das Canvas hat die Fenstergröße des Spiels. Kleinere Frames werden zentriert
+(Randfarbe aus den Spieldaten), größere über die Scroll-Position angezeigt
+(`Runtime.centerDisplay*`). Texte nutzen die Schriften aus der Fontbank
+(Windows-Schriften -> passende Web-Schriften), Counter/Score/Lives zeigen
+Ziffernbilder, Balken oder Animation wie im Original.
+
+Textzeilen werden wie eine Windows-Textzelle gesetzt (`textCell` in
+`render.js`): Grundlinie = Zeilenoberkante + Ascent, bei metrisch
+kompatiblen Ersatzschriften (Liberation für Arial/Times/Courier) Zeilenhöhe =
+Ascent + Descent, sonst die Nennhöhe, geteilt im Verhältnis der gezeichneten
+Schrift. Nie `textBaseline = 'top'` verwenden: Firefox legt „top“ für manche
+Schriften (Arial Black: ~1,4 em) weit über die Glyphen, Titel rutschten
+dadurch halb aus ihrer Box. Textobjekte werden auf ihre Box beschnitten,
+aber zeilenweise: Zeilen, deren Mitte in der Box liegt (mindestens die
+erste), bleiben samt Unterlängen ganz; weitere Zeilen bleiben verborgen.
+Ersatzschriften werden bei Bedarf horizontal gestaucht.
+
+Test-Hook: `index.html?game=<url>&autoplay=1&frame=N[&scale=int|fill|1][&seed=N]` lädt
+Zip/EXE/MFA per fetch und startet optional sofort (Frame 1-basiert);
+`&with=a|b` lädt Nachbardateien mit, `&pick=main|Text` wählt bei mehreren
+Spielen das oberste bzw. das passende.
+`window.__knp` (`src/runtime/telemetry.js`) liefert Frame, Instanzen, gefangene
+Laufzeitfehler, nicht implementierte Conditions/Actions/Expressions/Movements/
+Objekttypen/Extensions und Audio-Ereignisse; `__knp.snapshot()` gibt alles als
+JSON, `__knp.frameToClient(x, y)` rechnet Spielfeld- in Seitenkoordinaten um,
+`__knp.ui` steuert Pause/Skalierung/Ton.
+
+## Aufbau
+
+- `src/format/` — Parser: EXE-Overlay, PAME-Chunks (inkl. Entschlüsselung),
+  Bild-/Sound-/Musik-Bänke, Frames, Objekte, Event-Tabelle; `mfa.js` für
+  MFA-Quelldateien.
+- `src/runtime/` — der eigentliche Interpreter: Frame-Loop, Objekt-Instanzen,
+  Movements, Kollision, Event-Auswertung, Rendering (Canvas), Sound (WebAudio).
+- `src/zip.js`, `src/format/inflate.js` — eigene Zip/DEFLATE-Implementierung,
+  keine externen Abhängigkeiten.
+- `test/` — Node-Testtreiber, die gegen die echten Spiele des Testkorpus
+  laufen (`~/.cache/knp-testkorpus`, Node nur im Container, siehe unten).
+
+## Tests
+
+Node läuft nur in Docker; der Korpus wird nach `/k` gemountet:
+
+```
+docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp --cpus 3 \
+  --memory 3g --memory-swap 3g -v "$PWD":/app -v ~/.cache/knp-testkorpus:/k:ro \
+  -w /app node:22-alpine node test/frame.test.mjs
+```
+
+Korpuspfad für alle Tests: Argument, sonst `KNP_KORPUS`, sonst
+`/k/sp/SPGames_knp` (`test/korpus.mjs`); Einzeldatei-Tests nehmen ohne
+Argument South Pong. Alle Tests laufen ohne Argument.
+
+```
+tools/test-all.sh [teilstring…]     # alle test/*.test.mjs im Container: eine Zeile
+                                    # pro Test + Gesamtstatus, Exitcode 1 bei Fehler
+                                    # (KNP_KORPUS = Host-Wurzel wie beim Sweep,
+                                    # Logs in KNP_TEST_OUT, Standard /tmp/knp-tests)
+node test/parse.mjs "/k/sp/SPGames_knp/South Pong/pong.exe"
+node test/frame.test.mjs
+node test/imagebank.test.mjs [exe] [dumpDir]
+node test/audio.test.mjs [korpus]   # alle Sounds/MIDIs dekodieren, Sound-Semantik (stumm)
+node test/movements.test.mjs        # Movements ohne DOM (Hindernisse nur über
+                                    # Kollisions-Events, wie in Clickteam/Anaconda)
+...
+```
+
+Spiellogik:
+
+```
+node test/interpreter.test.mjs            # Pong-Verhaltenstest + alle Frames konstruieren
+node test/census.mjs [--all]              # alle Conditions/Actions/Expressions/Objekttypen/
+                                          # Movements/Extensions im Korpus vs. Implementierung
+node test/dump-events.mjs <exe> [N|all] [--objects]   # Event-Tabelle lesbar ausgeben
+node test/headless.mjs <exe|gam|cca|ordner>… [--frame N] [--seconds S] [--auto] [--script f.json]
+                       [--watch Name,…] [--groups]   # Spiel ohne Browser (RuntimeCore) treiben
+                                                     # (--watch Name$ = exakter Objektname; lädt wie der
+                                                     # Browser: K&P-.gam mit Bänken, Installer-Ordner,
+                                                     # Selbstentpacker; "frame" aus dem Skript gilt)
+node test/knp.test.mjs [/k] [--parse-only] [--no-banks] [--seconds S] [filter…]
+                                          # Klik & Play: Bänke der SP-Spiele gegen deren Fusion-
+                                          # Konvertierung (pixel-/bytegleich), alle .gam/Installer/
+                                          # Selbstentpacker unter relive/, knp/, silkys/, kgames/, tgf/
+                                          # parsen und jeden Frame anspielen
+node test/dump-events.mjs <installer-ordner|.gam> …        # auch Altformate (übersetzte Events)
+node test/installers.test.mjs [/k]       # Setup Factory, GkSetup, MMF-1.x-Installer entpacken
+                                          # (Listen, CRC), laden und kurz spielen; CnC2-Meldung
+node test/extensions.test.mjs [/k]       # VFS/INI, Erweiterungsdaten, kcpop-Halt, KCINI/GFINI über
+                                          # Neustart, Listen/Combo/Edit in SP Mario, ihwec, miniview,
+                                          # vam, MQbeta1 (headless)
+node test/apps.test.mjs [/k]             # Menüleiste, Unteranwendung, Programmstart, AVI,
+                                          # MCI-Status, Ini Plus (sf2, ucp, nepro, pdo, wavedit, scombat)
+node test/oldformat.test.mjs [/k] [--parse-only] [--seconds S] [filter…]
+                                          # TGF/CnC/MMF1-Kandidaten unter tgf/, relive/, silkys/,
+                                          # knp/, kgames/ klassifizieren, parsen, jeden Frame anspielen
+```
+
+Szenarien (`tools/scenarios/*.json`): Schritte `key`/`hold`, `click`/`move`
+(Spielfeldkoordinaten), `clickObject`, `answer` (Frage-Objekt), `track`
+(Objekt per Tasten einem anderen folgen lassen), `probe`; `expect` prüft
+Score/Leben/Frames (`frames`, `notFrames`: 0-basiert; `minFrameStarts`/
+`maxFrameStarts`: Framestarts inkl. Neustarts)/Objekte (`minCount`/`maxCount`,
+`moved`/`still` gegenüber der ersten Probe, `xMin`/`xMax`, `direction`/
+`directionNot`, Zählerwert `value`/`valueMin`/`valueMax`), Ton (`samplesMin`/`musicMin`:
+gestartete Sounds/Musikstücke). `"seed": N` macht
+`Math.random` reproduzierbar (Test-Hook `index.html?seed=N`). Nur im Browser-Sweep:
+`clickText`/`dblclickText` (Erweiterungs-Steuerelement, Listeneintrag,
+Meldungsfenster-Knopf oder Menüeintrag nach Text ohne `&`/Kürzel bzw.
+Objektname), `type` (Text ins
+fokussierte Eingabefeld), `reload` (`{"frame": N}`: Seite neu laden,
+`localStorage` bleibt) und `expect.js` (Seitenausdrücke, die am Ende wahr
+sein müssen, z. B. über `__knp.runtime.vfs`). Tastennamen wie in `test/headless.mjs` (auch
+`Insert`/`Einfg`, `Delete`/`Entf`, `Home`/`Pos1`, `End`, `PageUp`/`PageDown`,
+`Numpad0`–`9`, F-Tasten, OEM-Tasten). `"until": "<Ausdruck>"` an einem
+`key`-Schritt hält die Taste, bis der Seitenausdruck wahr ist (höchstens
+`hold`); `{"t": …, "assert": "<Ausdruck>"}` muss zu diesem Zeitpunkt wahr
+sein (beides auch headless, `__knp` = Telemetrie). `"clock": "ticks"`:
+Zeiten in Spielzeit, Tasten gehen tick-genau über
+`RuntimeCore.scheduleInput` – Browser und headless laufen dann gleich,
+unabhängig von der Wanduhr (mousy, hansolor). Gleiches Format für `test/headless.mjs --script`
+und `tools/browser-sweep.sh --scenario /app/tools/scenarios`.
+
+### Browser-Sweep
+
+```
+tools/browser-sweep.sh                         # alle Spiele, je 20 s
+tools/browser-sweep.sh --jobs 3 pong breakout  # Auswahl per Teilstring
+tools/browser-sweep.sh --summary-only          # summary.txt neu bauen
+```
+
+Startet Headless-Chrome stumm im systemd-Scope (2 GB), Node im Container
+(`node:22-alpine`), lädt jedes Spiel, klickt auf Instanzen und drückt Tasten,
+macht Screenshots bei 1/8/20 s; ein Meldungsfenster (kcpop) beantwortet es
+mit dem letzten Knopf (Nein/Abbrechen). Ausgabe (`KNP_SWEEP_OUT`, Standard
+`/tmp/knp-sweep`): `<spiel>/report.json`, `<spiel>/t01.png …`, `summary.txt`.
+Ports per `CHROME_PORT`/`HTTP_PORT` änderbar. Pro Spielordner wird eine
+`.gam`/`.cca` bevorzugt, sonst die größte `.exe`/`.ccn`, sonst eine MFA.
+Klik-&-Play-Ordner bekommen ihre Bänke mit (`index.html?game=…&with=a|b`),
+Ordner mit `setup.bin` laden den Installer. `--stills N` speichert statt zu
+spielen ein Standbild der ersten N Frames (`still-NN.png`, für Kontaktabzüge
+mit `montage`).
+Andere Korpusordner: per `KNP_EXTRA_MOUNT=<host>:<container>` einhängen und
+`--corpus <container-pfad>` übergeben (ein Ordner mit Symlinks
+`name -> /k/…` auf die Spieleordner genügt, auch Ordner mit Datei-Symlinks).
+Den ganzen Korpus (Fusion, TGF/CnC, Klik & Play; lose `.gam` aus `relive/`
+je mit ihren Bänken) als solchen Ordner baut `tools/korpus-links.sh`:
+
+```
+tools/korpus-links.sh /tmp/knp-alle
+KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c
+KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c --scenario /app/tools/scenarios
+```
+
+### UI-/Eingabe-Check
+
+```
+tools/ui-check.sh          # prüft dist/knp-player.html per file://
+tools/ui-check.sh --dev    # prüft index.html über HTTP
+```
+
+Lädt Spiele per Datei-Eingabe, Zip mit zwei Spielen (Auswahlliste) und
+Ordner (auch den TGF-Installer-Ordner tgf/mcad: Lage der HTML-Steuerelemente
+in allen Skalierungen, verschoben und im Vollbild, Tippen ins Eingabefeld), klickt per CDP auf Objektmitten bei mehreren Fenstergrößen,
+Skalierungen, im Vollbild, bei zentriertem und bei gescrolltem Frame und
+prüft, dass der Klick in Spielfeldkoordinaten im Objekt landet; außerdem
+Menüklick -> Frame-Wechsel, Pause, VK-Codes und Tasten-Loslassen bei
+Fokusverlust. Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
+
+## Referenzen
+
+Formate und Laufzeitverhalten portiert aus den Open-Source-Projekten
+[CTFAK 2.0](https://github.com/CTFAK/CTFAK2.0) (C#, CF2.5-Decompiler) und
+[Anaconda/mmfparser](https://github.com/Matt-Esch/anaconda) (Python,
+MMF2-Runtime).

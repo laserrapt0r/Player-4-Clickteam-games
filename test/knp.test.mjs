@@ -1,0 +1,301 @@
+// Klik & Play (.gam 0x0126) over the test corpus:
+//  1. banks: the original .img/.snd/.mus of sp/SPGames_knp/* against the
+//     Fusion 2.5 conversion beside them (images pixel by pixel incl.
+//     hotspot/action point, sounds and MIDI byte for byte; Fusion drops
+//     unused images)
+//  2. format details found in play tests (frame handle table, "create
+//     object" placements, expression 6, question flags, planar mode 5;
+//     TGF where it shares the code)
+//  3. every K&P game: bare .gam + banks, installers (setup.bin + .dat, also
+//     inside PKZIP/LHA self-extractors; TGF/CnC "INSA" installers too) -
+//     parse, then start every frame headless for a few seconds with random
+//     input (like oldformat.test.mjs)
+//
+//   node test/knp.test.mjs [corpusRoot] [--parse-only] [--seconds S] [--no-banks] [filter…]
+
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { openExe } from '../src/format/exe.js';
+import { GameData } from '../src/format/gamedata.js';
+import { LOADERS } from '../src/format/loaders/index.js';
+import { readKnpImages, readKnpSounds, readKnpMusic, KNP_PALETTE } from '../src/format/knpbanks.js';
+import { oldFormatKind, loadOldGame } from '../src/format/oldgame.js';
+import { expandInstallers, sfxEntries, knpBanksFor } from '../src/format/knpload.js';
+import { RuntimeCore } from '../src/runtime/runtime.js';
+import { telemetry } from '../src/runtime/telemetry.js';
+import { FakeInput, FakeAudio } from './headless.mjs';
+
+const args = process.argv.slice(2);
+const flag = (f) => { const i = args.indexOf(f); if (i >= 0) args.splice(i, 1); return i >= 0; };
+const parseOnly = flag('--parse-only');
+const noBanks = flag('--no-banks');
+let seconds = 3;
+{ const i = args.indexOf('--seconds'); if (i >= 0) { seconds = +args[i + 1]; args.splice(i, 2); } }
+const root = args.length && args[0].startsWith('/') ? args.shift() : (process.env.KNP_OLD_KORPUS || '/k');
+const filters = args.map((f) => f.toLowerCase());
+const failures = [];
+const notes = []; // TGF/CnC members of installers, slow frames: reported, not counted
+
+// ------------------------------------------------------------ 1. banks
+
+async function bankCheck() {
+  const sp = join(root, 'sp', 'SPGames_knp');
+  let dirs;
+  try { dirs = (await readdir(sp)).sort(); } catch { console.log('== Bänke: sp/SPGames_knp fehlt, übersprungen'); return; }
+  const tot = { games: 0, img: 0, ok: 0, placeholder: 0, unused: 0, snd: 0, sndOk: 0, mus: 0, musOk: 0 };
+  for (const d of dirs) {
+    if (filters.length && !filters.some((f) => d.toLowerCase().includes(f))) continue;
+    const files = await readdir(join(sp, d));
+    const f = (re) => files.find((x) => re.test(x));
+    if (!f(/\.img$/i) || !f(/\.exe$/i)) continue;
+    const gd = new GameData();
+    try {
+      gd.read(openExe(new Uint8Array(await readFile(join(sp, d, f(/\.exe$/i))))).reader, { loaders: LOADERS });
+    } catch (e) { failures.push(`Bänke ${d}: Fusion-EXE nicht lesbar: ${e.message}`); continue; }
+    tot.games++;
+    const imgs = readKnpImages(new Uint8Array(await readFile(join(sp, d, f(/\.img$/i)))), KNP_PALETTE);
+    let bad = 0;
+    for (const [h, k] of imgs) {
+      tot.img++;
+      const fu = gd.images.get(h);
+      if (!fu || !fu.rgba) { tot.unused++; continue; }
+      if (fu.width === 16 && fu.height === 16 && (k.width !== 16 || k.height !== 16)) { tot.placeholder++; continue; }
+      let diff = k.width !== fu.width || k.height !== fu.height || k.hotspotX !== fu.hotspotX
+        || k.hotspotY !== fu.hotspotY || k.actionX !== fu.actionX || k.actionY !== fu.actionY;
+      for (let p = 0; !diff && p < k.width * k.height; p++) {
+        const a = k.rgba[p * 4 + 3] > 0;
+        if (a !== fu.rgba[p * 4 + 3] > 0) diff = true;
+        else if (a) for (let c = 0; c < 3; c++) if (k.rgba[p * 4 + c] !== fu.rgba[p * 4 + c]) diff = true;
+      }
+      if (diff) { if (bad++ < 3) failures.push(`Bänke ${d}: Bild ${h} weicht ab (${k.width}x${k.height}, Modus ${k.gfxMode})`); } else tot.ok++;
+    }
+    const cmp = (list, fus, key) => {
+      for (const s of list) {
+        tot[key]++;
+        const fu = fus.find((x) => x.handle === s.handle);
+        if (fu?.data && Buffer.compare(Buffer.from(fu.data), Buffer.from(s.data)) === 0) tot[key + 'Ok']++;
+        else if (fu) failures.push(`Bänke ${d}: ${key} ${s.handle} („${s.name}“) weicht ab`);
+      }
+    };
+    if (f(/\.snd$/i)) cmp(readKnpSounds(new Uint8Array(await readFile(join(sp, d, f(/\.snd$/i))))), gd.sounds, 'snd');
+    if (f(/\.mus$/i)) cmp(readKnpMusic(new Uint8Array(await readFile(join(sp, d, f(/\.mus$/i))))), gd.music, 'mus');
+  }
+  console.log(`== Bänke gegen Fusion-2.5-Konvertierungen (${tot.games} Spiele): Bilder ${tot.ok}/${tot.img} pixelgleich`
+    + ` (${tot.unused} in Fusion entfernt, ${tot.placeholder} Platzhalter), Sounds ${tot.sndOk}/${tot.snd}, MIDI ${tot.musOk}/${tot.mus} bytegleich`);
+}
+
+// ------------------------------------------- 2. format details (playtest)
+
+// one game file of the corpus with its banks (installer folders unpacked)
+async function corpusGame(rel) {
+  const full = join(root, rel);
+  const isDir = (await stat(full)).isDirectory();
+  const dir = isDir ? full : full.slice(0, full.lastIndexOf('/'));
+  let sources = [];
+  for (const f of await readdir(dir)) {
+    const p = join(dir, f);
+    sources.push({ path: p, size: (await stat(p)).size, read: async () => new Uint8Array(await readFile(p)) });
+  }
+  sources = await expandInstallers(sources);
+  const src = isDir ? sources.find((s) => /\.(gam|cca)$/i.test(s.path)) : sources.find((s) => s.path === full);
+  const u8 = await src.read();
+  const kind = oldFormatKind(u8);
+  return loadOldGame(u8, kind, kind === 'knp' ? { banks: await knpBanksFor(src.path, sources), name: src.path } : {});
+}
+
+async function detailCheck() {
+  const checks = [];
+  const check = async (what, rel, fn) => {
+    if (filters.length && !filters.some((f) => rel.toLowerCase().includes(f))) return;
+    let gd;
+    try { gd = await corpusGame(rel); } catch (e) { if (e.code !== 'ENOENT') failures.push(`Details ${rel}: ${e.message}`); return; }
+    let ok = false;
+    let why = '';
+    try { ok = fn(gd); } catch (e) { why = ` (${e.message})`; }
+    checks.push(what);
+    if (!ok) failures.push(`Details ${rel}: ${what}${why}`);
+  };
+  const named = (gd, fi, name) => [...gd.frameItems.values()].find((i) => (i.handle >> 16) === fi + 1 && i.name === name);
+  const instancesOf = (gd, fi, name) => gd.frames[fi].instances.filter((x) => gd.frameItems.get(x.objectInfo)?.name === name);
+  const tokens = (gd, fi, gi) => gd.frames[fi].parsedEvents.groups[gi].conditions.flatMap((c) => c.parameters.flatMap((p) => p.value?.items || []));
+  // frame handle table @0x566
+  await check('Frame-Handles [0,3,4,2,1,5]', 'relive/Relive/3dbounce.gam',
+    (gd) => JSON.stringify(gd.frameHandles) === '[0,3,4,2,1,5]');
+  await check('Frame-Handles [1,0]', 'relive/Relive/K&PTRIS.gam', (gd) => JSON.stringify(gd.frameHandles) === '[1,0]');
+  // placements of "create object" positions: not created at frame start
+  await check('Erzeugungs-Platzierungen mit Eltern (K&P)', 'knp/knp/smouse/SMOUSE.GAM', (gd) => {
+    const bad = instancesOf(gd, 0, 'Bad guy 2');
+    return bad.filter((x) => !x.parentType).length === 1
+      && bad.some((x) => x.parentType === 2 && x.parentHandle === named(gd, 0, 'Red')?.handle)
+      && instancesOf(gd, 0, 'Bigboss').some((x) => x.parentType === 1) && instancesOf(gd, 0, 'Mouse')[0]?.parentType === 0;
+  });
+  await check('Erzeugungs-Platzierungen mit Eltern (TGF)', 'tgf/tgfcnc/zeb/ZEB.GAM',
+    (gd) => {
+      const bits = instancesOf(gd, 2, 'ZEB-BITS').filter((x) => x.parentType);
+      return bits.length === 10 && bits.every((x) => x.parentType === 2 && x.parentHandle === named(gd, 2, 'ZEB')?.handle);
+    });
+  // Active expression 6 = number of objects
+  await check('Ausdruck alt 6 = ObjectCount', 'relive/Relive/QBRTOLD.GAM',
+    (gd) => tokens(gd, 3, 10).some((t) => t.objectType === 2 && t.num === 15));
+  // Active action 33 = SwapPosition (always in "shuffle" groups)
+  await check('Aktion alt 33 = SwapPosition (Gruppenflag Shuffle)', 'kgames/kirby', (gd) => {
+    const g = gd.frames[1].parsedEvents.groups[5];
+    return (g.flags & 16) && g.actions[0].oldNum === 33 && g.actions[0].num === 25 && g.actions[1].num === 25;
+  });
+  // score/lives display block: u16 player after the display type
+  await check('Score/Leben: Spieler aus dem Anzeigeblock', 'knp/knp/pax', (gd) =>
+    named(gd, 2, 'DIFFICULTY')?.properties.counters.player === 3
+    && named(gd, 2, 'LIFE COUNT')?.properties.counters.player === 4
+    && named(gd, 2, 'Score 1')?.properties.counters.player === 1);
+  // question paragraphs: bit 8 = correct answer, bit 9 = relief
+  await check('Frage: richtige Antwort (Bit 8)', 'knp/knp/tictacto', (gd) => {
+    const p = named(gd, 0, 'Who Goes First?...')?.properties.text.paragraphs;
+    return p && p[0].flags.Relief && p[1].flags.Correct && !p[2].flags.Correct;
+  });
+  // mode 5: 16 colours, planar, mask plane
+  await check('Grafikmodus 5 (planar, 16 Farben)', 'knp/knp/smouse/SMOUSE.GAM', (gd) => {
+    const im = gd.images.get(10); // white mouse pointer, 16x16
+    const px = (x, y) => Array.from(im.rgba.subarray((y * im.width + x) * 4, (y * im.width + x) * 4 + 4)).join(',');
+    return im.width === 16 && px(15, 0) === '0,0,0,0' && px(1, 1) === '255,255,255,255' && px(0, 1) === '0,0,0,255';
+  });
+  console.log(`== Formatdetails: ${checks.length} Prüfungen`);
+}
+
+// ------------------------------------------------------------ 3. games
+
+async function* walk(dir) {
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p);
+    else yield p;
+  }
+}
+
+function runGame(gd) {
+  const problems = [];
+  for (let fi = 0; fi < gd.frames.length; fi++) {
+    telemetry.reset?.();
+    const input = new FakeInput();
+    const rt = new RuntimeCore(gd, { input, audio: new FakeAudio(), log: () => {} });
+    rt.changeFrame = () => {};
+    let ok;
+    try { ok = rt.startFrame(fi); } catch (e) { problems.push(`Frame ${fi + 1} start: ${e.message}`); continue; }
+    if (!ok) continue;
+    const ticks = Math.round(seconds * (rt.frameRate || 50));
+    const t0 = Date.now();
+    let seed = 99 + fi;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const keys = [37, 38, 39, 40, 32, 13, 16, 17];
+    for (let t = 0; t < ticks; t++) {
+      if (t % 10 === 0) {
+        for (const k of keys) input.release(k);
+        input.press(keys[Math.floor(rnd() * keys.length)]);
+        if (rnd() < 0.3) input.click(Math.floor(rnd() * (gd.header?.windowWidth || 320)), Math.floor(rnd() * (gd.header?.windowHeight || 200)));
+      }
+      try { rt.tick(); } catch (e) {
+        problems.push(`Frame ${fi + 1} Tick ${t}: ${e.message} ${(e.stack || '').split('\n')[1]?.trim() || ''}`);
+        break;
+      }
+      rt.pendingFrameJump = null;
+      if (!rt.running) break;
+      if (Date.now() - t0 > 5000) { problems.push(`Frame ${fi + 1}: zu langsam (${t} Ticks in 5 s)`); break; }
+    }
+    for (const [k, v] of Object.entries(telemetry.errors || {})) problems.push(`Frame ${fi + 1} ${k}: ${v.message || ''} x${v.count || 1}`);
+  }
+  return problems;
+}
+
+// one folder at a time (installers and self-extractors are expanded per
+// folder, so their buffers can be dropped afterwards)
+const rows = { knp: [], tgf: [] };
+const seen = new Set();
+const stats = { sfx: 0, installers: 0, members: 0 };
+
+async function folder(sources) {
+  const instLog = [];
+  const all = await expandInstallers(sources, (m) => instLog.push(m));
+  const members = all.filter((s) => s.fromInstaller);
+  stats.installers += new Set(members.map((s) => s.fromInstaller)).size;
+  stats.members += members.length;
+  for (const m of instLog.filter((l) => !/: \d+ Dateien$/.test(l))) failures.push(m);
+  for (const src of all) {
+    if (!/\.(gam|cca)$/i.test(src.path)) continue;
+    if (/^tgf\//.test(src.path) && !src.fromInstaller) continue; // plain TGF: oldformat.test.mjs
+    if (filters.length && !filters.some((f) => src.path.toLowerCase().includes(f))) continue;
+    if (process.env.KNP_VERBOSE) console.error('>', src.path);
+    let u8;
+    try { u8 = await src.read(); } catch (e) { failures.push(`${src.path}: Entpacken fehlgeschlagen: ${e.message}`); continue; }
+    const kind = oldFormatKind(u8);
+    if (kind !== 'knp' && kind !== 'tgf') continue;
+    let gd;
+    const t0 = Date.now();
+    try {
+      gd = loadOldGame(u8, kind, kind === 'knp' ? { banks: await knpBanksFor(src.path, all), name: src.path } : {});
+    } catch (e) { failures.push(`${src.path}: Parsen fehlgeschlagen: ${e.message}`); continue; }
+    const key = `${gd.name}|${u8.length}`;
+    const dup = seen.has(key);
+    seen.add(key);
+    const groups = gd.frames.reduce((a, f) => a + (f.parsedEvents?.groups.length || 0), 0);
+    const unknown = [...new Set(gd.frames.flatMap((f) => f.parsedEvents?.unknownAces || []))];
+    const via = src.fromInstaller ? ' [Installer]' : '';
+    const line = `${src.path}${via}: "${gd.name}" ${gd.frames.length} Frames, ${gd.frameItems.size} Objekte, ${gd.images.size} Bilder, `
+      + `${gd.sounds.length} Sounds, ${gd.music.length} Musik, ${groups} Eventgruppen (${Date.now() - t0} ms)${dup ? ' (Duplikat)' : ''}`;
+    rows[kind].push(line);
+    if (dup) continue;
+    const sink = kind === 'knp' ? failures : notes;
+    if (unknown.length) sink.push(`${src.path}: unbekannte ACEs ${unknown.join(' ')}`);
+    for (const w of gd.warnings || []) sink.push(`${src.path}: ${w}`);
+    // slowness depends on the machine (big frames with fine collisions):
+    // reported, not counted
+    if (!parseOnly) for (const p of runGame(gd)) (/zu langsam/.test(p) ? notes : sink).push(`${src.path}: ${p}`);
+  }
+}
+
+async function games() {
+  const dirs = new Map();
+  for (const d of ['relive', 'knp', 'silkys', 'kgames', 'school', 'tgf']) {
+    for await (const file of walk(join(root, d))) {
+      const rel = relative(root, file);
+      const dir = rel.slice(0, rel.lastIndexOf('/'));
+      if (!dirs.has(dir)) dirs.set(dir, []);
+      const st = await stat(file);
+      dirs.get(dir).push({ path: rel, size: st.size, read: async () => new Uint8Array(await readFile(file)) });
+    }
+  }
+  for (const [, sources] of dirs) {
+    await folder(sources);
+    // self-extractors (PKZIP/LHA stubs) become folders of their own
+    for (const s of sources) {
+      if (!/\.exe$/i.test(s.path) || s.size > 16 * 1024 * 1024) continue;
+      if (/^tgf\//.test(s.path)) continue;
+      const u8 = await s.read();
+      const k = oldFormatKind(u8);
+      if (k && k !== 'knp-runtime') continue;
+      const inner = sfxEntries(u8, s.path);
+      if (!inner) continue;
+      stats.sfx++;
+      await folder(inner);
+    }
+  }
+  console.log(`== Quellen: ${dirs.size} Ordner, ${stats.sfx} Selbstentpacker, ${stats.installers} Installer mit ${stats.members} Spieldateien`);
+  console.log(`== Klik & Play (${rows.knp.length})`);
+  for (const l of rows.knp) console.log('  ' + l);
+  console.log(`== TGF/CnC aus Installern (${rows.tgf.length})`);
+  for (const l of rows.tgf) console.log('  ' + l);
+}
+
+if (!noBanks) await bankCheck();
+await detailCheck();
+await games();
+if (notes.length) {
+  console.log(`== Hinweise (${notes.length}, zählen nicht: TGF/CnC aus Installern, langsame Frames)`);
+  for (const f of notes) console.log('  ' + f);
+}
+if (failures.length) {
+  console.log(`== Probleme (${failures.length})`);
+  for (const f of failures) console.log('  ' + f);
+}
+console.log(failures.length ? 'FEHLER' : 'OK');
+process.exit(failures.length ? 1 : 0);

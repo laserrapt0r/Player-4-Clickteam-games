@@ -1,0 +1,13 @@
+{
+  "match": "Dominating Dodgeball",
+  "comment": "Arena (Frame 22): Q = Wurf vorbereiten, W = werfen (Zielzähler pendeln), Gegner werden getroffen; danach wirft der Gegner",
+  "frame": 22,
+  "duration": 16,
+  "steps": [
+    { "t": 0.8, "probe": "start" },
+    { "t": 1.0, "key": "Q" }, { "t": 1.7, "key": "W" },
+    { "t": 8.0, "key": "Q" }, { "t": 8.7, "key": "W" },
+    { "t": 15.0, "probe": "end" }
+  ],
+  "expect": { "running": true, "frames": [21] }
+}

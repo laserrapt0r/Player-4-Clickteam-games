@@ -1,0 +1,46 @@
+{
+ "match": "Mega Cartman",
+ "comment": "Boss-Level (Frame 7): Plattform-Figur läuft/springt (Strg = Sprung, megaca~1.txt: \"ctrl to jump\"), schießt mit Shift (Wallop), Gegner prallen ab; Tod -> Levelwahl (Frame 6)",
+ "frame": 7,
+ "duration": 10,
+ "steps": [
+  {
+   "t": 0.8,
+   "probe": "start"
+  },
+  {
+   "t": 1.0,
+   "key": "Shift"
+  },
+  {
+   "t": 1.5,
+   "key": "Right",
+   "hold": 0.8
+  },
+  {
+   "t": 2.6,
+   "key": "Shift"
+  },
+  {
+   "t": 3.0,
+   "key": "Ctrl",
+   "hold": 0.3
+  },
+  {
+   "t": 3.6,
+   "key": "Left",
+   "hold": 0.6
+  },
+  {
+   "t": 4.4,
+   "key": "Shift"
+  },
+  {
+   "t": 9.5,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

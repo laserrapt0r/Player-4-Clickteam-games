@@ -1,0 +1,12 @@
+{
+ "match": "vamp",
+ "comment": "TGF/CnC (Korpus silkys/silkys/rpg): Titel -> Leertaste -> Frame 3. Vorher brach GlobalValue(n) ohne explizite Klammer ab (Wert 0) und das Spiel sprang sofort nach Frame 4 'Lose'. Musik ueber KCMCI ('play hallowee.mid' aus dem Spielordner).",
+ "frame": 1,
+ "duration": 6,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 1.5, "key": "Space"},
+  {"t": 5.5, "probe": "end"}
+ ],
+ "expect": {"frames": [2], "notFrames": [3]}
+}

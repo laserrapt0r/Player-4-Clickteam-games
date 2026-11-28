@@ -1,0 +1,16 @@
+{
+ "match": "tgf-miniview",
+ "comment": "KCLIST + kcfile + kcwctrl + KCINI (tgf/miniview, MMF 1.x): Splash setzt die Fenstergröße 75x125 (Canvas), Taste -> Dateiauswahl: Liste lädt *.mnv aus dem Spielordner, Doppelklick kopiert die Datei nach cart.ccn (kcfile) und geht zum Lader.",
+ "frame": 1,
+ "duration": 8,
+ "steps": [
+  {"t": 1.0, "probe": "start"},
+  {"t": 1.4, "key": "Space"},
+  {"t": 2.6, "dblclickText": "Eyes.mnv"},
+  {"t": 5.0, "probe": "end"}
+ ],
+ "expect": {"frames": [1, 2], "js": [
+  "__knp.runtime.vfs.isFile('C:\\\\GAME\\\\cart.ccn') && __knp.runtime.vfs.read('C:\\\\GAME\\\\cart.ccn').length === __knp.runtime.vfs.read('C:\\\\GAME\\\\Eyes.mnv').length",
+  "document.querySelector('#stage').width === 75"
+ ]}
+}

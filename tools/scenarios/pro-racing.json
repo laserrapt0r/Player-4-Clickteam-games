@@ -1,0 +1,15 @@
+{
+ "match": "Pro-Racing",
+ "comment": "Australia (Frame 4): Ampel hat nur eine Disappearing-Animation, Destroy beim Start spielt sie, AnimationFinished(4) -> RestoreControls. Spieler 1 Pfeil hoch, Spieler 2 Q (Gas) und O/P (lenken)",
+ "frame": 4,
+ "duration": 9,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 5.0, "key": "Up", "hold": 2.5},
+  {"t": 5.05, "key": "Q", "hold": 2.5},
+  {"t": 6.0, "key": "O", "hold": 0.4},
+  {"t": 6.6, "key": "P", "hold": 0.4},
+  {"t": 8.5, "probe": "end"}
+ ],
+ "expect": {"running": true, "objects": {"Orange Racer": {"moved": true}, "Blue Racer": {"moved": true}}}
+}

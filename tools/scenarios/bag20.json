@@ -1,0 +1,13 @@
+{
+ "match": "silkys-MAZE-bag20",
+ "comment": "Click & Create (silkys MAZE/bag20, Memories of Bagman): Leertaste x2 -> Level 3 (1280 breit). Romeo (Plattform, Spieler 1) läuft nach rechts; IgnoreControls beim Start gilt nur Spieler 2/4. Vorher stellte sich die im Level platzierte Frage 'GAME OVER' sofort (Auto-Frage gilt nur für Klik & Play) und das beim Start zerstörte 'falling_hero' fiel während seiner Verschwinde-Animation weiter auf den Boden -> Leben weg.",
+ "duration": 7.5,
+ "steps": [
+  {"t": 1, "key": "Space"},
+  {"t": 2, "key": "Space"},
+  {"t": 3, "probe": "start"},
+  {"t": 4, "key": "Right", "hold": 2},
+  {"t": 7, "probe": "end"}
+ ],
+ "expect": {"frames": [2], "livesMin": 5, "objects": {"Romeo": {"moved": true, "xMin": 150}}}
+}

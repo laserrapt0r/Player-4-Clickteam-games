@@ -1,0 +1,11 @@
+{
+ "match": "Cartman Leap",
+ "comment": "Frame 10: Plattform-Figur startet in Ruhe (kein Rutschen ohne Eingabe), Erscheinen-Animation spielt einmal",
+ "frame": 10,
+ "duration": 3,
+ "steps": [
+  {"t": 0.3, "probe": "start"},
+  {"t": 2.8, "probe": "end"}
+ ],
+ "expect": {"running": true, "objects": {"Cartman": {"still": true}}}
+}

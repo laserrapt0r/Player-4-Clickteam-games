@@ -1,0 +1,22 @@
+{
+ "match": "tgf-gts4",
+ "comment": "TGF-Ausdruck Active 17 (gts4): „Gordon 2“ übernimmt per ForceAnimation die Animation von „Gordon“ (erschlossen: Ausdruck 17 = Animationsnummer, nicht Halbtransparenz). Beim Laufen nach rechts zeigen beide dieselbe Lauf-Animation.",
+ "frame": 2,
+ "duration": 6,
+ "steps": [
+  {
+   "t": 1.5,
+   "key": "Right",
+   "hold": 2.5
+  },
+  {
+   "t": 3.0,
+   "assert": "(() => { const g = __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Gordon\"), g2 = __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Gordon 2\"); return !!g && !!g2 && g.animIndex !== 0 && g2.animIndex === g.animIndex; })()"
+  }
+ ],
+ "expect": {
+  "js": [
+   "!Object.keys(__knp.missing).some((k) => k.includes('(2,17)'))"
+  ]
+ }
+}

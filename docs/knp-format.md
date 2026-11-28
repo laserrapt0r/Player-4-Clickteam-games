@@ -1,0 +1,216 @@
+# Klik & Play 1 – Dateiformate
+
+Rekonstruiert aus dem Testkorpus (keine öffentliche Dokumentation; NebulaFD
+kennt nur Kopf/Frames/Bänke). Code: `src/format/knp.js` (Spieldatei),
+`knpbanks.js` (Bänke), `knppicture.js` (Bild-/Animations-Frames),
+`oldevents.js` (Events, gemeinsam mit TGF/CnC/MMF1), `knpinstall.js`
+(Installer), `knpload.js` (Dateisammlung: Bänke, Installer, Selbstentpacker),
+`lzhuf.js`, `lha.js`. Alle Werte little-endian.
+
+Verifikation: `test/knp.test.mjs` vergleicht die Originalbänke der 62
+SP-Spiele (`sp/SPGames_knp/*`) mit deren Fusion-2.5-Konvertierung (Bilder
+pixelgleich inkl. Hotspot/Aktionspunkt, Sounds/MIDI bytegleich) und spielt
+alle K&P-Spiele des Korpus headless an. Die Event-Übersetzung ist an den
+beiden SP-Spielen geprüft, deren `.gam` im Installer-`.dat` liegt
+(South Park Go Karts, South Park Soccer): bis auf die von Fusion beim Import
+entfernten Leerzeilen sind alle Eventzeilen identisch.
+
+## Dateien eines Spiels
+
+| Datei | Inhalt |
+|---|---|
+| `<name>.gam` | Kopf, Frames, Objekte, Platzierungen, Events |
+| `<name>.img` | Bildbank |
+| `<name>.snd` | Soundbank (WAVE) |
+| `<name>.mus` | Musikbank (MIDI) |
+| `<name>.mtf` | Fontbank |
+| `<name>.exe` | nur die Laufzeit (~62 KB, enthält „Klik & Play“) |
+
+Ein Spiel ohne `.img` lädt, zeigt aber keine Objekte. Die EXE neben der
+`.gam` ist immer nur die Laufzeit; der Player lädt dann die `.gam` mit
+gleichem Stamm (`knpGamFor`).
+
+## .gam
+
+Magie `GAME` (oder `PAME` = geschützt), u16 Version `0x0126`.
+
+Kopf (absolute Offsets): `char name[80]` @6, `author[80]` @0x56,
+`company[80]` @0xA6, u16 Grafikmodus @0xF6 (3 = 256 Farben, 5 = 16
+Farben, 6 = 15 Bit, wie der Bildmodus der Bänke), u16 Fensterbreite/-höhe
+@0xF8/0xFA, RGB0 Randfarbe @0xFC, u32 Flags @0x100, u16 Steuerungsart[4]
+@0x108, u16 Tasten[4][6] @0x110 (hoch, runter, links, rechts, Feuer 1,
+Feuer 2), i32 Leben @0x140 (+min/max), i32 Punkte @0x14C (+min/max),
+u32 Offset der Spielpalette @0x158 (zeigt auf die Vorschau-DIB: 40-Byte-
+BITMAPINFOHEADER, dann 256 × BGR0), u16 Frameanzahl @0x15C, u32 Frame-Offsets[256] @0x162 (Eintrag 0 = Icon
+bei 0x766, Frame k bei Eintrag k + 1), u16 Frame-Handles[256] @0x566
+(Handle → Frame-Index, 0xFFFF = frei; „Gehe zu Frame“ speichert das
+Handle, z. B. 3dbounce [0,3,4,2,1,5], K&PTRIS [1,0], wie die
+FrameHandles von Fusion). 0x766: 32×32-4-Bit-Icon + Maske,
+0x9E6: 128×96-Vorschau-DIB.
+
+Geschützte Dateien (`PAME`): kein Icon/keine Vorschau (Eintrag 0 = 0, Frame 1
+liegt bei 0x766), Framenamen leer, Objekte ohne Editor-Symbol (siehe unten);
+sonst identisch.
+
+### Frame
+
+Offsets relativ zum Framestart: u16 Breite/Höhe @4/6, `char name[32]` @8,
+`password[10]` @0x28, u16 Art @0x32 (1 Level, 2 Bild, 3 FLI/FLC-Animation),
+u16 Nummer @0x34, u32 Datengröße @0x38 (0 = leerer Frame; danach eine
+64×48-Vorschau-DIB), u16 Platzierungsanzahl @0x70, u16 Objektanzahl @0x76,
+Objekte ab 0x7C.
+
+Bildframes (Art 2) tragen ab 0x78 eine GIF-, PCX- oder BMP-Datei,
+Animationsframes (Art 3) eine Autodesk-FLI/FLC (`u32 size, u16 0xAF11/
+0xAF12, …`). Der Player macht daraus ein Vollbild-Objekt und Events
+„Animation zu Ende → nächster Frame“ bzw. „Taste/Klick → nächster Frame“.
+
+### Objekte
+
+0x3E-Byte-Kopf: `char name[22]`, u16 ?, RGB0 Farbe 1 @0x18, Farbe 2 @0x1C,
+u16 Füllart @0x20 (Low-Nibble 2 = Verlauf, 0x10 = vertikal), u16 Breite/Höhe
+@0x22/0x24, u8 Typ @0x2A (0 Quick Backdrop, 1 Backdrop, 2 Active, 3 Text,
+4 Frage, 5 Punkte, 6 Leben, 7 Zähler, 0xFF gelöscht = nur Kopf), u8
+Hindernis/Flags @0x2B (Bit 0x08 bei Text/Frage: nicht beim Framestart
+zeigen, nur per „Text anzeigen“/„Frage stellen“/„Objekt erzeugen“; eine
+am Start sichtbare Frage stellt sich sofort, eine per Event erzeugte
+ebenfalls – nur Klik & Play: TGF/CnC fragen nur per Event, Memories of
+Bagman hat seine „GAME OVER“-Frage sichtbar im Level), u16 Eventnummer @0x32, u16 Bild @0x36 (Backdrop-Bild
+bzw. Motiv des Quick Backdrops). Danach u16 Größe + Objektdatenblock im
+Layout von The Games Factory (Prüfsumme, Offsets für Movement,
+Animationen, Version 0x113, Zählerwert, Text/Anzeige; Leser aus `tgf.js`;
+Anzeigeblock von Punkte/Leben/Zähler: u16 Anzeigeart, u16 Spieler 1–4 bei
+Punkte/Leben – pax zeigt die Schwierigkeit als Punkte von Spieler 3,
+Pong 2000 „Score 2“ von Spieler 2),
+danach das Editor-Symbol als Bildeintrag (24-Byte-Kopf + Daten; fehlt in
+geschützten Dateien).
+
+### Platzierungen
+
+u16 Tabellenanzahl, u32 Tabelle[n], dann 32-Byte-Sätze: u16 Objekt, i16 x,
+i16 y, u8 Typ, u8 Flags, …, u16 Eventnummer @12; Quick Backdrops: RGB0
+@0x10/0x14 (oft veraltet – maßgeblich sind Kopf-Farben), u16 Füllart @0x18,
+u16 Breite/Höhe @0x1A/0x1C (maßgeblich); u16 Eltern @0x1E: 0xFFFF =
+normales Objekt, sonst die Position einer „Objekt erzeugen“-Aktion, die
+beim Framestart **nicht** entsteht – 0xFFFE absolut, sonst relativ zum
+Objekt mit diesem Listenindex (x/y dann meist 0,0). Fusion übernimmt sie
+als Instanzen mit parentType 1 (Frame) bzw. 2 (Objekt), z. B. SP Go Karts;
+TGF/CnC haben dasselbe Satzformat und Feld (ZEB, poofwars, Vamp).
+
+### Events
+
+`'Fra\0'`, u16 0x0113, u16 Größe, dann Gruppen im TGF-Schema
+(`oldevents.js`, Variante `knp`):
+
+- Gruppe: i16 −Größe, u8 Bedingungen, u8 Aktionen, u16 Flags, i16 restrict,
+  i16 restrictCpt – **10 Byte** (TGF/CnC: 14, mit identifier/undo).
+- Bedingung/Aktion wie TGF: u16 Größe, i8 Objekttyp, i8 Nummer, u16
+  Objekt, i16 objectInfoList, u8 Flags, u8 otherFlags, u8 Parameterzahl,
+  u8 defType (+ i16 identifier bei Bedingungen).
+- Parameter: u16 Größe, u16 Code, Nutzdaten wie TGF, mit Ausnahmen:
+  - Code 1 (Objekt): nur i16 objectInfoList + u16 Objekt (kein Typwort;
+    der Typ kommt aus der Objektliste des Frames).
+  - Code 6/7 (Sample/Musik): i16 Handle, u16 Flags, 2 Leerbytes, Name.
+  - Code 30 (Text anzeigen an): wie Code 9 (Position + Instanz + Objekt).
+- Ausdrücke (Codes 15, 22, 23, …): i16 Vergleich, dann Token **ohne
+  Größenfeld**: i8 Typ, i8 Nummer; Typ 0 (Operatoren, 0/0 = Ende) hat
+  keine Nutzdaten, alle anderen Token 8 Byte: Objekte u16 Objekt + i16
+  objectInfoList, Spieler (−7) u16 Spieler, Zahl (−1/0) und Zufall (−1/1,
+  wird zu `Random(n)`) i32 @+4. Geprüft an allen 12 363 Ausdrücken des
+  Korpus (jeder endet exakt am Parameterende).
+- ACE-Nummern: die Klik-&-Play-Nummern, die auch TGF/CnC verwenden
+  (Tabellen in `oldevents.js`). Active-Ausdruck 6 ist die Objektanzahl
+  (Q*bert `PAD COUNT = Anzahl(pad)`, pax `# of dots`, TGF kentx2/bagman),
+  nicht die Animationsnummer; 9 kommt im Korpus nicht vor. Neu nur Active-Aktion 33 (ohne Parameter,
+  nur in kgames): „Positionen tauschen“ (Fusion SwapPosition) – steht
+  immer an zwei Objekten einer Zeile mit Gruppenflag 0x10 (Shuffle), das
+  Fusion genau dafür setzt (Hamster/Kirby: Verwandlung = Platz tauschen
+  mit der zweiten Gestalt, alte Gestalt zerstören).
+- Leere Zeilen (Aktion −1/0 bzw. −1/1) sind No-ops; Fusion entfernt sie beim
+  Import.
+- Positionsparameter mit Flag 1 („Richtung“) tragen in slope/angle Abstand
+  und Winkel relativ zur Objektrichtung beim Editieren (x/y sind dieselbe
+  Stelle kartesisch, z. B. x 4, y 0, slope 4, angle 8). Der Player nimmt wie
+  Anaconda x/y; ob die Laufzeit mit der aktuellen Richtung dreht, ist
+  ungeklärt.
+
+Laufzeit-Eigenheiten der alten Produkte (im Player nur für Altformate):
+ein per SetPosition/SetX/SetY komplett aus dem Spielfeld gesetztes Objekt
+(„geparkt“) löst kein „verlässt das Spielfeld“ aus (Faces: Euroman auf
+(−72,223) neben einer Erdbeere als Farbtausch-Marker trotz „verlässt →
+zerstören“; Kirby, War, Shaolin, Bagman parken Objekte ebenso).
+
+Die alten Laufzeiten begrenzen die Objektanzahl (mind. 300); Spiele
+verlassen sich darauf (Sparky the Dog: Feuerbälle schießen Feuerbälle).
+Der Player begrenzt Erzeugen/Schießen deshalb für alle Altformate.
+
+## Bänke (.img/.snd/.mus/.mtf)
+
+Jede Bank: u32 Anzahl, Anzahl × (u32 Dateioffset, u32 Größe); Offset 0 =
+leerer Platz, der Platz ist das Handle (wie die Tabellen in TGF-.gam).
+
+Bildeintrag: u16 Prüfsumme, u32 Referenzen, u32 Größe, u16 Breite, u16
+Höhe, u8 Modus (3 = 8 Bit Palette, 6 = 15 Bit, 4 = 24 Bit, 5 = 16 Farben
+planar), u8 Flags
+(Low-Nibble: RLE), i16 Hotspot x/y, i16 Aktionspunkt x/y, Pixel. Jede Zeile
+ist auf gerade Bytezahl aufgefüllt. RLE: 0 = Ende, Bit 7 = Literal-Lauf
+von `count & 0x7F` Punkten, sonst `count` Wiederholungen eines Punkts; Läufe
+gehen über Zeilen und Füllbytes hinweg. Farbe 0/Schwarz ist transparent.
+8-Bit-Bilder indizieren die Spielpalette aus der `.gam` (s. o.); 109 von 135
+Spielen nutzen die Standardpalette (`KNP_PALETTE`), 26 eigene (z. B. Eight
+Queens). Ungenutzte schwarze Plätze werden wie beim Fusion-Import zu 080000,
+nur Index 0 ist transparent. Ohne Palettenoffset (geschützte Dateien) gilt
+die Standardpalette.
+
+Modus 5 (nur Space Mouse, Spiel-Grafikmodus 5): planar, Zeilen zu
+2·⌈w/16⌉ Byte (höchstes Bit = linker Punkt). Erst h Zeilen mit je vier
+Farbebenen hintereinander (Ebene 0 = Bit 0 des Farbindex), danach h
+Zeilen einer Maskenebene (1 = transparent; schwarze Umrisse bleiben
+deckend); zusammen h × 5 × 2·⌈w/16⌉ Byte, RLE wie oben über Bytes. Die
+Farben sind die 16 Windows-Standardfarben aus der 4-Bit-Vorschau-DIB der
+`.gam` (Offset @0x158). Vor jedem Frame liegt außerdem dessen 64×48-Vorschau
+(u32 Größe, 16 Byte, 256 × BGR0, Pixel).
+
+Sound-/Musikeintrag: u16 Prüfsumme, u32 Referenzen, u32 Größe,
+`char name[22]`, dann WAVEFORMAT (16 Byte) + PCM bzw. eine MIDI-Datei. Der
+Player nummeriert sie ab 1 wie die EXE-Bänke (Fusion-Import: dieselben Bytes
+unter Handle + 1); Events speichern 0-basierte Handles plus Namen.
+
+Fonteintrag: 14-Byte-Kopf, dann ein 16-Bit-LOGFONT (Höhe, Breite, …,
+Gewicht, Kursiv, …, `char face[32]`).
+
+## Installer (setup.exe + setup.bin + .dat)
+
+Europress/Clickteam-Installer für Klik & Play (`INF\0`) und TGF/Click &
+Create (`INSA`). `setup.bin`: Magie, `char hauptprogramm[]` @4, Titel
+@0x18 (INF) bzw. @0x108 (INSA), u16 Satzanzahl @0x68 (INF) bzw. @0x158
+(INSA), dann Sätze: u16 Größe, u16 Typ (0 = Spieldatei, 6/22 =
+Systemdatei für windows\system), u16 Größe in KiB, `char name[]`
+(0-terminiert), …, u16 Diskette @Größe−12, u32 Offset @Größe−10, u32
+gepackte Größe @Größe−6.
+
+Die `.dat` (Name = Stamm des Hauptprogramms, sonst die einzige `.dat`)
+beginnt mit u16 1; jedes Mitglied ist u32 entpackte Größe + LZHUF-Strom
+(Yoshizaki 1988: LZSS mit 4-KiB-Fenster aus Leerzeichen, adaptiver
+Huffman; kein PKWARE-Implode, auch nicht in den INSA-Installern des
+Korpus – das nutzt nur Setup Factory, siehe `weitere-formate.md`). Die Mitglieder folgen lückenlos aufeinander; fehlt `setup.bin`,
+findet `scanDat` sie trotzdem und benennt sie nach Inhalt (GAME → `.gam`,
+Bänke an ihren Einträgen).
+
+Der Player entpackt Installer beim Öffnen eines Ordners/Zips
+(`expandInstallers`): die Spieldateien erscheinen als virtuelle Dateien im
+Installer-Ordner, erst beim Lesen wird dekomprimiert.
+
+## Selbstentpacker
+
+Viele Spiele liegen als EXE vor, die nur ein Archiv mit Installer oder
+Spiel enthält:
+
+- PKZIP-SFX (PKLITE-Stub, Deflate): Zip mit Offsets relativ zur Datei;
+  `zip.js` korrigiert auch relativ zum Archiv gespeicherte Offsets.
+- LHA-SFX (`-lh5-`/`-lh0-`, Level-0-Köpfe): `lha.js`, mit CRC-16-Prüfung.
+
+Lässt sich eine EXE weder als Fusion- noch als Altformat lesen, versucht
+der Player sie als Selbstentpacker und öffnet den Inhalt wie einen Ordner.
+Setup Factory 4/5, der MMF-1.x-Installer und GkSetup: siehe
+[`weitere-formate.md`](weitere-formate.md).

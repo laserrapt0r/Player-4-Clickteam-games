@@ -1,0 +1,98 @@
+{
+ "match": "silkys-SHOOT-f-14v2",
+ "comment": "Klik & Play Shooter (silkys SHOOT/f-14v2): Leertaste springt über Frame-Handle 0 nach Frame 3; Flugzeug bleibt stehen, Shift schießt Laser (Richtung 2 aus dem Parameter), die am Rand verschwinden. Alle 10 s startet eine Lenkrakete, die das Flugzeug trifft -> GAME OVER, 'Head 2' fährt seinen Pfad ab, danach (Gegner noch im Feld) RestartApplication -> Titel.",
+ "duration": 16.5,
+ "steps": [
+  {
+   "t": 1,
+   "key": "Space"
+  },
+  {
+   "t": 1.8,
+   "probe": "start"
+  },
+  {
+   "t": 3.3,
+   "key": "Shift"
+  },
+  {
+   "t": 3.65,
+   "key": "Shift"
+  },
+  {
+   "t": 4.0,
+   "key": "Shift"
+  },
+  {
+   "t": 4.35,
+   "key": "Shift"
+  },
+  {
+   "t": 4.7,
+   "key": "Shift"
+  },
+  {
+   "t": 5.05,
+   "key": "Shift"
+  },
+  {
+   "t": 5.4,
+   "key": "Shift"
+  },
+  {
+   "t": 5.75,
+   "key": "Shift"
+  },
+  {
+   "t": 6.1,
+   "key": "Shift"
+  },
+  {
+   "t": 6.45,
+   "key": "Shift"
+  },
+  {
+   "t": 6.8,
+   "key": "Shift"
+  },
+  {
+   "t": 7.15,
+   "key": "Shift"
+  },
+  {
+   "t": 7.5,
+   "key": "Shift"
+  },
+  {
+   "t": 7.85,
+   "key": "Shift"
+  },
+  {
+   "t": 8.2,
+   "key": "Shift"
+  },
+  {
+   "t": 8.55,
+   "key": "Shift"
+  },
+  {
+   "t": 8.9,
+   "key": "Shift"
+  },
+  {
+   "t": 16,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0,
+   2
+  ],
+  "notFrames": [
+   1
+  ],
+  "minFrameStarts": 3,
+  "maxFrameStarts": 3
+ }
+}

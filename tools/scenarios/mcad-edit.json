@@ -1,0 +1,37 @@
+{
+ "match": "tgf-mcad",
+ "comment": "KCEDIT + KCINI (tgf/mcad, Frame 3 „Save“): Text ins Eingabefeld tippen, „save“ schreibt ihn (Text geändert? + Button) als Spielstandnamen in mcad1.ini; nach Neuladen setzt StartOfFrame das Feld aus der INI. Das Feld hat „Großbuchstaben“: aus „Hallo Welt“ wird „HALLO WELT“.",
+ "frame": 3,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 1.5,
+   "clickText": "Edit Object"
+  },
+  {
+   "t": 2.0,
+   "type": "Hallo Welt"
+  },
+  {
+   "t": 2.6,
+   "clickText": "save"
+  },
+  {
+   "t": 4.0,
+   "reload": {
+    "frame": 3
+   }
+  },
+  {
+   "t": 8.0,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "/HALLO WELT/.test(__knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\mcad1.ini') || '')",
+   "document.querySelector('.knp-widgets [data-object=\"Edit Object\"]').value === 'HALLO WELT'",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Edit Object').ext.text === 'HALLO WELT'"
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "match": "Fantasy 2",
+ "comment": "sewers (Frame 6): Stan steht ohne Eingabe still, laeuft mit Pfeil rechts",
+ "frame": 6,
+ "duration": 4,
+ "steps": [
+  {"t": 0.3, "probe": "start"},
+  {"t": 1.5, "probe": "still"},
+  {"t": 2.0, "key": "Right", "hold": 1.0},
+  {"t": 3.5, "probe": "end"}
+ ],
+ "expect": {"frames": [5], "objects": {"Stan 2": {"moved": true}}}
+}

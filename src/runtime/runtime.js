@@ -1,0 +1,775 @@
+// The live game runtime: owns the tick loop, frame state, input, audio,
+// players (score/lives), and delegates game logic to the event interpreter.
+//
+// RuntimeCore is DOM-free (frame switching, players, globals, the logical
+// tick) so Node test drivers can run real games headlessly with their own
+// input/audio stand-ins; Runtime adds canvas, keyboard/mouse, WebAudio, the
+// requestAnimationFrame ticker and drawing.
+
+import { FrameState } from './framestate.js';
+import { Input } from './input.js';
+import { Audio } from './audio.js';
+import { renderRuntime, computeView, fontSpec, textCell } from './render.js';
+import { OBJ } from './instance.js';
+import { telemetry } from './telemetry.js';
+import { EventInterpreter } from './events/interpreter.js';
+import { parseEvents } from '../format/loaders/events.js';
+import { ByteReader } from '../format/bytereader.js';
+import * as movementsModule from './movements/index.js';
+import { VirtualFS } from './vfs.js';
+import { WidgetHost } from './widgets.js';
+import { MenuState, MENU_CMD } from './menubar.js';
+import { parseGameBytes } from './subapp.js';
+import { oldFormatKind } from '../format/oldgame.js';
+import { videoCanvas } from './ext-apps.js';
+
+export class RuntimeCore {
+  constructor(game, { input, audio, log = console.log } = {}) {
+    this.game = game;
+    this.log = log;
+    this.input = input;
+    this.audio = audio;
+
+    const header = game.header || {};
+    this.frameRate = header.frameRate || 50;
+    this.players = [];
+    for (let i = 0; i < 4; i++) {
+      this.players.push({
+        score: header.initialScore ?? 0,
+        lives: header.initialLives ?? 3,
+        keys: this.input.playerKeys(header, i),
+        controlsIgnored: false,
+      });
+    }
+    this.resetGlobals();
+
+    this.movementsModule = movementsModule;
+    this.frameIndex = -1;
+    this.frameState = null;
+    this.events = null;
+    this.qualifiers = new Map();
+    this.running = false;
+    this.paused = false;
+    this.tickCount = 0;
+    this.time = 0; // seconds since frame start
+    this.pendingFrameJump = null;
+    this.ended = false;
+    this.question = null;   // open question object (modal)
+    this.textPrompt = null; // open text entry (modal)
+    this.popup = null;      // open extension message box (kcpop, modal)
+    this.popupQueue = [];
+    this.widgets = null;    // HTML controls of extensions (browser only)
+    // files of the game folder + saved writes (INI, kcfile, lists)
+    this.vfs = new VirtualFS(game.externalFiles, game.name || 'game');
+    this.menu = new MenuState(game); // Menüleiste (menubar.js)
+    this.isSub = false;              // Unteranwendung (subapp.js): keine Telemetrie
+  }
+
+  resetGlobals() {
+    const game = this.game;
+    this.globalValues = (game.globalValues?.items || []).slice();
+    this.globalStrings = (game.globalStrings?.items || []).slice();
+  }
+
+  resetPlayers() {
+    const header = this.game.header || {};
+    for (const p of this.players) {
+      p.score = header.initialScore ?? 0;
+      p.lives = header.initialLives ?? 3;
+      p.controlsIgnored = false;
+    }
+  }
+
+  // Synchronous frame switch. Returns false when the index is outside the
+  // frame list (application ends, like the Clickteam runtime).
+  startFrame(index) {
+    if (this.events && this.frameState) {
+      // anaconda set_frame: "end of frame" is generated before detaching
+      try { this.events.endOfFrame(); } catch (e) { telemetry.error('endOfFrame', e); }
+    }
+    // Clickteam: samples and music stop at frame change unless the app has
+    // "play samples over frames" (audio.js decides)
+    this.audio.frameChanged?.();
+    for (const p of this.players) p.controlsIgnored = false;
+    if (index < 0 || index >= this.game.frames.length) {
+      this.endOfApplication();
+      if (!this.isSub) telemetry.endReason = `Sprung zu Frame ${index + 1} (von ${this.game.frames.length}) aus Frame ${this.frameIndex + 1}`;
+      this.destroyExtensions();
+      this.log('Anwendung beendet.');
+      this.running = false;
+      this.ended = true;
+      return false;
+    }
+    this.destroyExtensions();
+    const frame = this.game.frames[index];
+    this.frameIndex = index;
+    this.tickCount = 0;
+    this.time = 0;
+    this.paused = false;
+    this.question = null;
+    this.textPrompt = null;
+    this.popup = null;
+    this.popupQueue = [];
+    this.widgets?.clear();
+    this.frameState = new FrameState(this, frame);
+
+    // event tables are per frame
+    this.events = null;
+    try {
+      if (frame.eventsData) {
+        const parsed = parseEvents(new ByteReader(frame.eventsData), {
+          unicode: this.game.unicode,
+          build: this.game.productBuild,
+          twoFivePlus: this.game.twoFivePlus,
+        });
+        this.buildQualifiers(parsed);
+        this.events = new EventInterpreter(this, parsed);
+      } else if (frame.parsedEvents) {
+        // older products (TGF/CnC/MMF 1.x): converted by format/oldevents.js
+        this.buildQualifiers(frame.parsedEvents);
+        this.events = new EventInterpreter(this, frame.parsedEvents);
+      }
+    } catch (e) {
+      this.log(`Events: ${e.message} — Frame läuft ohne Logik.`);
+      telemetry.error('events-init', e);
+    }
+
+    try {
+      this.frameState.populate();
+    } catch (e) {
+      this.log(`Frame-Aufbau: ${e.message}`);
+      telemetry.error('populate', e);
+    }
+    this.running = true;
+    if (!this.isSub) telemetry.frameStarted(index, frame.name);
+    this.log(`Frame ${index + 1} gestartet: "${frame.name}"`);
+    return true;
+  }
+
+  buildQualifiers(parsedEvents) {
+    this.qualifiers = new Map();
+    for (const q of parsedEvents.qualifiers || []) {
+      // objects belonging to qualifier: all frameItems whose qualifier
+      // list includes this qualifier id and matching type
+      const members = [];
+      for (const [handle, item] of this.game.frameItems) {
+        const quals = item.properties?.qualifiers || [];
+        if (item.objectType === q.type && quals.includes(q.qualifier)) {
+          members.push(handle);
+        }
+      }
+      this.qualifiers.set(q.qualifier & 2047, members);
+    }
+  }
+
+  // Tick with exception accounting: a throwing tick is counted and reported
+  // (telemetry + log, once per message) and the loop keeps running.
+  // Test-Hook für Szenarien mit "clock": "ticks" (browser-sweep.mjs):
+  // Tasten zu festen Ticks seit Start, wie test/headless.mjs sie setzt ->
+  // gleicher Ablauf unabhängig von der Wanduhr. list: [{ tick, vk, down }]
+  scheduleInput(list) {
+    this.inputScript = list.slice().sort((a, b) => a.tick - b.tick || (b.down ? 1 : 0) - (a.down ? 1 : 0));
+  }
+
+  safeTick() {
+    const q = this.inputScript;
+    while (q?.length && q[0].tick <= (this.globalTicks ?? 0)) {
+      const k = q.shift();
+      if (k.down) (this.input.pressVk ?? this.input.press).call(this.input, k.vk);
+      else (this.input.releaseVk ?? this.input.release).call(this.input, k.vk);
+    }
+    this.globalTicks = (this.globalTicks ?? 0) + 1;
+    try {
+      this.tick();
+    } catch (e) {
+      if (!this.isSub) telemetry.tickErrors++;
+      const entry = telemetry.error('tick', e);
+      if (entry.count === 1) this.log(`Laufzeitfehler im Tick: ${e.message}`);
+      this.input.endTick();
+    }
+    if (!this.isSub) telemetry.ticks++;
+  }
+
+  // Aufräumen von Objekten mit eigenem Zustand außerhalb des Frames
+  // (Unteranwendungen, Video) beim Frame-Wechsel und Programmende
+  destroyExtensions() {
+    for (const inst of this.frameState?.instances || []) {
+      try { inst.extDef?.destroy?.(inst, this); } catch (e) { telemetry.error('destroy', e); }
+    }
+  }
+
+  // "Ende der Anwendung" (Game.EndOfApplication, anaconda TrueCondition):
+  // einmal, bevor die Anwendung endet
+  endOfApplication() {
+    if (this.endOfAppDone || !this.events) return;
+    this.endOfAppDone = true;
+    try { this.events.generateEvent('EndOfApplication'); } catch (e) { telemetry.error('EndOfApplication', e); }
+  }
+
+  // --- Menüleiste (menubar.js) ---
+  // gepufferte Auswahl und Kürzel zu Beginn des Ticks auswerten
+  processMenu() {
+    const m = this.menu;
+    if (!m.present) return;
+    m.pollAccelerators(this.input);
+    for (const id of m.take()) {
+      m.selected.push({ id, text: m.state(id)?.text ?? '', tick: this.tickCount });
+      if (!this.isSub) telemetry.note('menu', { id, text: m.state(id)?.text ?? '' });
+      const handled = this.events?.menuSelected(id) ?? false;
+      if (!handled) this.menuDefault(id);
+    }
+  }
+
+  // Standardbefehle der Laufzeit (nur ohne eigene Ereignisse des Spiels)
+  menuDefault(id) {
+    const m = this.menu;
+    switch (id) {
+      case MENU_CMD.QUIT: this.endApplication(); break;
+      case MENU_CMD.NEW: this.restartApplication(); break;
+      case MENU_CMD.PAUSE: this.pause(null); break;
+      case MENU_CMD.SAMPLES: {
+        const on = !(m.state(id)?.checked ?? true);
+        m.setChecked(id, on);
+        this.audio.setSamplesOn?.(on);
+        break;
+      }
+      case MENU_CMD.MUSIC: {
+        const on = !(m.state(id)?.checked ?? true);
+        m.setChecked(id, on);
+        this.audio.setMusicOn?.(on);
+        break;
+      }
+      case MENU_CMD.HIDE: m.setVisible(!m.visible); this.onMenuChange?.(); break; // F8 schaltet um
+      case MENU_CMD.FULLSCREEN: this.onFullscreen?.(); break;
+      case MENU_CMD.ABOUT:
+        this.openPopup({
+          title: 'Info', text: [this.game.name, this.game.author, this.game.copyright].filter(Boolean).join('\n'),
+          buttons: ['OK'], icon: 2, cancel: 0, done() {},
+        });
+        break;
+      default:
+        this.log(id >= 1009 && id <= 1025
+          ? `Menü: Standardbefehl ${id} „${m.state(id)?.text ?? ''}“ hat im Browser keine Entsprechung`
+          : `Menü: ${id} „${m.state(id)?.text ?? ''}“ – kein Ereignis in diesem Frame`);
+    }
+  }
+
+  // ExecuteFixedProgram / kcfile "Programm starten": ein Spiel aus dem
+  // geladenen Ordner wird anstelle des laufenden geladen (Browser:
+  // onExecuteProgram, app.js), alles andere nur protokolliert.
+  executeProgram(path, command = '') {
+    let hit = this.vfs.find(path);
+    // TGF/CnC-EXE ist nur die Laufzeit: das Spiel ist die .cca/.gam daneben
+    if (hit && oldFormatKind(hit.data) === 'runtime') {
+      const base = hit.name.replace(/\.[^./]*$/, '');
+      hit = this.vfs.find(`${base}.cca`) ?? this.vfs.find(`${base}.gam`) ?? hit;
+    }
+    let ok = false;
+    if (hit) {
+      try { parseGameBytes(hit.data); ok = true; } catch { ok = false; }
+    }
+    const rel = hit ? hit.name.replace(/^\/GAME\//i, '') : null;
+    if (!this.isSub) telemetry.note('execute', { path: String(path), command: String(command ?? ''), found: rel, game: ok });
+    if (ok && this.onExecuteProgram) {
+      this.log(`Programm starten: ${path} -> lade ${rel}`);
+      this.onExecuteProgram(rel, hit.data);
+      return true;
+    }
+    this.log(`Programm starten: ${path}${command ? ` ${command}` : ''} – ${hit ? (ok ? 'Spiel gefunden, Laden hier nicht möglich' : 'kein Clickteam-Spiel') : 'nicht im Spielordner'}, ignoriert`);
+    return false;
+  }
+
+  tick() {
+    if (this.events?.suspended) return; // waiting for a modal dialog
+    if (this.question) {
+      // modal question (anaconda pause(-2)): nothing else runs
+      this.updateQuestion();
+      this.input.endTick();
+      return;
+    }
+    if (this.textPrompt) {
+      this.updateTextPrompt();
+      this.input.endTick();
+      return;
+    }
+    if (this.paused) {
+      // paused application: only the resume key is watched (and the menu:
+      // "Pause" again resumes)
+      if (this.menu.present && this.menu.queue.includes(MENU_CMD.PAUSE)) {
+        this.menu.queue = this.menu.queue.filter((id) => id !== MENU_CMD.PAUSE);
+        this.paused = false;
+      }
+      if (this.pauseKey == null ? this.input.anyPressed : this.input.wasPressed(this.pauseKey)) {
+        this.paused = false;
+      }
+      this.input.endTick();
+      return;
+    }
+    this.tickCount++;
+    this.time = this.tickCount / this.frameRate;
+    this.processMenu();
+    if (!this.running) { this.input.endTick(); return; }
+
+    // 1. movements + animations (+ extension objects' own update)
+    for (const inst of [...this.frameState.instances]) {
+      if (inst.destroying === true) continue;
+      if (inst.extDef?.update) inst.extDef.update(inst, this);
+      // an object playing its disappearing animation no longer moves
+      // (anaconda Instance.update; Memories of Bagman destroys its
+      // 'falling_hero' at frame start - still falling, it reached the floor
+      // and cost a life before the level began)
+      if (inst.movement && inst.movementEnabled && !inst.destroying) inst.movement.update();
+      if (inst.animations) inst.updateAnimation(1);
+    }
+    // 2. events (a modal extension dialog suspends them, see answerPopup)
+    if (this.events) {
+      this.events.loop();
+      if (this.events.suspended) {
+        this.events.resumeStack.push(() => this.finishTick());
+        return;
+      }
+    }
+    this.finishTick();
+  }
+
+  finishTick() {
+    // Klik & Play: a question object that is visible at frame start asks
+    // itself right away (after the start-of-frame events ran). Not in
+    // TGF/Click & Create: Memories of Bagman keeps its "GAME OVER" question
+    // placed in the level and asks it by event only.
+    if (this.tickCount === 1 && this.game.isOld === 'knp' && !this.question
+        && this.pendingFrameJump === null) {
+      const q = this.frameState.allActive().find((i) => i.objectType === OBJ.QUESTION && i.visible);
+      if (q) this.askQuestion(q, q.x, q.y);
+    }
+    // 3. frame jump requested by an action?
+    if (this.pendingFrameJump !== null) {
+      const target = this.pendingFrameJump;
+      this.pendingFrameJump = null;
+      this.changeFrame(target);
+    }
+    this.input.endTick();
+  }
+
+  // overridden by the browser runtime (ticker restart)
+  changeFrame(target) { this.startFrame(target); }
+
+  // --- actions API used by the event interpreter ---
+
+  jumpToFrame(index) { this.pendingFrameJump = index; }
+  nextFrame() { this.jumpToFrame(this.frameIndex + 1); }
+  previousFrame() { this.jumpToFrame(Math.max(0, this.frameIndex - 1)); }
+  restartFrame() { this.jumpToFrame(this.frameIndex); }
+  restartApplication() {
+    this.resetPlayers();
+    this.resetGlobals();
+    this.jumpToFrame(0);
+  }
+  pause(key = null) {
+    this.paused = true;
+    this.pauseKey = key;
+  }
+  endApplication() {
+    if (this.ended) return;
+    this.endOfApplication();
+    if (!this.isSub) telemetry.endReason = `EndApplication in Frame ${this.frameIndex + 1}`;
+    this.running = false;
+    this.ended = true;
+    this.destroyExtensions();
+    this.audio.stopAll?.();
+    this.log('Anwendung beendet.');
+  }
+
+  // --- question object (anaconda objects/question.py) ---
+
+  // text width in px for a CSS font; the browser runtime measures exactly
+  measureText(text, spec) { return String(text).length * spec.size * 0.55; }
+
+  askQuestion(inst, x, y) {
+    const paragraphs = inst.item.properties?.text?.paragraphs || [];
+    if (!paragraphs.length) return;
+    const X_MARGIN = 12;
+    const Y_MARGIN = 6;
+    const qSpec = fontSpec(this.game, paragraphs[0].font);
+    const aSpec = fontSpec(this.game, (paragraphs[1] || paragraphs[0]).font);
+    const label = (p, spec) => {
+      const lines = String(p.value ?? '').split(/\r\n|\r|\n/);
+      const w = Math.max(...lines.map((l) => this.measureText(l, spec)));
+      return { text: p.value ?? '', lines, color: p.color, spec, w, h: lines.length * spec.lineHeight };
+    };
+    const labels = [label(paragraphs[0], qSpec), ...paragraphs.slice(1).map((p) => label(p, aSpec))];
+    const width = Math.ceil(Math.max(...labels.map((l) => l.w))) + X_MARGIN * 2;
+    let cy = y + Y_MARGIN;
+    for (const l of labels) {
+      l.x = x;
+      l.y = cy;
+      cy += l.h + Y_MARGIN;
+    }
+    const height = cy - y;
+    inst.visible = true;
+    inst.setPosition(x, y);
+    inst.x1 = x; inst.y1 = y; inst.x2 = x + width; inst.y2 = y + height;
+    const answers = labels.slice(1).map((l, id) => ({
+      ...l, id, correct: !!paragraphs[id + 1].flags?.Correct,
+      box: [x + 6, l.y - 2, x + width - 6, l.y + l.h + 2],
+    }));
+    this.question = { inst, x, y, width, height, label: labels[0], answers, over: null };
+  }
+
+  updateQuestion() {
+    const q = this.question;
+    const { mouseX: mx, mouseY: my } = this.input;
+    q.over = null;
+    for (const a of q.answers) {
+      if (mx >= a.box[0] && mx < a.box[2] && my >= a.box[1] && my < a.box[3]) q.over = a.id;
+    }
+    if (this.input.mouseClicked?.[0] && q.over !== null) this.answerQuestion(q.over);
+  }
+
+  // modal one-line text entry (kchisc "enter your name"): letters, digits,
+  // space, backspace, Enter confirms
+  askText(title, maxLength, done) {
+    this.textPrompt = { title, text: '', maxLength: maxLength || 15, done };
+  }
+
+  updateTextPrompt() {
+    const p = this.textPrompt;
+    for (const vk of this.input.pressed || []) {
+      if (vk === 13) {
+        this.textPrompt = null;
+        p.done(p.text);
+        return;
+      }
+      if (vk === 8) p.text = p.text.slice(0, -1);
+      else if (p.text.length < p.maxLength) {
+        if ((vk >= 65 && vk <= 90) || (vk >= 48 && vk <= 57) || vk === 32) {
+          const shift = this.input.isDown(16);
+          const ch = String.fromCharCode(vk);
+          p.text += vk >= 65 && !shift ? ch.toLowerCase() : ch;
+        }
+      }
+    }
+  }
+
+  // --- extension message boxes (kcpop) ---
+  // spec: { title, text, buttons: [label…], icon, done(index) }. The event
+  // loop is suspended until the box is answered (blocking MessageBox).
+  openPopup(spec) {
+    this.events?.requestSuspend();
+    if (this.popup) { this.popupQueue.push(spec); return; }
+    this.popup = spec;
+    this.showPopup?.(spec);
+  }
+
+  // index into spec.buttons
+  answerPopup(index) {
+    const p = this.popup;
+    if (!p) return;
+    this.popup = null;
+    this.hidePopup?.();
+    try { p.done(index); } catch (e) { telemetry.error('popup', e); }
+    if (this.popupQueue.length) {
+      this.popup = this.popupQueue.shift();
+      this.showPopup?.(this.popup);
+      return;
+    }
+    if (this.events?.suspended) this.events.resume();
+    else if (this.events) this.events.suspendRequested = false;
+  }
+
+  // id: 0-based answer index
+  answerQuestion(id) {
+    const q = this.question;
+    if (!q || !q.answers[id]) return;
+    this.question = null;
+    q.inst.visible = false;
+    this.events?.questionAnswered(q.inst, id + 1, q.answers[id].correct);
+  }
+
+  attachMovement(instance) {
+    const movements = instance.item.properties?.movements;
+    if (!movements || !movements.length || !this.movementsModule) return;
+    instance.movement = this.movementsModule.createMovement(this, instance, movements[0]);
+    instance.movement?.ready?.();
+  }
+}
+
+RuntimeCore.Core = RuntimeCore; // für Unteranwendungen (subapp.js)
+
+export class Runtime extends RuntimeCore {
+  constructor(game, canvas, { log = console.log } = {}) {
+    super(game, { input: new Input(canvas), audio: new Audio(game, { log }), log });
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.timer = null;
+    // display: scroll position + window->playfield mapping for the mouse
+    this.scrollX = 0;
+    this.scrollY = 0;
+    this.view = null;
+    this.uiPaused = false; // player's pause button (not the game's Pause action)
+    this.input.header = game.header || null;
+    this.input.toPlayfield = (cx, cy) => {
+      const v = this.view;
+      return v ? [cx - v.offX + v.scrollX, cy - v.offY + v.scrollY] : [cx, cy];
+    };
+    this.widgets = new WidgetHost(this, canvas);
+  }
+
+  showPopup(spec) {
+    this.widgets.showDialog(spec, (i) => {
+      this.answerPopup(i);
+      try { this.render(); } catch (e) { telemetry.error('render', e); }
+    });
+  }
+
+  hidePopup() { this.widgets.closeDialog(); }
+
+  // Ton einer Unteranwendung: eigene Bänke, derselbe AudioContext
+  createChildAudio(game) {
+    return new Audio(game, { log: this.log, createContext: () => this.audio.ensureContext() });
+  }
+
+  renderChild(sub) { renderRuntime(sub); }
+
+  // kcwctrl "window size": the canvas is the game window's client area
+  setWindowSize(w, h) {
+    const W = Math.max(1, Math.round(w ?? this.canvas.width));
+    const H = Math.max(1, Math.round(h ?? this.canvas.height));
+    if (W === this.canvas.width && H === this.canvas.height) return;
+    this.canvas.width = W;
+    this.canvas.height = H;
+    this.syncView();
+    this.onResize?.();
+  }
+
+  async startFrame(index) {
+    this.stopTicker();
+    this.scrollX = 0;
+    this.scrollY = 0;
+    if (!super.startFrame(index)) return;
+    this.syncView();
+    if (!this.uiPaused) this.startTicker();
+    try { this.render(); } catch (e) { telemetry.error('render', e); }
+  }
+
+  // pause button of the player UI: stops ticking (and sound, see app.js)
+  setUiPaused(paused) {
+    this.uiPaused = !!paused;
+    if (this.uiPaused) this.stopTicker();
+    else if (this.running && !this.rafId) this.startTicker();
+  }
+
+  changeFrame(target) {
+    this.startFrame(target).catch((e) => telemetry.error('startFrame', e));
+  }
+
+  endApplication() {
+    super.endApplication();
+    this.stopTicker();
+  }
+
+  startTicker() {
+    const interval = 1000 / this.frameRate;
+    let last = performance.now();
+    let acc = 0;
+    const step = (now) => {
+      if (!this.running) return;
+      this.rafId = requestAnimationFrame(step);
+      acc += now - last;
+      last = now;
+      // catch up at most 3 ticks to avoid spiral of death
+      let ticks = 0;
+      while (acc >= interval && ticks < 3) {
+        acc -= interval;
+        ticks++;
+        this.safeTick();
+      }
+      if (ticks) {
+        try {
+          this.render();
+        } catch (e) {
+          telemetry.error('render', e);
+        }
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+
+  stopTicker() {
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+  }
+
+  stop() {
+    this.running = false;
+    this.destroyExtensions();
+    this.stopTicker();
+    this.input.detach();
+    this.audio.stopAll();
+    this.vfs.flush();
+    this.widgets.destroy();
+  }
+
+  // Tick with exception accounting: a throwing tick is counted and reported
+
+  // --- rendering ---
+
+  // --- rendering (src/runtime/render.js) ---
+
+  render() {
+    renderRuntime(this);
+    this.drawExtensions();
+    if (this.question) this.drawQuestion();
+    if (this.textPrompt) this.drawTextPrompt();
+    this.widgets.layout();
+  }
+
+  // playfield -> canvas transform of the current view
+  withPlayfield(fn) {
+    const v = this.view;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate((v?.offX ?? 0) - (v?.scrollX ?? 0), (v?.offY ?? 0) - (v?.scrollY ?? 0));
+    try { fn(ctx); } finally { ctx.restore(); }
+  }
+
+  // extension objects drawn here (render.js knows only built-in types):
+  // kchisc hi-score tables, kcdraw surfaces; controls with an HTML widget (buttons, lists,
+  // edits) are placed by WidgetHost.layout
+  drawExtensions() {
+    const list = this.frameState?.instances.filter((i) => i.ext && i.visible && !i.destroying && !i.widget);
+    if (!list?.length) return;
+    const css = (c, d) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b | 0})` : d);
+    this.withPlayfield((ctx) => {
+      for (const inst of list) {
+        const s = inst.ext;
+        const font = `${s.font?.weight >= 600 ? 'bold ' : ''}${Math.abs(s.font?.height || 13)}px ${s.font?.faceName ? `"${s.font.faceName}", ` : ''}Arial, sans-serif`;
+        ctx.font = font;
+        ctx.textBaseline = 'middle';
+        if (s.surface) { // kcdraw drawing surface
+          ctx.drawImage(s.surface, inst.x1, inst.y1);
+          continue;
+        }
+        if (s.subApp) { // Unteranwendung: eigenes Canvas
+          const c = s.subApp.finished ? null : s.subApp.render();
+          if (c) ctx.drawImage(c, inst.x1, inst.y1);
+          continue;
+        }
+        if (s.video !== undefined) { // KCVFW (avi.js)
+          const c = s.plays ? videoCanvas(inst) : null;
+          if (c) ctx.drawImage(c, inst.x1, inst.y1, s.width || c.width, s.height || c.height);
+          continue;
+        }
+        if (s.picture !== undefined) { // KCPICT
+          if (s.picture) ctx.drawImage(s.picture, inst.x1, inst.y1, s.width, s.height);
+          continue;
+        }
+        if (s.scores) {
+          const rowH = s.height / s.scoreCount;
+          ctx.fillStyle = css(s.color, '#000');
+          s.scores.forEach(([name, score], i) => {
+            const y = inst.y1 + rowH * (i + 0.5);
+            const [left, right] = s.nameFirst ? [name, String(score)] : [String(score), name];
+            ctx.textAlign = 'left';
+            ctx.fillText(left, inst.x1, y);
+            if (!s.hideScores) { ctx.textAlign = 'right'; ctx.fillText(right, inst.x1 + s.width, y); }
+          });
+        } else if (s.strings) {
+          const pressed = this.input.mouseDown?.[0] && this.events?.mouseOver(inst);
+          ctx.fillStyle = '#000';
+          ctx.fillRect(inst.x1, inst.y1, s.width, s.height);
+          ctx.fillStyle = pressed ? '#a0a0a0' : css(s.backColor, '#c0c0c0');
+          ctx.fillRect(inst.x1 + 1, inst.y1 + 1, s.width - 2, s.height - 2);
+          ctx.fillStyle = s.enabled?.[0] === false ? '#808080' : css(s.fontColor, '#000');
+          ctx.textAlign = 'center';
+          ctx.fillText(s.strings?.[0] ?? '', inst.x1 + s.width / 2, inst.y1 + s.height / 2);
+        }
+      }
+    });
+  }
+
+  drawTextPrompt() {
+    const p = this.textPrompt;
+    const ctx = this.ctx;
+    const W = 400, H = 70;
+    const x = Math.round((this.canvas.width - W) / 2), y = Math.round((this.canvas.height - H) / 2);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x, y, W, H);
+    ctx.fillStyle = '#c0c0c0';
+    ctx.fillRect(x + 1, y + 1, W - 2, H - 2);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + 10, y + 36, W - 20, 22);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.title, x + W / 2, y + 18);
+    ctx.font = '13px Arial, sans-serif';
+    ctx.fillText(`${p.text}_`, x + W / 2, y + 47);
+    ctx.restore();
+  }
+
+  measureText(text, spec) {
+    this.ctx.font = spec.css;
+    return this.ctx.measureText(String(text)).width;
+  }
+
+  // question box like anaconda draw_question: grey 3D box, centred labels,
+  // one button per answer (pressed look while the mouse is held over it)
+  drawQuestion() {
+    const q = this.question;
+    const v = this.view;
+    const ctx = this.ctx;
+    const css = (c) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b | 0})` : '#000');
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate((v?.offX ?? 0) - (v?.scrollX ?? 0), (v?.offY ?? 0) - (v?.scrollY ?? 0));
+    const box = (x1, y1, x2, y2, pressed) => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.fillStyle = pressed ? '#808080' : '#c0c0c0';
+      ctx.fillRect(x1 + 1, y1 + 1, x2 - x1 - 2, y2 - y1 - 2);
+    };
+    const text = (l) => {
+      ctx.font = l.spec.css;
+      ctx.fillStyle = css(l.color);
+      ctx.textAlign = 'center';
+      const { base } = textCell(ctx, l.spec);
+      l.lines.forEach((line, i) => ctx.fillText(line, q.x + q.width / 2, l.y + i * l.spec.lineHeight + base));
+    };
+    box(q.x, q.y, q.x + q.width, q.y + q.height, false);
+    text(q.label);
+    for (const a of q.answers) {
+      box(a.box[0], a.box[1], a.box[2], a.box[3], a.id === q.over && this.input.mouseDown?.[0]);
+      text(a);
+    }
+    ctx.restore();
+  }
+
+  // Display/scroll API for the display actions: the window shows the
+  // playfield from (scrollX, scrollY); render.js clamps it to the frame.
+  centerDisplay(x, y) {
+    if (x != null) this.centerDisplayX(x);
+    if (y != null) this.centerDisplayY(y);
+  }
+  setDisplayCenter(x, y) { this.centerDisplay(x, y); } // name used by actions.js
+  centerDisplayX(x) { this.scrollX = Math.round(x - this.canvas.width / 2); this.syncView(); }
+  centerDisplayY(y) { this.scrollY = Math.round(y - this.canvas.height / 2); this.syncView(); }
+  syncView() {
+    const v = computeView(this.game, this.frameState?.frame, this.canvas, this.scrollX, this.scrollY);
+    this.scrollX = v.scrollX;
+    this.scrollY = v.scrollY;
+    this.view = v;
+  }
+  // playfield rectangle currently visible in the window
+  get displayLeft() { return this.view?.scrollX ?? 0; }
+  get displayTop() { return this.view?.scrollY ?? 0; }
+  get displayRight() { return (this.view?.scrollX ?? 0) + Math.min(this.canvas.width, this.view?.frameWidth ?? this.canvas.width); }
+  get displayBottom() { return (this.view?.scrollY ?? 0) + Math.min(this.canvas.height, this.view?.frameHeight ?? this.canvas.height); }
+
+  setCursorVisible(visible) { this.canvas.style.cursor = visible ? '' : 'none'; }
+
+}

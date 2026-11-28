@@ -1,0 +1,26 @@
+{
+  "dir": "tgf-nepro",
+  "comment": "Net-Edit PRO (HTML-Editor, mit Click & Create gebaut), aus GkSetup (SETUP.DA_, SZDD) entpackt; mehrere Programme im Installer -> pick=main. Intro (Frame 1) wechselt per Timer in den Editor (Frame 2). KCEDIT: Text ins Hauptfeld tippen -> „Text geändert?“ speichert laufend tempfile.ntd und kopiert ihn (KCFILE CopyFile, Ordner = CurrentDirectory) nach tempfile.htm. KCCOMBO: „Frame Editor“ wählen -> „Auswahl geändert“ + KCFILE „Name existiert“ schaltet den Go-Knopf. „New File“ leert das Feld; „View File“ öffnet tempfile.htm über KCNETSCP (Browserfenster).",
+  "duration": 11,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 3.0, "clickText": "Main Area" },
+    { "t": 3.4, "type": "<b>Hallo</b>" },
+    { "t": 4.4, "clickText": "Dropdown Menu Choices" },
+    { "t": 5.0, "clickText": "Frame Editor" },
+    { "t": 6.0, "probe": "combo" },
+    { "t": 6.4, "clickText": "New File" },
+    { "t": 7.4, "clickText": "View File" },
+    { "t": 9.5, "probe": "end" }
+  ],
+  "expect": {
+    "frames": [1],
+    "running": true,
+    "js": [
+      "/<b>Hallo<\\/b>/.test(__knp.runtime.vfs.readText('C:\\\\GAME\\\\tempfile.htm') || '')",
+      "(() => { const f = (n) => __knp.runtime.frameState.instances.find((i) => i.item?.name === n); return f('Dropdown Menu Choices').ext.sel === 2 && f('Go (Options)').ext.enabled[0] === __knp.runtime.vfs.isFile('C:\\\\GAME\\\\Utilities\\\\Frame Editor.exe'); })()",
+      "__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Main Area').ext.text === ''",
+      "/tempfile\\.htm$/i.test(__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Netscape').ext.url)"
+    ]
+  }
+}

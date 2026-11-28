@@ -1,0 +1,366 @@
+// Movement system tests (no DOM). Run with:
+//   node test/movements.test.mjs
+//
+// Scenarios:
+//   (a) ball with a "collides with backdrop -> Bounce" event stays inside a
+//       walled arena; without such an event it passes through the walls
+//   (b) 8-directions accelerates per ACCELERATORS to maxSpeed, decelerates to 0
+//   (c) path movement follows a small loop and returns to its start
+//   (d) platform with a "collides with backdrop -> Stop" event falls under
+//       gravity onto a platform obstacle, rests there and can jump; without
+//       the event it falls through
+//
+// Obstacles are not automatic in Clickteam runtimes (anaconda
+// frame.get_collision_instances / handle_collisions / test_below only look
+// at backdrops for objects with a background-collision condition, and the
+// reaction comes from the Stop/Bounce action of that event; every platform
+// object in the corpus has "collides with backdrop -> Stop"). The fake
+// runtime below therefore stands in for the event interpreter.
+
+import { Instance } from '../src/runtime/instance.js';
+import { createMovement, ACCELERATORS } from '../src/runtime/movements/index.js';
+
+// --- minimal fake runtime ---------------------------------------------------
+
+function makeRt(events = null) {
+  const down = new Set();
+  const rt = {
+    frameRate: 50,
+    multiplier: 1,
+    game: { header: {}, images: new Map() },
+    events,
+    input: {
+      down,
+      mouseX: 0,
+      mouseY: 0,
+      isDown: (vk) => down.has(vk),
+      playerKeys: () => ({
+        up: 38, down: 40, left: 37, right: 39,
+        button1: 16, button2: 17, button3: 32, button4: 13,
+      }),
+    },
+    frameState: null,
+    attachMovement() {},
+  };
+  rt.frameState = {
+    width: 640,
+    height: 480,
+    instances: [],
+    backdrops: [],
+    obstacles() {
+      return this.backdrops.filter((b) => {
+        const t = b.item.properties?.obstacleType;
+        return t === 1 || t === 2 || t === 3;
+      });
+    },
+    getInstances: () => [],
+  };
+  return rt;
+}
+
+// Stand-in for the event interpreter: every object has a "collides with
+// backdrop" event running `response(instance)` (or none at all when
+// response is null). The interpreter calls movement.bounce() for Bounce and
+// movement.stop(true) for Stop in a collision event.
+function backdropEvent(response) {
+  return {
+    hasBackgroundCollision: () => response !== null,
+    notifyCollision(a, b) {
+      if (response && b.objectType <= 1) response(a);
+      return response !== null;
+    },
+  };
+}
+const BOUNCE = (inst) => inst.movement.bounce();
+const STOP = (inst) => inst.movement.stop(true);
+
+let nextHandle = 1;
+
+function makeBackdrop(rt, x, y, w, h, obstacleType) {
+  const item = {
+    handle: 1000 + nextHandle++,
+    objectType: 1, // BACKDROP
+    properties: { obstacleType, collisionMode: 1, width: w, height: h, image: null },
+  };
+  const inst = new Instance(rt, item, x, y);
+  rt.frameState.backdrops.push(inst);
+  return inst;
+}
+
+function makeActive(rt, x, y, w, h, movementDef) {
+  const item = {
+    handle: nextHandle++,
+    objectType: 2, // ACTIVE
+    properties: { width: w, height: h, movements: [movementDef] },
+  };
+  const inst = new Instance(rt, item, x, y);
+  rt.frameState.instances.push(inst);
+  inst.movement = createMovement(rt, inst, movementDef);
+  inst.movement.ready();
+  return inst;
+}
+
+function tick(rt) {
+  for (const inst of rt.frameState.instances) {
+    if (inst.movement && inst.movementEnabled) inst.movement.update();
+  }
+}
+
+const results = [];
+function report(name, pass, detail = '') {
+  results.push(pass);
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+// --- (a) ball in a walled arena ----------------------------------------------
+
+function ballArena(events) {
+  const rt = makeRt(events);
+  // walls (solid backdrops) around the 640x480 playfield
+  makeBackdrop(rt, 0, 0, 640, 20, 1);    // top
+  makeBackdrop(rt, 0, 460, 640, 20, 1);  // bottom
+  makeBackdrop(rt, 0, 0, 20, 480, 1);    // left
+  makeBackdrop(rt, 620, 0, 20, 480, 1);  // right
+  const ball = makeActive(rt, 320, 240, 16, 16, {
+    type: 4, player: 1, movingAtStart: 1, directionAtStart: 1 << 5,
+    data: { speed: 100, randomizer: 0, angles: 0, security: 0, deceleration: 0 },
+  });
+  return { rt, ball };
+}
+
+{
+  const { rt, ball } = ballArena(backdropEvent(BOUNCE));
+  let ok = true;
+  let bounces = 0;
+  let lastDir = ball.direction;
+  let firstFail = '';
+  for (let i = 0; i < 1000; i++) {
+    tick(rt);
+    if (ball.direction !== lastDir) { bounces++; lastDir = ball.direction; }
+    // allow 2px of transient overlap (bounce fires mid pixel-step)
+    if (ball.x1 < 18 || ball.y1 < 18 || ball.x2 > 622 || ball.y2 > 462) {
+      ok = false;
+      if (!firstFail) {
+        firstFail = `escaped at tick ${i}: bbox ${ball.x1},${ball.y1},${ball.x2},${ball.y2}`;
+      }
+    }
+  }
+  const speedOk = ball.movement.speed === 100;
+  report('(a) ball with backdrop->Bounce event stays in walled arena for 1000 ticks',
+    ok && bounces >= 4 && speedOk,
+    firstFail || `bounces=${bounces} speed=${ball.movement.speed}`);
+}
+
+{
+  const { rt, ball } = ballArena(backdropEvent(null));
+  const dir = ball.direction;
+  for (let i = 0; i < 200; i++) tick(rt);
+  const out = ball.x2 < 0 || ball.y2 < 0 || ball.x1 > 640 || ball.y1 > 480;
+  report('(a2) ball without backdrop event passes through the walls',
+    out && ball.direction === dir,
+    `bbox ${ball.x1},${ball.y1},${ball.x2},${ball.y2} direction ${dir}->${ball.direction}`);
+}
+
+// --- (b) 8-directions acceleration/deceleration ------------------------------
+
+{
+  const rt = makeRt();
+  const obj = makeActive(rt, 320, 240, 16, 16, {
+    type: 3, player: 1, movingAtStart: 0, directionAtStart: 1 << 0,
+    data: { speed: 50, acceleration: 20, deceleration: 30, bounceFactor: 0, directions: -1 },
+  });
+  const mv = obj.movement;
+  const accel = ACCELERATORS[20];   // 0.5625
+  const decel = ACCELERATORS[30];   // 1.25
+  const startX = obj.x;
+  let ok = true;
+  let detail = '';
+
+  rt.input.down.add(39); // hold right
+  for (let i = 1; i <= 120; i++) {
+    tick(rt);
+    const expected = Math.min(50, i * accel);
+    if (Math.abs(mv.speed - expected) > 1e-9) {
+      ok = false;
+      detail = `tick ${i}: speed ${mv.speed} != ${expected}`;
+      break;
+    }
+  }
+  if (ok && mv.speed !== 50) { ok = false; detail = `did not reach maxSpeed: ${mv.speed}`; }
+  if (ok && !(obj.x > startX + 100)) { ok = false; detail = `barely moved: x=${obj.x}`; }
+  if (ok && obj.direction !== 0) { ok = false; detail = `direction=${obj.direction}`; }
+
+  if (ok) {
+    rt.input.down.delete(39); // release
+    const atMax = mv.speed;
+    for (let i = 1; i <= 60 && mv.speed > 0; i++) {
+      tick(rt);
+      const expected = Math.max(0, atMax - i * decel);
+      if (Math.abs(mv.speed - expected) > 1e-9) {
+        ok = false;
+        detail = `decel tick ${i}: speed ${mv.speed} != ${expected}`;
+        break;
+      }
+    }
+    if (ok && mv.speed !== 0) { ok = false; detail = `did not stop: ${mv.speed}`; }
+  }
+  report('(b) 8dir accelerates to maxSpeed and decelerates to 0', ok, detail);
+}
+
+// --- (c) path loop returns near start ----------------------------------------
+
+{
+  const rt = makeRt();
+  const L = 32;
+  const steps = [
+    { flags: 0, speed: 50, direction: 0, destinationX: L, destinationY: 0, cosinus: 1, sinus: 0, length: L, pause: 0, name: null },
+    { flags: 0, speed: 50, direction: 24, destinationX: 0, destinationY: L, cosinus: 0, sinus: 1, length: L, pause: 0, name: null },
+    { flags: 0, speed: 50, direction: 16, destinationX: -L, destinationY: 0, cosinus: -1, sinus: 0, length: L, pause: 0, name: null },
+    { flags: 0, speed: 50, direction: 8, destinationX: 0, destinationY: -L, cosinus: 0, sinus: -1, length: L, pause: 0, name: null },
+  ];
+  const obj = makeActive(rt, 100, 100, 16, 16, {
+    type: 5, player: 1, movingAtStart: 1, directionAtStart: 0,
+    data: {
+      minimumSpeed: 0, maximumSpeed: 100, loop: 1,
+      repositionAtEnd: 0, reverseAtEnd: 0, steps,
+    },
+  });
+  const startX = obj.x;
+  const startY = obj.y;
+  let maxDist = 0;
+  // 50 speed -> 6.25 px/tick, 32px per step needs 6 ticks -> 24 ticks/loop
+  for (let i = 0; i < 24; i++) {
+    tick(rt);
+    maxDist = Math.max(maxDist, Math.abs(obj.x - startX) + Math.abs(obj.y - startY));
+  }
+  const dist = Math.abs(obj.x - startX) + Math.abs(obj.y - startY);
+  const ok = dist < 0.001 && maxDist > 40 && obj.movement.speed === 50;
+  report('(c) path follows loop and returns to start', ok,
+    `end offset=${dist.toFixed(4)} maxDist=${maxDist.toFixed(1)} speed=${obj.movement.speed}`);
+}
+
+// --- (d) platform gravity + landing + jump -----------------------------------
+
+function platformScene(events) {
+  const rt = makeRt(events);
+  makeBackdrop(rt, 0, 300, 640, 20, 2); // platform obstacle floor
+  const obj = makeActive(rt, 100, 200, 16, 16, {
+    type: 9, player: 1, movingAtStart: 1, directionAtStart: 1 << 0,
+    data: { speed: 50, acceleration: 20, deceleration: 30, control: 2, gravity: 30, jumpStrength: 60 },
+  });
+  return { rt, obj };
+}
+
+{
+  const { rt, obj } = platformScene(backdropEvent(STOP));
+  const mv = obj.movement;
+  let ok = true;
+  let detail = '';
+
+  // fall until landed
+  let landedTick = -1;
+  for (let i = 0; i < 200; i++) {
+    tick(rt);
+    if (mv.standing) { landedTick = i; break; }
+  }
+  if (landedTick < 0) { ok = false; detail = 'never landed'; }
+  if (ok && Math.abs(obj.y2 - 300) > 1) {
+    ok = false;
+    detail = `landed at y2=${obj.y2}, expected ~300`;
+  }
+  // stays put on the platform
+  if (ok) {
+    for (let i = 0; i < 20; i++) tick(rt);
+    if (!mv.standing || Math.abs(obj.y2 - 300) > 1) {
+      ok = false;
+      detail = `did not rest on platform: standing=${mv.standing} y2=${obj.y2}`;
+    }
+  }
+  // jump with button1
+  if (ok) {
+    const restY = obj.y;
+    rt.input.down.add(16);
+    tick(rt);
+    rt.input.down.delete(16);
+    if (mv.gravity !== -60) { ok = false; detail = `jump gravity=${mv.gravity}`; }
+    if (ok) {
+      for (let i = 0; i < 5; i++) tick(rt);
+      if (!(obj.y < restY - 10)) { ok = false; detail = `did not rise: y=${obj.y} rest=${restY}`; }
+      if (ok && mv.standing) { ok = false; detail = 'still standing mid-jump'; }
+    }
+    // falls back down and lands again
+    if (ok) {
+      let relanded = false;
+      for (let i = 0; i < 200; i++) {
+        tick(rt);
+        if (mv.standing) { relanded = true; break; }
+      }
+      if (!relanded || Math.abs(obj.y2 - 300) > 1) {
+        ok = false;
+        detail = `did not reland: standing=${mv.standing} y2=${obj.y2}`;
+      }
+    }
+  }
+  report('(d) platform with backdrop->Stop event lands on platform obstacle, jumps',
+    ok, detail);
+}
+
+{
+  const { rt, obj } = platformScene(backdropEvent(null));
+  let stood = false;
+  for (let i = 0; i < 200; i++) {
+    tick(rt);
+    if (obj.movement.standing) stood = true;
+  }
+  report('(d2) platform without backdrop event falls through the floor',
+    !stood && obj.y1 > 320, `standing seen=${stood} y1=${obj.y1}`);
+}
+
+// --- (e) bonus: pixel-accurate fine collision --------------------------------
+
+{
+  const rt = makeRt();
+  const { collidesInstances } = await import('../src/runtime/collision.js');
+  // two 8x8 images: alpha only in the top-left / bottom-right 4x4 quadrant
+  const makeImage = (handle, quadX, quadY) => {
+    const rgba = new Uint8ClampedArray(8 * 8 * 4);
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        rgba[((quadY + y) * 8 + (quadX + x)) * 4 + 3] = 255;
+      }
+    }
+    rt.game.images.set(handle, {
+      width: 8, height: 8, hotspotX: 0, hotspotY: 0, actionX: 0, actionY: 0, rgba,
+    });
+  };
+  makeImage(1, 0, 0); // top-left quadrant solid
+  makeImage(2, 4, 4); // bottom-right quadrant solid
+  const dir = (h) => ({ frames: [h], repeat: 0, backTo: 0, minSpeed: 0, maxSpeed: 0 });
+  const makeMasked = (handle, x, y) => {
+    const item = {
+      handle: nextHandle++,
+      objectType: 2,
+      properties: {
+        width: 8, height: 8,
+        animations: new Map([[0, { directions: [dir(handle)] }]]),
+      },
+    };
+    const inst = new Instance(rt, item, x, y);
+    rt.frameState.instances.push(inst);
+    return inst;
+  };
+  const a = makeMasked(1, 100, 100); // solid pixels at 100..104
+  const b = makeMasked(2, 100, 100); // solid pixels at 104..108
+  const separate = !collidesInstances(a, b); // boxes overlap, masks do not
+  b.setPosition(97, 97); // b's solid quadrant now overlaps a's
+  const touching = collidesInstances(a, b);
+  report('(e) fine collision uses image alpha masks', separate && touching,
+    `separate=${separate} touching=${touching}`);
+}
+
+// -----------------------------------------------------------------------------
+
+const failed = results.filter((r) => !r).length;
+console.log(failed === 0 ? `\nAll ${results.length} scenarios passed.`
+  : `\n${failed}/${results.length} scenarios FAILED.`);
+process.exit(failed === 0 ? 0 : 1);

@@ -1,0 +1,24 @@
+{
+ "match": "tgf-pdo",
+ "comment": "KCVFW (Click & Create, PDO): das Intro spielt e3dmov\\E3D1.avi (Cinepak, 140×80, 26 Bilder, 15 fps) im Player-eigenen Dekoder ab; das Videoobjekt fährt auf seinem Pfad ins Bild (Erweiterungen mit Bewegung). Das Video ist 1,7 s lang; das Programm startet es bis 8 s immer wieder („Video beendet“ = Bedingung 1). Nachweis: Wiederholungen und gelbe Logo-Pixel im Videorechteck.",
+ "duration": 6,
+ "steps": [
+  {
+   "t": 3.0,
+   "assert": "(() => { const v = __knp.runtime.frameState.instances.find((i) => i.ext?.video); globalThis.__vp = v?.ext.plays; return !!v && v.ext.plays >= 1 && v.y1 > -60; })()"
+  },
+  {
+   "t": 3.6,
+   "assert": "(() => { const v = __knp.runtime.frameState.instances.find((i) => i.ext?.video); if (!v || !v.ext.playing) return false; const c = document.querySelector('#stage'); const ctx = c.getContext('2d'); const vw = __knp.runtime.view; const x = Math.max(0, Math.round(v.x1 - vw.scrollX + vw.offX)), y = Math.max(0, Math.round(v.y1 - vw.scrollY + vw.offY)); const d = ctx.getImageData(x, y, v.ext.width, v.ext.height).data; let lit = 0, yellow = 0; for (let k = 0; k < d.length; k += 4) { if (d[k] + d[k + 1] + d[k + 2] > 120) lit++; if (d[k] > 180 && d[k + 1] > 160 && d[k + 2] < 90) yellow++; } return lit > 500 && yellow > 300; })()"
+  },
+  {
+   "t": 4.5,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.ext?.video).ext.plays > globalThis.__vp"
+  }
+ ],
+ "expect": {
+  "js": [
+   "__knp.notes.some((n) => n.kind === 'video' && n.decoded && n.frames === 26)"
+  ]
+ }
+}

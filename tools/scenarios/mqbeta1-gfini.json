@@ -1,0 +1,36 @@
+{
+ "match": "knp-MQbeta1",
+ "comment": "GFBUTTON + GFINI (Maverik's Quest Beta 1, TGF): Bild-Knopf „New“ -> Frage „Ja“ schreibt die Startwerte in MQuest.INI und springt; nach Neuladen liest „Load“ die Werte (X=320, Y=56) in die globalen Werte und springt weiter.",
+ "frame": 1,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 0.6,
+   "clickText": "New"
+  },
+  {
+   "t": 1.2,
+   "answer": 1
+  },
+  {
+   "t": 3.0,
+   "reload": {
+    "frame": 1
+   }
+  },
+  {
+   "t": 3.1,
+   "clickText": "Load"
+  },
+  {
+   "t": 8.0,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "/X=320/.test(__knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\MQuest.INI') || '')",
+   "__knp.runtime.globalValues[9] === 320 && __knp.runtime.globalValues[10] === 56"
+  ]
+ }
+}

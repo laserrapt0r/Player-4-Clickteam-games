@@ -1,0 +1,42 @@
+{
+ "dir": "tgf-vam",
+ "comment": "KCCOMBO (tgf/vam, Visual Assembly Machine): nach dem Pixel-Intro erscheint die Befehlsauswahl (Combo, 19 Zeilen); Aufklappen, „Stop“ (Zeile 16, 0-basiert) wählen, „Add instruction“ schreibt „STOP“ ins Register-Eingabefeld Reg5.",
+ "frame": 1,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 5.0,
+   "probe": "a"
+  },
+  {
+   "t": 6.0,
+   "clickText": "Select instruction"
+  },
+  {
+   "t": 6.5,
+   "probe": "b"
+  },
+  {
+   "t": 6.8,
+   "clickText": "Stop"
+  },
+  {
+   "t": 7.3,
+   "probe": "c"
+  },
+  {
+   "t": 7.6,
+   "clickText": "Add instruction"
+  },
+  {
+   "t": 9.0,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Select instruction').ext.sel === 16",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Reg5').ext.text === 'STOP'"
+  ]
+ }
+}

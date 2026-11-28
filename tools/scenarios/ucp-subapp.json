@@ -1,0 +1,25 @@
+{
+ "match": "tgf-ucp",
+ "comment": "Unteranwendung (Click & Create, UCP): Frame 3 lädt zTEMPz.ccn (die zuletzt gewählte Anwendung, hier Welcome) in das 320×200-Objekt; Esc beendet sie (EndSubApplication) und startet das Programm neu (RestartApplication -> Frame 1 -> 2).",
+ "frame": 3,
+ "duration": 8,
+ "steps": [
+  {
+   "t": 3.5,
+   "assert": "(() => { const a = __knp.runtime.frameState.instances.find((i) => i.ext?.subApp)?.ext.subApp; return !!a && !a.finished && a.game.name === 'Welcome' && a.rt.tickCount > 50 && a.colors() > 1; })()"
+  },
+  {
+   "t": 4.5,
+   "key": "Esc"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "js": [
+   "__knp.notes.some((n) => n.kind === 'subapp-end' && n.game === 'Welcome' && n.ticks > 100)"
+  ],
+  "minFrameStarts": 3
+ }
+}

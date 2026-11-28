@@ -1,0 +1,97 @@
+{
+ "match": "kgames-hansolor",
+ "comment": "Klik & Play 800x600 (kgames/hansolor): Shift -> Anleitung, Leertaste -> Zwischenbild (2 s) -> Raumschlacht. Shift schießt (nur wenn Zähler 3 >= 30, er steigt jeden Tick), Treffer zerstören TIE-Jäger und zählen 'Counter 2' (75 Gegner) herunter; Schiff per Pfeiltasten (8 Richtungen). Treffer hängen von den zufälligen Flugbahnen ab und werden daher nicht erwartet (headless: 75 -> 58 in 15 s). Spielzeit-Uhr (\"clock\": \"ticks\") und \"seed\"; die Bewegung wird per assert während des Flugs geprüft (Schiff nach den Abwärts-Stößen tiefer): ein TIE-Treffer startet den Frame neu (headless bei 16 s, im Browser früher) und setzt das Schiff zurück, deshalb kein Vergleich mit dem Endzustand.",
+ "duration": 12,
+ "steps": [
+  {
+   "t": 1,
+   "key": "Shift"
+  },
+  {
+   "t": 2,
+   "key": "Space"
+  },
+  {
+   "t": 5.0,
+   "key": "Shift"
+  },
+  {
+   "t": 5.5,
+   "probe": "start"
+  },
+  {
+   "t": 5.7,
+   "key": "Shift"
+  },
+  {
+   "t": 5.9,
+   "key": "Down",
+   "hold": 0.3
+  },
+  {
+   "t": 6.4,
+   "key": "Shift"
+  },
+  {
+   "t": 7.0,
+   "assert": "(__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Active object 1')?.y ?? 0) > 110"
+  },
+  {
+   "t": 7.1,
+   "key": "Shift"
+  },
+  {
+   "t": 7.8,
+   "key": "Shift"
+  },
+  {
+   "t": 8.5,
+   "key": "Shift"
+  },
+  {
+   "t": 8.7,
+   "key": "Down",
+   "hold": 0.3
+  },
+  {
+   "t": 9.2,
+   "key": "Shift"
+  },
+  {
+   "t": 9.6,
+   "assert": "(__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Active object 1')?.y ?? 0) > 150"
+  },
+  {
+   "t": 9.9,
+   "key": "Shift"
+  },
+  {
+   "t": 10.6,
+   "key": "Shift"
+  },
+  {
+   "t": 11.3,
+   "key": "Shift"
+  },
+  {
+   "t": 11.5,
+   "key": "Down",
+   "hold": 0.3
+  },
+  {
+   "t": 12.0,
+   "key": "Shift"
+  },
+  {
+   "t": 12.7,
+   "key": "Shift"
+  }
+ ],
+ "expect": {
+  "frames": [
+   3
+  ]
+ },
+ "clock": "ticks",
+ "seed": 7
+}

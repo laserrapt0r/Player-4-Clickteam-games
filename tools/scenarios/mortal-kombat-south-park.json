@@ -1,0 +1,13 @@
+{
+ "match": "Mortal Kombat",
+ "comment": "Frame 3: Kyle (F) laeuft ueber den unebenen Boden aus Actives (Kollision -> Bounce hebt die Figur auf den Boden statt sie festzuhalten) bis zum Gegner, Event #32 stoppt beide Kaempfer: P2 (Pfeil links) laeuft nicht durch Kyle hindurch.",
+ "frame": 3,
+ "duration": 5,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 1.0, "key": "F", "hold": 2.0},
+  {"t": 1.0, "key": "Left", "hold": 2.0},
+  {"t": 4.5, "probe": "end"}
+ ],
+ "expect": {"running": true, "objects": {"Active object 1": {"moved": true}, "Active object 2": {"moved": true}}}
+}

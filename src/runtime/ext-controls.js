@@ -1,0 +1,774 @@
+// Window-control extensions as HTML over the canvas (src/runtime/widgets.js):
+// KCLIST (list box), KCCOMBO (combo box), KCEDIT (edit box), kcpop
+// (message box), kcwctrl (application window), plus the HTML look of
+// KcButton/GFBUTTON (logic in extensions.js).
+//
+// ACE numbers and EDITDATA: anaconda mmfparser/player/extensions/kclist.py,
+// kccombo.py, kcedit.py, kcwctrl.py (old 16-bit data is rewritten into that
+// layout by src/format/oldext.js). kcpop has no reference implementation;
+// its table is derived from the corpus (tgf/WALKDEMO, spmario, vam,
+// wavedit, sracing, miniview, ihwec): 20 actions "message box" (text,
+// title) = 4 button sets x 5 icons, 4 conditions "OK / Cancel / Yes / No
+// clicked" (polled, true until the next box opens).
+//
+// Without a WidgetHost (Node) the objects keep their state only.
+
+import { cssColor, cssFont } from './widgets.js';
+import { imageCanvas } from './render.js';
+
+const str = (v) => (v === undefined || v === null ? '' : String(v));
+const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
+const bits = (value, names) => {
+  const out = {};
+  names.forEach((n, i) => { if (n) out[n] = (value & (1 << i)) !== 0; });
+  return out;
+};
+
+// LOGFONT with 16-bit fields (anaconda LogFont(old=True))
+function readOldLogFont(r) {
+  const f = {};
+  f.height = r.i16(); f.width = r.i16(); r.i16(); r.i16(); f.weight = r.i16();
+  f.italic = r.byte(); f.underline = r.byte(); r.byte(); r.byte();
+  r.skip(4);
+  f.faceName = r.ascii(32);
+  return f;
+}
+
+// fire a triggered extension condition ("ext:<type>:<num>", see
+// interpreter.compileCondition); its checkInstance reads inst.ext.fired
+function fireExt(rt, num) {
+  return (inst) => {
+    const ev = rt.events;
+    for (const e of ev?.conditionsByName.get(`ext:${inst.objectType}:${num}`) || []) {
+      if (e.triggered) ev.generateFor(e, true);
+    }
+  };
+}
+
+// UI events arrive between ticks: queued, then visible for one tick
+// (triggered conditions are generated at the extension's update)
+function queueEvent(inst, num) { (inst.ext.queue ??= new Set()).add(num); }
+function updateEvents(inst, rt) {
+  const s = inst.ext;
+  s.fired = s.queue ?? new Set();
+  s.queue = new Set();
+  for (const num of s.fired) fireExt(rt, num)(inst);
+}
+const fired = (num) => ({ checkInstance: (interp, e, inst) => !!inst.ext?.fired?.has(num) });
+
+const stopKeys = (el) => el.addEventListener('keydown', (e) => e.stopPropagation());
+
+// ------------------------------------------------------------- lists
+// Shared by KCLIST and KCCOMBO: lines, current line (-1 = none, like
+// LB_GETCURSEL), sorted insert (LBS_SORT), file/directory/drive lists from
+// the VFS (LB_DIR: "[dir]", "[..]", "[-c-]").
+
+function readListData(r, inst) {
+  const s = { lines: [], sel: -1, version: 0, visible: true };
+  try {
+    s.width = r.i16();
+    s.height = r.i16();
+    s.font = readOldLogFont(r);
+    s.fontColor = r.color();
+    r.skip(40 + 64);
+    s.backColor = r.color();
+    s.flags = bits(r.i32(), ['FreeFlag', 'VerticalScrollbar', 'Sort', 'Border', 'HideOnStart', 'SystemColor', '3DLook', 'ScrollToNewline']);
+    const count = r.u16();
+    s.indexOffset = r.i32() === 1 ? -1 : 0;
+    r.skip(12);
+    for (let i = 0; i < count && r.remaining() > 0; i++) s.lines.push(r.ascii());
+  } catch {
+    s.width ??= 100; s.height ??= 80; s.flags ??= {}; s.indexOffset ??= 0;
+  }
+  if (s.flags.HideOnStart) inst.visible = false;
+  return s;
+}
+
+function addLine(s, text, combo) {
+  const t = str(text);
+  let at = s.lines.length;
+  if (s.flags.Sort && !combo) {
+    const lower = t.toLowerCase();
+    at = s.lines.findIndex((l) => l.toLowerCase() > lower);
+    if (at < 0) at = s.lines.length;
+    if (s.sel >= at) s.sel++;
+  }
+  s.lines.splice(at, 0, t);
+  s.lastInserted = at;
+  s.version++;
+}
+
+function setLines(s, lines, combo) { for (const l of lines) addLine(s, l, combo); }
+
+function dirList(vfs, pattern) {
+  const r = vfs.resolve(pattern);
+  const out = r && r.key.split('/').filter(Boolean).length > 1 ? ['[..]'] : [];
+  return out.concat(vfs.listDirs(pattern).map((d) => `[${d}]`));
+}
+
+const lineAt = (s, i) => (i >= 0 && i < s.lines.length ? s.lines[i] : '');
+const dirLine = (l) => (/^\[.*\]$/.test(l) ? l.slice(1, -1) : l);
+const driveLine = (l) => { const m = /^\[-(.)-\]$/.exec(l); return m ? m[1] : l; };
+
+function listActions(combo) {
+  const L = (fn) => ({ executeInstance(interp, e, inst) { fn(inst.ext, interp, e, inst); inst.ext.version++; } });
+  const vfs = (interp) => interp.rt.vfs;
+  const base = (s) => -s.indexOffset; // user line number -> index offset
+  return {
+    0: L((s, i, e) => {
+      const text = vfs(i).readText(i.expr(e, 0));
+      if (text !== null) setLines(s, text.split(/\r\n|\r|\n/).filter((l, k, a) => l || k < a.length - 1), combo);
+    }),
+    1: L((s) => setLines(s, ['[-c-]'], combo)),
+    2: L((s, i, e) => setLines(s, dirList(vfs(i), i.expr(e, 0)), combo)),
+    3: L((s, i, e) => setLines(s, vfs(i).list(i.expr(e, 0)), combo)),
+    4: L((s, i, e) => { vfs(i).write(i.expr(e, 0), s.lines.map((l) => `${l}\r\n`).join('')); }),
+    5: L((s) => { s.lines = []; s.sel = -1; s.editText = ''; }),
+    6: L((s, i, e) => addLine(s, i.expr(e, 0), combo)),
+    7: L((s, i, e) => {
+      const at = Math.max(0, Math.min(s.lines.length, int(i.expr(e, 0)) - base(s) + 1));
+      s.lines.splice(at, 0, str(i.expr(e, 1)));
+      s.lastInserted = at;
+      if (s.sel >= at) s.sel++;
+    }),
+    8: L((s, i, e) => {
+      const at = int(i.expr(e, 0)) - base(s);
+      if (at < 0 || at >= s.lines.length) return;
+      s.lines.splice(at, 1);
+      if (s.sel === at) s.sel = -1; else if (s.sel > at) s.sel--;
+    }),
+    9: L((s, i, e) => {
+      const at = int(i.expr(e, 0)) - base(s);
+      s.sel = at >= 0 && at < s.lines.length ? at : -1;
+      s.scrollTo = s.sel;
+      if (combo) s.editText = lineAt(s, s.sel);
+    }),
+    10: { executeInstance(interp, e, inst) { inst.visible = true; } },
+    11: { executeInstance(interp, e, inst) { inst.visible = false; } },
+    12: { executeInstance(interp, e, inst) { inst.ext.wantFocus = true; } },
+    13: { executeInstance() {} }, // highlight
+    14: { executeInstance() {} }, // dehighlight
+  };
+}
+
+function listExpressions(combo) {
+  const S = (inst) => inst?.ext;
+  const cur = (s) => (s ? lineAt(s, s.sel) : '');
+  const ex = {
+    0: (ev, st, tok, inst) => { const s = S(inst); return s ? (s.sel < 0 ? -1 : s.sel + (-s.indexOffset)) : 0; },
+    1: (ev, st, tok, inst) => cur(S(inst)),
+    2: (ev, st, tok, inst) => dirLine(cur(S(inst))),
+    3: (ev, st, tok, inst) => driveLine(cur(S(inst))),
+    4: (ev, st, tok, inst) => { const [n] = ev.args(st, 1); const s = S(inst); return s ? lineAt(s, int(n) + s.indexOffset) : ''; },
+    5: (ev, st, tok, inst) => { const [n] = ev.args(st, 1); const s = S(inst); return s ? dirLine(lineAt(s, int(n) + s.indexOffset)) : ''; },
+    6: (ev, st, tok, inst) => { const [n] = ev.args(st, 1); const s = S(inst); return s ? driveLine(lineAt(s, int(n) + s.indexOffset)) : ''; },
+    7: (ev, st, tok, inst) => S(inst)?.lines.length ?? 0,
+    10: (ev, st, tok, inst) => S(inst)?.width ?? 0,
+    11: (ev, st, tok, inst) => S(inst)?.height ?? 0,
+  };
+  if (combo) ex[12] = (ev, st, tok, inst) => S(inst)?.editText ?? '';
+  return ex;
+}
+
+function listConditions(combo) {
+  const c = {
+    0: { checkInstance: (interp, e, inst) => inst.visible },
+    1: { checkInstance: () => true },
+    2: fired(-83), // double clicked
+    3: fired(-84), // selection changed (by the user)
+    4: { checkInstance: (interp, e, inst) => !!inst.ext?.focus },
+  };
+  if (combo) c[5] = { checkInstance: (interp, e, inst) => !!inst.ext?.open };
+  return c;
+}
+
+function userSelect(inst, index) {
+  const s = inst.ext;
+  if (index === s.sel || index < 0 || index >= s.lines.length) return;
+  s.sel = index;
+  s.editText = s.lines[index];
+  s.version++;
+  queueEvent(inst, -84);
+}
+
+function styleBox(el, s) {
+  el.style.font = cssFont(s.font);
+  el.style.color = cssColor(s.fontColor, '#000');
+  if (!s.flags.SystemColor && s.backColor) el.style.background = cssColor(s.backColor, '#fff');
+  if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
+}
+
+function renderItems(container, s, onPick) {
+  container.textContent = '';
+  s.lines.forEach((line, i) => {
+    const it = document.createElement('div');
+    it.className = `knp-item${i === s.sel ? ' sel' : ''}`;
+    it.textContent = line || ' ';
+    it.dataset.index = String(i);
+    onPick?.(it, i);
+    container.appendChild(it);
+  });
+}
+
+const KcList = {
+  create(inst, r, rt) {
+    const s = readListData(r, inst);
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.height;
+    if (!rt.widgets) return;
+    const el = document.createElement('div');
+    el.className = 'knp-w knp-list';
+    el.tabIndex = 0;
+    if (!s.flags.VerticalScrollbar) el.style.overflowY = 'hidden';
+    styleBox(el, s);
+    el.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const it = e.target.closest?.('.knp-item');
+      if (it) userSelect(inst, +it.dataset.index);
+    });
+    el.addEventListener('dblclick', (e) => {
+      const it = e.target.closest?.('.knp-item');
+      if (it) { userSelect(inst, +it.dataset.index); queueEvent(inst, -83); }
+    });
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+      if (step) { e.preventDefault(); userSelect(inst, Math.max(0, Math.min(s.lines.length - 1, s.sel + step))); s.scrollTo = s.sel; }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); userSelect(inst, e.key === 'Home' ? 0 : s.lines.length - 1); s.scrollTo = s.sel; }
+    });
+    el.addEventListener('focus', () => { s.focus = true; });
+    el.addEventListener('blur', () => { s.focus = false; });
+    rt.widgets.attach(inst, el);
+  },
+  update: updateEvents,
+  syncWidget(inst, el) {
+    const s = inst.ext;
+    if (el._version !== s.version) {
+      el._version = s.version;
+      renderItems(el, s);
+    }
+    if (s.scrollTo !== undefined && s.scrollTo >= 0) {
+      el.children[s.scrollTo]?.scrollIntoView?.({ block: 'nearest' });
+      s.scrollTo = undefined;
+    }
+    if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
+  },
+  conditions: listConditions(false),
+  actions: {
+    ...listActions(false),
+    19: { executeInstance(interp, e, inst) { inst.ext.width = int(interp.expr(e, 0)); inst.x2 = inst.x1 + inst.ext.width; } },
+    20: { executeInstance(interp, e, inst) { inst.ext.height = int(interp.expr(e, 0)); inst.y2 = inst.y1 + inst.ext.height; } },
+    21: { executeInstance(interp, e, inst) { inst.ext.wantBlur = true; } },
+    22: { executeInstance(interp, e, inst) { inst.ext.scrollTo = 0; } },
+    23: { executeInstance(interp, e, inst) { inst.ext.scrollTo = int(interp.expr(e, 0)) + inst.ext.indexOffset; } },
+    24: { executeInstance(interp, e, inst) { inst.ext.scrollTo = inst.ext.lines.length - 1; } },
+  },
+  expressions: listExpressions(false),
+};
+
+// combo box: drop-down list. The editor height includes the opened list;
+// the closed box is one text line high.
+const KcCombo = {
+  create(inst, r, rt) {
+    const s = readListData(r, inst);
+    s.editText = '';
+    s.boxHeight = Math.max(16, Math.min(s.height, Math.round((Math.abs(s.font?.height || 13) || 13) * 1.3) + 8));
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.boxHeight;
+    if (!rt.widgets) return;
+    const el = document.createElement('div');
+    el.className = 'knp-w knp-combo';
+    el.tabIndex = 0;
+    styleBox(el, s);
+    const txt = document.createElement('div');
+    txt.className = 'txt';
+    const arrow = document.createElement('div');
+    arrow.className = 'arrow';
+    arrow.textContent = '▼';
+    el.append(txt, arrow);
+    const list = document.createElement('div');
+    list.className = 'knp-w knp-combo-list';
+    styleBox(list, s);
+    list.style.position = 'absolute';
+    list.style.display = 'none';
+    list.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const it = e.target.closest?.('.knp-item');
+      if (!it) return;
+      userSelect(inst, +it.dataset.index);
+      s.open = false;
+    });
+    stopKeys(list);
+    const outside = (e) => { if (!el.contains(e.target) && !list.contains(e.target)) s.open = false; };
+    el.addEventListener('mousedown', (e) => { e.stopPropagation(); s.open = !s.open; });
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (e.altKey) { s.open = !s.open; return; }
+        userSelect(inst, Math.max(0, Math.min(s.lines.length - 1, s.sel + (e.key === 'ArrowDown' ? 1 : -1))));
+      } else if (e.key === 'Escape' || e.key === 'Enter') s.open = false;
+    });
+    el.addEventListener('focus', () => { s.focus = true; });
+    el.addEventListener('blur', () => { s.focus = false; });
+    el._list = list;
+    el._txt = txt;
+    el._outside = outside;
+    el._destroy = () => { list.remove(); document.removeEventListener('mousedown', outside, true); };
+    rt.widgets.root.appendChild(list);
+    rt.widgets.attach(inst, el);
+  },
+  update: updateEvents,
+  syncWidget(inst, el) {
+    const s = inst.ext;
+    const list = el._list;
+    if (!list.isConnected) el.parentElement?.appendChild(list);
+    if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
+    if (el._version !== s.version) {
+      el._version = s.version;
+      renderItems(list, s);
+    }
+    const open = !!s.open && inst.visible;
+    if (open !== el._open) {
+      el._open = open;
+      list.style.display = open ? '' : 'none';
+      if (open) document.addEventListener('mousedown', el._outside, true);
+      else document.removeEventListener('mousedown', el._outside, true);
+    }
+    if (open) {
+      const lineH = list.firstChild?.offsetHeight || 16;
+      list.style.left = el.style.left;
+      list.style.top = `${parseFloat(el.style.top) + s.boxHeight}px`;
+      list.style.width = el.style.width;
+      list.style.height = `${Math.max(lineH + 4, Math.min(s.height - s.boxHeight, s.lines.length * lineH + 4))}px`;
+    }
+    if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
+  },
+  conditions: listConditions(true),
+  actions: {
+    ...listActions(true),
+    19: { executeInstance(interp, e, inst) { inst.ext.width = int(interp.expr(e, 0)); inst.x2 = inst.x1 + inst.ext.width; } },
+    20: { executeInstance(interp, e, inst) { inst.ext.height = int(interp.expr(e, 0)); } },
+    21: { executeInstance(interp, e, inst) { inst.ext.wantBlur = true; } },
+    22: { executeInstance(interp, e, inst) { inst.ext.editText = str(interp.expr(e, 0)); } },
+  },
+  expressions: listExpressions(true),
+};
+
+// ------------------------------------------------------------- KCEDIT
+// Actions 24-26 (set position / X / Y) exist in the 16-bit build only
+// (anaconda's table has a gap there; Net-Edit PRO uses them with POSITION /
+// number / number). Font/colour selector dialogs do nothing in the browser.
+
+const EDIT_FLAGS = ['HorizontalScrollbar', 'HorizontalAutoscroll', 'VerticalScrollbar', 'VerticalAutoscroll',
+  'ReadOnly', 'Multiline', 'Password', 'Border', 'HideOnStart', 'Uppercase', 'Lowercase', 'Tabstop',
+  'SystemColor', '3DLook', 'Transparent', null, 'AlignCenter', 'AlignRight'];
+
+function setEditText(s, text) {
+  s.undo = s.text;
+  s.text = str(text);
+  if (s.flags.Uppercase) s.text = s.text.toUpperCase();
+  if (s.flags.Lowercase) s.text = s.text.toLowerCase();
+  if (s.limit > 0) s.text = s.text.slice(0, s.limit);
+  s.modified = false; // WM_SETTEXT clears the modify flag
+  s.push = true;
+  s.selStart = s.selEnd = s.text.length;
+}
+
+// selection editing (EM_REPLACESEL, cut/copy/paste/clear, one undo step
+// like EM_UNDO); the clipboard is shared by the runtime's edit boxes and
+// mirrored to the system clipboard when the browser allows it
+function replaceSelection(s, text) {
+  const a = Math.min(s.selStart ?? s.text.length, s.text.length);
+  const b = Math.min(Math.max(a, s.selEnd ?? a), s.text.length);
+  let ins = str(text);
+  if (s.flags.Uppercase) ins = ins.toUpperCase();
+  if (s.flags.Lowercase) ins = ins.toLowerCase();
+  s.undo = s.text;
+  s.text = s.text.slice(0, a) + ins + s.text.slice(b);
+  if (s.limit > 0) s.text = s.text.slice(0, s.limit);
+  s.selStart = s.selEnd = Math.min(a + ins.length, s.text.length);
+  s.modified = true;
+  s.push = true;
+}
+const selectedText = (s) => s.text.slice(Math.min(s.selStart ?? 0, s.selEnd ?? 0), Math.max(s.selStart ?? 0, s.selEnd ?? 0));
+function toClipboard(rt, text) {
+  rt.editClipboard = text;
+  try { globalThis.navigator?.clipboard?.writeText?.(text)?.catch?.(() => {}); } catch { /* not allowed */ }
+}
+
+// "Load/Save text file via a file selector": the browser's file chooser /
+// a download (needs the user's click shortly before, as a button event)
+function loadViaSelector(rt, inst) {
+  if (!rt.widgets || typeof document === 'undefined') return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let t = '';
+    for (let i = 0; i < bytes.length; i += 8192) t += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    setEditText(inst.ext, t);
+  });
+  input.click();
+}
+function saveViaSelector(rt, inst) {
+  if (!rt.widgets || typeof document === 'undefined') return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([inst.ext.text], { type: 'text/plain' }));
+  a.download = inst.ext.saveName || 'unbenannt.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+function moveInstance(inst, x, y) {
+  const w = inst.x2 - inst.x1;
+  const h = inst.y2 - inst.y1;
+  inst.x = x; inst.y = y;
+  inst.x1 = x; inst.y1 = y; inst.x2 = x + w; inst.y2 = y + h;
+}
+
+const KcEdit = {
+  create(inst, r, rt) {
+    const s = { text: '', modified: false, enabled: true, readOnly: false, limit: 0, push: false };
+    try {
+      s.width = r.i16();
+      s.height = r.i16();
+      s.font = readOldLogFont(r);
+      r.skip(64);
+      s.fontColor = r.color();
+      s.backColor = r.color();
+      r.skip(40);
+      s.flags = bits(r.i32(), EDIT_FLAGS);
+    } catch {
+      s.width ??= 100; s.height ??= 20; s.flags ??= {};
+    }
+    s.readOnly = !!s.flags.ReadOnly;
+    if (s.flags.HideOnStart) inst.visible = false;
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.height;
+    if (!rt.widgets) return;
+    const el = document.createElement(s.flags.Multiline ? 'textarea' : 'input');
+    el.className = 'knp-w knp-edit';
+    if (!s.flags.Multiline) el.type = s.flags.Password ? 'password' : 'text';
+    el.spellcheck = false;
+    el.autocomplete = 'off';
+    el.style.font = cssFont(s.font);
+    el.style.color = cssColor(s.fontColor, '#000');
+    el.style.background = s.flags.Transparent ? 'transparent' : (s.flags.SystemColor ? '#fff' : cssColor(s.backColor, '#fff'));
+    el.style.textAlign = s.flags.AlignCenter ? 'center' : s.flags.AlignRight ? 'right' : 'left';
+    if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
+    if (s.flags.Multiline) el.style.overflowY = s.flags.VerticalScrollbar ? 'auto' : 'hidden';
+    el.addEventListener('input', () => {
+      let v = el.value;
+      if (s.flags.Uppercase) v = v.toUpperCase();
+      if (s.flags.Lowercase) v = v.toLowerCase();
+      if (v !== el.value) { const at = el.selectionStart; el.value = v; el.setSelectionRange(at, at); }
+      if (v !== s.text) s.undo = s.text;
+      s.text = v;
+      s.modified = true;
+      s.selStart = el.selectionStart; s.selEnd = el.selectionEnd;
+    });
+    const sel = () => { s.selStart = el.selectionStart; s.selEnd = el.selectionEnd; };
+    for (const ev of ['select', 'keyup', 'mouseup', 'focus']) el.addEventListener(ev, sel);
+    el.addEventListener('focus', () => { s.focus = true; });
+    el.addEventListener('blur', () => { s.focus = false; });
+    el.addEventListener('mousedown', (e) => e.stopPropagation());
+    stopKeys(el);
+    rt.widgets.attach(inst, el);
+  },
+  syncWidget(inst, el, host) {
+    const s = inst.ext;
+    if (s.push) {
+      s.push = false;
+      if (el.value !== s.text) el.value = s.text;
+      try { el.setSelectionRange(s.selStart ?? s.text.length, s.selEnd ?? s.text.length); } catch { /* hidden */ }
+    }
+    if (el.readOnly !== s.readOnly) el.readOnly = s.readOnly;
+    if (el.disabled === s.enabled) el.disabled = !s.enabled;
+    const max = s.limit > 0 ? s.limit : -1;
+    if (el.maxLength !== max && (max > 0 || el.maxLength > 0)) { if (max > 0) el.maxLength = max; else el.removeAttribute('maxlength'); }
+    if (s.wantFocus) { s.wantFocus = false; if (inst.visible) el.focus({ preventScroll: true }); }
+    if (s.wantBlur) { s.wantBlur = false; if (document.activeElement === el) host.canvas.focus({ preventScroll: true }); }
+    if (s.scroll === 'top') el.scrollTop = 0; else if (s.scroll === 'end') el.scrollTop = el.scrollHeight;
+    s.scroll = null;
+  },
+  conditions: {
+    0: { checkInstance: (interp, e, inst) => inst.visible },
+    1: { checkInstance: (interp, e, inst) => !!inst.ext?.enabled },
+    2: { checkInstance: (interp, e, inst) => inst.ext?.undo !== undefined && inst.ext?.undo !== null },
+    3: { checkInstance: (interp, e, inst) => !!inst.ext?.modified },
+    4: { checkInstance: (interp, e, inst) => !!inst.ext?.focus },
+    5: { checkInstance: (interp, e, inst) => /^\s*[+-]?(\d+\.?\d*|\.\d+)\s*$/.test(inst.ext?.text ?? '') },
+    6: { checkInstance: (interp, e, inst) => !!inst.ext && selectedText(inst.ext).length > 0 },
+  },
+  actions: {
+    0: { executeInstance(interp, e, inst) { const t = interp.rt.vfs.readText(interp.expr(e, 0)); if (t !== null) setEditText(inst.ext, t); } },
+    2: { executeInstance(interp, e, inst) { interp.rt.vfs.write(interp.expr(e, 0), inst.ext.text); } },
+    4: { executeInstance(interp, e, inst) { setEditText(inst.ext, interp.expr(e, 0)); } },
+    1: { executeInstance(interp, e, inst) { loadViaSelector(interp.rt, inst); } },
+    3: { executeInstance(interp, e, inst) { saveViaSelector(interp.rt, inst); } },
+    5: { executeInstance(interp, e, inst) { replaceSelection(inst.ext, interp.expr(e, 0)); } },
+    6: { executeInstance(interp, e, inst) { toClipboard(interp.rt, selectedText(inst.ext)); replaceSelection(inst.ext, ''); } },
+    7: { executeInstance(interp, e, inst) { toClipboard(interp.rt, selectedText(inst.ext)); } },
+    8: { executeInstance(interp, e, inst) { replaceSelection(inst.ext, interp.rt.editClipboard ?? ''); } },
+    9: { executeInstance(interp, e, inst) { replaceSelection(inst.ext, ''); } },
+    10: {
+      executeInstance(interp, e, inst) {
+        const s = inst.ext;
+        if (s.undo === undefined || s.undo === null) return;
+        const cur = s.text;
+        s.text = s.undo;
+        s.undo = cur;
+        s.selStart = s.selEnd = s.text.length;
+        s.modified = true;
+        s.push = true;
+      },
+    },
+    11: { executeInstance(interp, e, inst) { inst.ext.undo = null; } },
+    14: { executeInstance() {} }, // font selector: no dialog in the browser
+    15: { executeInstance() {} }, // background colour selector: no dialog
+    24: { executeInstance(interp, e, inst) { const p = interp.positions(e, e.params[0]?.value)[0]; if (p) moveInstance(inst, p.x, p.y); } },
+    25: { executeInstance(interp, e, inst) { moveInstance(inst, int(interp.expr(e, 0)), inst.y1); } },
+    26: { executeInstance(interp, e, inst) { moveInstance(inst, inst.x1, int(interp.expr(e, 0))); } },
+    12: { executeInstance(interp, e, inst) { inst.visible = true; } },
+    13: { executeInstance(interp, e, inst) { inst.visible = false; } },
+    16: { executeInstance(interp, e, inst) { inst.ext.wantFocus = true; } },
+    17: { executeInstance(interp, e, inst) { inst.ext.enabled = true; } },
+    18: { executeInstance(interp, e, inst) { inst.ext.enabled = false; } },
+    19: { executeInstance(interp, e, inst) { inst.ext.readOnly = true; } },
+    20: { executeInstance(interp, e, inst) { inst.ext.readOnly = false; } },
+    21: { executeInstance(interp, e, inst) { inst.ext.modified = true; } },
+    22: { executeInstance(interp, e, inst) { inst.ext.modified = false; } },
+    23: { executeInstance(interp, e, inst) { inst.ext.limit = Math.max(0, int(interp.expr(e, 0))); } },
+    28: { executeInstance(interp, e, inst) { inst.ext.width = int(interp.expr(e, 0)); inst.x2 = inst.x1 + inst.ext.width; } },
+    29: { executeInstance(interp, e, inst) { inst.ext.height = int(interp.expr(e, 0)); inst.y2 = inst.y1 + inst.ext.height; } },
+    30: { executeInstance(interp, e, inst) { inst.ext.wantBlur = true; } },
+    31: { executeInstance(interp, e, inst) { inst.ext.scroll = 'top'; } },
+    33: { executeInstance(interp, e, inst) { inst.ext.scroll = 'end'; } },
+  },
+  expressions: {
+    0: (ev, st, tok, inst) => inst?.ext?.text ?? '',
+    1: (ev, st, tok, inst) => (inst?.ext ? selectedText(inst.ext) : ''),
+    4: (ev, st, tok, inst) => inst?.ext?.width ?? 0,
+    5: (ev, st, tok, inst) => inst?.ext?.height ?? 0,
+    6: (ev, st, tok, inst) => { const n = parseFloat(inst?.ext?.text ?? ''); return Number.isFinite(n) ? Math.trunc(n) : 0; },
+    7: () => 0,
+    8: (ev, st, tok, inst) => (inst?.ext?.text ?? '').split(/\r\n|\r|\n/).length,
+  },
+};
+
+// ------------------------------------------------------------- kcpop
+// action i: buttons = set floor(i / 5), icon = i % 5 (0 none, 1 stop,
+// 2 information, 3 exclamation, 4 question); result 1 OK, 2 Cancel, 3 Yes,
+// 4 No (conditions 0-3).
+
+const POP_SETS = [
+  [['OK', 1]],
+  [['OK', 1], ['Abbrechen', 2]],
+  [['Ja', 3], ['Nein', 4]],
+  [['Ja', 3], ['Nein', 4], ['Abbrechen', 2]],
+];
+
+function popAction(index) {
+  return {
+    execute(interp, e) {
+      const inst = interp.getInstances(e)[0];
+      if (!inst?.ext) return;
+      const set = POP_SETS[Math.floor(index / 5)];
+      const s = inst.ext;
+      s.result = 0;
+      const cancel = set.findIndex(([, code]) => code === 2);
+      interp.rt.openPopup({
+        title: str(interp.expr(e, 1)),
+        text: str(interp.expr(e, 0)),
+        buttons: set.map(([label]) => label),
+        icon: index % 5,
+        cancel: cancel >= 0 ? cancel : (set.length === 1 ? 0 : undefined),
+        done: (i) => { s.result = set[i]?.[1] ?? 0; },
+      });
+    },
+  };
+}
+
+const KcPop = {
+  create(inst) { inst.ext = { result: 0, popup: true }; },
+  conditions: Object.fromEntries([1, 2, 3, 4].map((code, i) => [i,
+    { checkInstance: (interp, e, inst) => inst.ext?.result === code }])),
+  actions: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i, popAction(i)])),
+  expressions: {},
+};
+
+// ------------------------------------------------------------- kcwctrl
+// The application window. In the browser the canvas is its client area:
+// "X/Y size" resizes the canvas (rt.setWindowSize), "Set title" sets the
+// page title. Position, z-order, minimise/maximise, focus, flashing and
+// desktop attachment have no browser counterpart: they only update the
+// state the expressions/conditions report (documented in docs/ENTWICKLUNG.md).
+
+function winState(rt) {
+  if (rt.windowState) return rt.windowState;
+  const h = rt.game.header || {};
+  const w = h.windowWidth || 640;
+  const hh = h.windowHeight || 480;
+  const sw = globalThis.screen?.width || 1024;
+  const sh = globalThis.screen?.height || 768;
+  rt.windowState = {
+    w, h: hh, x: Math.max(0, Math.round((sw - w) / 2)), y: Math.max(0, Math.round((sh - hh) / 2)),
+    title: rt.game.name || '', visible: true, minimized: false, maximized: false, onTop: false, attached: false,
+  };
+  return rt.windowState;
+}
+
+function resize(rt, w, h) {
+  const s = winState(rt);
+  if (w !== undefined) s.w = Math.max(1, int(w));
+  if (h !== undefined) s.h = Math.max(1, int(h));
+  rt.setWindowSize?.(s.w, s.h);
+}
+
+const W = (fn) => ({ execute(interp, e) { fn(winState(interp.rt), interp, e); } });
+
+const KcWctrl = {
+  create(inst, r, rt) { winState(rt); inst.ext = { window: true }; },
+  conditions: {
+    0: { check: (interp) => winState(interp.rt).minimized },
+    1: { check: (interp) => winState(interp.rt).maximized },
+    2: { check: (interp) => winState(interp.rt).visible },
+    3: { check: () => globalThis.document?.hasFocus?.() ?? true },
+    4: { check: () => globalThis.document?.hasFocus?.() ?? true },
+    5: { check: (interp) => winState(interp.rt).attached },
+  },
+  actions: {
+    0: W((s, i, e) => { s.x = int(i.expr(e, 0)); }),
+    1: W((s, i, e) => { s.y = int(i.expr(e, 0)); }),
+    3: W((s, i, e) => resize(i.rt, i.expr(e, 0), undefined)),
+    4: W((s, i, e) => resize(i.rt, undefined, i.expr(e, 0))),
+    5: W(() => {}),
+    6: W(() => {}),
+    7: W((s) => { s.onTop = true; }),
+    8: W((s) => { s.onTop = false; }),
+    9: W((s) => { s.visible = true; }),
+    10: W((s) => { s.visible = false; }),
+    11: W((s) => { s.minimized = true; s.maximized = false; }),
+    12: W((s) => { s.maximized = true; s.minimized = false; }),
+    13: W((s) => { s.maximized = false; s.minimized = false; }),
+    17: W((s, i, e) => { s.x = int(i.expr(e, 0)); s.y = int(i.expr(e, 1)); }),
+    18: W((s, i, e) => {
+      s.title = str(i.expr(e, 0));
+      if (globalThis.document && i.rt.widgets) globalThis.document.title = s.title;
+    }),
+    19: W(() => {}), 20: W(() => {}), 21: W(() => {}), 22: W(() => {}), 23: W(() => {}),
+    24: W((s) => { s.attached = true; }),
+    25: W((s) => { s.attached = false; }),
+  },
+  expressions: {
+    0: (ev) => winState(ev.interp.rt).x,
+    1: (ev) => winState(ev.interp.rt).y,
+    2: (ev) => winState(ev.interp.rt).w,
+    3: (ev) => winState(ev.interp.rt).h,
+    4: () => globalThis.screen?.width || 1024,
+    5: () => globalThis.screen?.height || 768,
+    6: () => 24,
+    7: (ev) => winState(ev.interp.rt).w,
+    8: (ev) => winState(ev.interp.rt).h,
+    9: (ev) => winState(ev.interp.rt).title,
+  },
+};
+
+// ------------------------------------------------- KcButton HTML look
+
+const RADIO = 2;
+const CHECK = 1;
+const BITMAP = 3;
+const TEXT_BITMAP = 4;
+
+const validImage = (game, h) => h >= 0 && !!game.images?.get?.(h);
+
+// bitmap buttons take the size of their images (anaconda KcButton)
+export function buttonImageSize(game, s) {
+  if (s.buttonType !== BITMAP) return null;
+  const imgs = (s.images || []).filter((h) => validImage(game, h)).map((h) => game.images.get(h));
+  if (!imgs.length) return null;
+  return { w: Math.max(32, ...imgs.map((i) => i.width)), h: Math.max(32, ...imgs.map((i) => i.height)) };
+}
+
+function imageUrl(rt, handle) {
+  const cache = (rt.widgetImages ??= new Map());
+  if (!cache.has(handle)) cache.set(handle, validImage(rt.game, handle) ? imageCanvas(rt.game, handle)?.toDataURL() ?? null : null);
+  return cache.get(handle);
+}
+
+export function buttonWidget(inst, rt) {
+  if (!rt.widgets) return;
+  const s = inst.ext;
+  const el = document.createElement('div');
+  el.className = `knp-w knp-btn${s.buttonType === RADIO ? ' radio' : s.buttonType === CHECK ? ' check' : ''}${s.buttonType === BITMAP ? ' bitmap' : ''}`;
+  el.style.font = cssFont(s.font);
+  el.style.color = cssColor(s.fontColor, '#000');
+  if (s.buttonType !== BITMAP && s.buttonType !== RADIO && s.buttonType !== CHECK && !s.flags?.SystemColor) {
+    el.style.backgroundColor = cssColor(s.backColor, '#c0c0c0');
+  }
+  if (s.buttonType === RADIO) { el.style.flexDirection = 'column'; el.style.alignItems = 'stretch'; }
+  if (s.tooltip) el.title = s.tooltip;
+  rt.widgets.attach(inst, el);
+}
+
+export function syncButton(inst, el, host) {
+  const s = inst.ext;
+  const rt = host.rt;
+  const down = !!rt.input.mouseDown?.[0] && !!rt.events?.mouseOver(inst) && !rt.popup;
+  const key = `${s.strings.join('\u0001')}|${s.values.join()}|${s.enabled.join()}|${down}`;
+  if (el._key === key) return;
+  el._key = key;
+  const enabled = s.enabled[0] !== false;
+  el.classList.toggle('disabled', !enabled);
+  if (s.buttonType === RADIO || s.buttonType === CHECK) {
+    el.textContent = '';
+    const rows = s.buttonType === RADIO ? s.strings : [s.strings[0]];
+    rows.forEach((label, i) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;flex:1;min-height:0';
+      if (s.flags?.TextOnLeft) row.style.flexDirection = 'row-reverse';
+      const box = document.createElement('span');
+      box.className = 'box';
+      box.textContent = s.values[i] ? (s.buttonType === RADIO ? '●' : '✓') : '';
+      const t = document.createElement('span');
+      t.textContent = label ?? '';
+      if (s.enabled[i] === false) t.style.color = '#808080';
+      row.append(box, t);
+      el.appendChild(row);
+    });
+    return;
+  }
+  el.classList.toggle('pressed', down && enabled);
+  if (s.buttonType === BITMAP || s.buttonType === TEXT_BITMAP) {
+    const [normal, pressed, disabled] = s.images || [];
+    const pick = !enabled && validImage(rt.game, disabled) ? disabled
+      : down && validImage(rt.game, pressed) ? pressed : normal;
+    const url = imageUrl(rt, pick);
+    if (url) {
+      el.style.backgroundImage = `url(${url})`;
+      if (s.buttonType === BITMAP) { el.textContent = ''; return; }
+    }
+  }
+  el.textContent = s.strings[0] ?? '';
+}
+
+export const CONTROL_EXTENSIONS = {
+  kclist: KcList,
+  kccombo: KcCombo,
+  kcedit: KcEdit,
+  // CragEdit (quikhtml "Main Text Box"): Editierfeld im KCEDIT-Layout
+  // (oldext.js gleicht 2 Zusatzbytes aus) mit denselben ACEs wie KCEDIT
+  // (Datei laden/speichern,
+  // Auswahl ersetzen, Ausschneiden/Kopieren/Einfügen/Löschen/Rückgängig,
+  // Ausdruck 1 = Auswahl); erschlossen aus den Menübefehlen von QuickHtml
+  cragedit: KcEdit,
+  kcpop: KcPop,
+  kcwctrl: KcWctrl,
+};

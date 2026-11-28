@@ -1,0 +1,48 @@
+# Build-Ausgaben und Werkzeuge
+dist/
+node_modules/
+_site/
+*.tmp
+*.log
+
+# Spieldateien und Medien nie einchecken (urheberrechtlich geschützt);
+# Tests arbeiten mit einem externen Korpus (KNP_KORPUS)
+*.exe
+*.EXE
+*.gam
+*.GAM
+*.cca
+*.ccn
+*.mfa
+*.scr
+*.img
+*.IMG
+*.snd
+*.SND
+*.mus
+*.MUS
+*.mtf
+*.MTF
+*.dat
+*.DAT
+*.bin
+*.BIN
+*.mid
+*.wav
+*.avi
+*.flc
+*.fli
+*.zip
+*.rar
+*.7z
+*.tar.gz
+
+# Betriebssystem und Editoren
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.vscode/
+.idea/
+.claude/

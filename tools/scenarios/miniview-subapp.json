@@ -1,0 +1,45 @@
+{
+ "match": "tgf-miniview",
+ "comment": "Unteranwendung + „Ende der Anwendung“ (MMF 1.x, Mini-View): Taste -> Dateiauswahl (*.mnv), Doppelklick auf example.mnv kopiert sie nach cart.ccn, der Loader zeigt sie im 65×65-Objekt (Pfad Z:\\cart.ccn). „Quit“ beendet die Anwendung nur per EndApplication; erst Game.EndOfApplication speichert dann Fensterposition/„bs“ ins INI und löscht cart.ccn. kcshare („Shared Data“) wird angelegt und bleibt ohne Wirkung.",
+ "duration": 10,
+ "steps": [
+  {
+   "t": 1.2,
+   "key": "Space"
+  },
+  {
+   "t": 2.5,
+   "dblclickText": "example.mnv"
+  },
+  {
+   "t": 5.5,
+   "assert": "(() => { const a = __knp.runtime.frameState.instances.find((i) => i.ext?.subApp)?.ext.subApp; return !!a && !a.finished && a.rt.tickCount > 50 && a.colors() > 2; })()"
+  },
+  {
+   "t": 6.3,
+   "move": [
+    126,
+    88
+   ]
+  },
+  {
+   "t": 6.7,
+   "click": [
+    126,
+    88
+   ]
+  }
+ ],
+ "expect": {
+  "frames": [
+   2
+  ],
+  "running": false,
+  "js": [
+   "__knp.endReason?.startsWith('EndApplication')",
+   "!__knp.runtime.vfs.exists('cart.ccn') && __knp.runtime.vfs.exists('example.mnv')",
+   "(() => { const i = __knp.runtime.frameState.instances.find((x) => x.ext?.ini); return !!i && __knp.runtime.vfs.ini(i.ext.file).get('info', 'x') !== ''; })()",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Shared Data\")?.ext?.inert === true && !Object.keys(__knp.missing).length"
+  ]
+ }
+}

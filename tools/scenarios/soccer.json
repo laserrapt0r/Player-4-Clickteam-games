@@ -1,0 +1,57 @@
+{
+ "match": "tgf-soccer",
+ "comment": "Click & Create (tgf/soccer, Soccer '98, 320x488-Feld im 320x200-Fenster mit CenterDisplay): Spieler (8 Richtungen) läuft hoch an den Ball, ein Sensor am Spieler setzt Flag 0 des Balls, der dann am Aktionspunkt des Spielers klebt; Shift schießt (Ball-Bewegung, Tempo 30, bremst ab). X = Sprint, 'Fatigue' steigt alle 50 ms. Endprobe noch während des Sprints (danach sinkt Fatigue wieder). Die Fatigue wird per assert bei 6,3 s Spielzeit geprüft (\"clock\": \"ticks\"): die Endauswertung des Sweeps lag nach Wanduhr mal vor, mal nach dem Ende des Sprints (Wert 6 bzw. 3).",
+ "duration": 6.8,
+ "steps": [
+  {
+   "t": 0.5,
+   "probe": "start"
+  },
+  {
+   "t": 1,
+   "key": "Up",
+   "hold": 0.6
+  },
+  {
+   "t": 2,
+   "key": "Up",
+   "hold": 1.0
+  },
+  {
+   "t": 3.3,
+   "key": "Shift"
+  },
+  {
+   "t": 5,
+   "key": "X",
+   "hold": 1.5
+  },
+  {
+   "t": 5,
+   "key": "Down",
+   "hold": 1.5
+  },
+  {
+   "t": 6.3,
+   "probe": "end"
+  },
+  {
+   "t": 6.3,
+   "assert": "(__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Fatigue')?.counterValue ?? 0) >= 5"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "objects": {
+   "Soccerball": {
+    "moved": true
+   },
+   "Player": {
+    "moved": true
+   }
+  }
+ },
+ "clock": "ticks"
+}

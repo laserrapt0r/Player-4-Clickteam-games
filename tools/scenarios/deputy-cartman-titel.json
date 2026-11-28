@@ -1,0 +1,18 @@
+{
+ "match": "Deputy Cartman",
+ "comment": "Frame 1: Titel „DEPUTY CARTMAN“ (Kids → Arial Black) und „Press \"Shift\" …“ (Arial Black) vollständig in ihrer Box: Tinte beginnt im oberen Drittel, die unterste Boxzeile ist nicht voll (Buchstaben nicht halbiert). Firefox setzte textBaseline \"top\" für Arial Black ~1,4 em über die Grundlinie, die Box schnitt die Unterhälfte ab.",
+ "duration": 1.5,
+ "steps": [
+  {
+   "t": 0.5,
+   "probe": "start"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '') === \"DEPUTY CARTMAN\"); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height); const d = g.getImageData(x0, y0, t.width, t.height).data, row = new Array(t.height).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) row[(k >> 2) / t.width | 0]++; const ink = row.map((n, y) => n > 1 ? y : -1).filter((y) => y >= 0); return ink.length > t.height / 3 && ink[0] < t.height / 3 && row[t.height - 1] < Math.max(...row) / 2; })()",
+   "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '').startsWith(\"Press \\\"Shift\\\"\")); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height); const d = g.getImageData(x0, y0, t.width, t.height).data, row = new Array(t.height).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) row[(k >> 2) / t.width | 0]++; const ink = row.map((n, y) => n > 1 ? y : -1).filter((y) => y >= 0); return ink.length > t.height / 3 && ink[0] < t.height / 3 && row[t.height - 1] < Math.max(...row) / 2; })()"
+  ]
+ }
+}

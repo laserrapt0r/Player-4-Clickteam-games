@@ -1,0 +1,31 @@
+{
+ "match": "tgf-quikhtml",
+ "comment": "CragEdit + kcprint + Menüleiste (MMF 1.x, QuickHtml): das mehrzeilige Textfeld (CragEdit = KCEDIT-Layout mit 2 Zusatzbytes) lädt template.html; Text tippen, Menü File > Print speichert das Feld nach C:\\WINDOWS\\temp\\quick.htm und druckt die Datei (kcprint Aktion 11; unter dem Test-Hook ohne Druckdialog).",
+ "duration": 8,
+ "steps": [
+  {
+   "t": 2.0,
+   "clickText": "Main Text Box"
+  },
+  {
+   "t": 2.5,
+   "type": "Hallo Welt"
+  },
+  {
+   "t": 3.5,
+   "clickText": "File"
+  },
+  {
+   "t": 4.0,
+   "clickText": "Print"
+  }
+ ],
+ "expect": {
+  "js": [
+   "!!document.querySelector('textarea.knp-edit')",
+   "(() => { const t = __knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\temp\\\\quick.htm') || ''; return t.includes('Hallo Welt') && t.includes('<BODY'); })()",
+   "__knp.notes.some((n) => n.kind === 'print' && n.found)",
+   "getComputedStyle(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Main Text Box\").widget).backgroundColor === 'rgb(255, 255, 255)'"
+  ]
+ }
+}

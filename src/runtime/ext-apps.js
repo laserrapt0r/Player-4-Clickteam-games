@@ -1,0 +1,307 @@
+// Erweiterungen der Anwendungsprogramme im Korpus (TGF/Click & Create,
+// MMF 1.x): kctitle, KCPICT, string, kcshare, kcprint, KCMIXER, KCVFW,
+// kcdirect, INIPLUS ("Ini Plus"). Nur kcdirect hat eine Referenz (anaconda
+// extensions/kcdirect.py); alles andere ist aus Objektdaten und Verwendung
+// erschlossen (Belege je Erweiterung). ACE-Indizes erweiterungslokal wie in
+// extensions.js (Aktion 80 -> 0, Bedingung -81 -> 0, Ausdruck 80 -> 0).
+
+import { profileInt } from './vfs.js';
+import { decodeAvi } from './avi.js';
+import { telemetry } from './telemetry.js';
+
+const str = (v) => (v === undefined || v === null ? '' : String(v));
+const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
+const testHook = () => typeof window !== 'undefined' && /[?&]game=/.test(window.location?.search || '');
+
+// ------------------------------------------------------------- kctitle
+// "Titlebar object" (wavedit): Aktion 0 (Text) = Fenstertitel, z. B.
+// "Cellosoft Wave Editor 1.0 [blank.wav]" nach dem Öffnen einer Datei ->
+// Seitentitel (wie kcwctrl). EDITDATA (10 Bytes) ohne Inhalt.
+const KcTitle = {
+  create(inst) { inst.ext = { title: '' }; },
+  conditions: {},
+  actions: {
+    0: {
+      executeInstance(interp, e, inst) {
+        inst.ext.title = str(interp.expr(e, 0));
+        interp.rt.windowTitle = inst.ext.title;
+        if (globalThis.document && interp.rt.widgets) globalThis.document.title = inst.ext.title;
+      },
+    },
+  },
+  expressions: {},
+};
+
+// ------------------------------------------------------------- KCPICT
+// Bildobjekt, das eine Bilddatei anzeigt ("EasyChat" in wavedit, ohne
+// ACEs). EDITDATA (erschlossen): u32 0, u16 1, i16 Breite, i16 Höhe,
+// u16 Optionen, Dateiname (C-String). Die Datei wird aus dem virtuellen
+// Dateisystem geladen (BMP/GIF/JPEG/PNG, vom Browser dekodiert) und auf die
+// Objektgröße gezeichnet; fehlt sie, bleibt das Objekt leer.
+const KcPict = {
+  create(inst, r, rt) {
+    const s = { file: '', width: 0, height: 0, picture: null };
+    try {
+      r.skip(6);
+      s.width = r.i16(); s.height = r.i16(); r.u16();
+      s.file = r.ascii();
+    } catch { /* kurz */ }
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.height;
+    loadPicture(rt, inst, s.file);
+  },
+  conditions: {},
+  actions: {},
+  expressions: {},
+};
+
+function loadPicture(rt, inst, file) {
+  const hit = file ? rt.vfs.find(file) : null;
+  inst.ext.found = !!hit;
+  if (!hit || !rt.widgets || typeof createImageBitmap !== 'function') return;
+  createImageBitmap(new Blob([hit.data])).then((bmp) => { inst.ext.picture = bmp; }, () => {
+    rt.log?.(`KCPICT: ${file} nicht dekodierbar`);
+  });
+}
+
+// ------------------------------------------------- string / kcshare
+// "String object" (wavedit, 1036 Bytes EDITDATA) und "Shared Data"
+// (miniview, kcshare) werden im Korpus angelegt, aber von keinem Ereignis
+// benutzt: unsichtbare Objekte ohne Wirkung. ACEs sind unbekannt und
+// werden als fehlend gemeldet, falls ein Spiel sie doch benutzt.
+const Inert = { create(inst) { inst.ext = { inert: true }; inst.visible = false; }, conditions: {}, actions: {}, expressions: {} };
+
+// ------------------------------------------------------------- kcprint
+// Drucken (quikhtml): Aktion 4 (ohne Parameter) aus "Printer Setup...",
+// Aktion 11 (Dateiname) aus "Print" nach dem Speichern der Seite nach
+// …\temp\quick.htm. Im Browser: die Datei (HTML/Text) in einem
+// unsichtbaren Rahmen öffnen und window.print() aufrufen; unter dem
+// Test-Hook nur protokollieren. Druckeinrichtung hat kein Gegenstück.
+const KcPrint = {
+  create(inst) { inst.ext = { printed: [] }; },
+  conditions: {},
+  actions: {
+    4: { executeInstance(interp) { interp.rt.log?.('Drucker einrichten: im Browser nicht möglich'); } },
+    11: { executeInstance(interp, e, inst) { printFile(interp.rt, inst, str(interp.expr(e, 0))); } },
+  },
+  expressions: {},
+};
+
+function printFile(rt, inst, file) {
+  const data = rt.vfs.read(file) ?? rt.vfs.find(file)?.data ?? null;
+  inst.ext.printed.push({ file, found: !!data });
+  telemetry.note('print', { file, found: !!data });
+  if (!data) { rt.log?.(`Drucken: ${file} nicht gefunden`); return; }
+  if (!rt.widgets || typeof document === 'undefined' || testHook()) { rt.log?.(`Drucken: ${file} (${data.length} Bytes)${testHook() ? ' – Test-Hook, kein Druckdialog' : ''}`); return; }
+  const html = /\.html?$/i.test(file);
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  frame.src = URL.createObjectURL(new Blob([data], { type: html ? 'text/html' : 'text/plain' }));
+  frame.onload = () => {
+    try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { rt.log?.(`Drucken: ${e.message}`); }
+    setTimeout(() => { URL.revokeObjectURL(frame.src); frame.remove(); }, 60000);
+  };
+  document.body.appendChild(frame);
+}
+
+// ------------------------------------------------------------- KCMIXER
+// Lautstärkeregler (sf2, Gruppe "Mixer Stuff"): Menü "Play Sounds"/"Stop
+// Sounds" setzen Aktion 0 auf 75/0, die Musik-Einträge Aktion 3 auf 75/0
+// (erschlossen: 0 = Wave-, 3 = MIDI-Lautstärke, 0–100). Wirkt als Faktor
+// auf die Sample- bzw. Musikschiene der Audio-Engine.
+const KcMixer = {
+  create(inst) { inst.ext = { wave: 100, midi: 100 }; },
+  conditions: {},
+  actions: {
+    0: { executeInstance(interp, e, inst) { inst.ext.wave = clampVol(interp.expr(e, 0)); interp.rt.audio.setMixerVolume?.('wave', inst.ext.wave); } },
+    3: { executeInstance(interp, e, inst) { inst.ext.midi = clampVol(interp.expr(e, 0)); interp.rt.audio.setMixerVolume?.('midi', inst.ext.midi); } },
+  },
+  expressions: {},
+};
+const clampVol = (v) => Math.max(0, Math.min(100, int(v)));
+
+// ------------------------------------------------------------- KCVFW
+// Video für Windows (pdo): Aktion 0 = abspielen, 1 = beenden, Bedingung 1
+// (polled) = "Video beendet/läuft nicht" (erschlossen: Frame 1 spielt beim
+// Start ab und beendet nach 8 s, wenn die Bedingung gilt; Frame 2 startet
+// die vier Eckvideos neu, sobald sie gilt). EDITDATA: u32 0, u32 1,
+// u16 0, i16 Breite, i16 Höhe, Laufwerk und Pfad (":" + "\e3dmov\E3D1.avi";
+// die Datei liegt im Installer unter e3dmov\).
+// AVI mit Cinepak (avi.js) wird im Player selbst dekodiert und auf die
+// Objektgröße gezeichnet; andere Codecs/fehlende Dateien werden übersprungen
+// (Protokoll), das Video gilt dann sofort als beendet.
+const KcVfw = {
+  create(inst, r) {
+    const s = { file: '', width: 0, height: 0, playing: false, frame: 0, video: null, tried: false, skipped: false, plays: 0 };
+    try {
+      r.skip(10); s.width = r.i16(); s.height = r.i16();
+      // Laufwerk und Pfad als getrennte C-Strings (":", "\e3dmov\E3D1.avi")
+      s.file = r.ascii();
+      if (/^[a-z]?:$/i.test(s.file) && r.remaining() > 0) s.file += r.ascii();
+    } catch { /* kurz */ }
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.height;
+  },
+  update(inst, rt) {
+    const s = inst.ext;
+    if (!s.playing || !s.video) return;
+    const f = Math.floor(((rt.tickCount - s.start) * s.video.fps) / (rt.frameRate || 50));
+    if (f >= s.video.frames.length) { s.playing = false; s.frame = s.video.frames.length - 1; return; }
+    if (f !== s.frame) { s.frame = f; s.dirty = true; }
+  },
+  conditions: {
+    1: { checkInstance: (interp, e, inst) => !inst.ext?.playing },
+  },
+  actions: {
+    0: { executeInstance(interp, e, inst) { playVideo(interp.rt, inst); } },
+    1: { executeInstance(interp, e, inst) { inst.ext.playing = false; } },
+  },
+  expressions: {},
+};
+
+function playVideo(rt, inst) {
+  const s = inst.ext;
+  if (!s.tried) {
+    s.tried = true;
+    const hit = s.file ? rt.vfs.find(s.file) : null;
+    if (!hit) s.skipped = `${s.file} nicht im Spielordner`;
+    else {
+      try { s.video = decodeAvi(hit.data); } catch (e) { s.skipped = `${s.file}: ${e.message}`; }
+    }
+    if (s.skipped) rt.log?.(`Video übersprungen: ${s.skipped}`);
+    else rt.log?.(`Video: ${s.file} (${s.video.width}×${s.video.height}, ${s.video.frames.length} Bilder, ${+s.video.fps.toFixed(2)} fps)`);
+    telemetry.note('video', { file: s.file, decoded: !s.skipped, frames: s.video?.frames.length ?? 0 });
+  }
+  if (s.playing) return; // läuft schon (MCI: "play" setzt nicht zurück)
+  s.plays++;
+  if (!s.video) { s.playing = false; return; }
+  s.playing = true;
+  s.start = rt.tickCount;
+  s.frame = 0;
+  s.dirty = true;
+}
+
+// Bild des Videos als Canvas (Runtime.drawExtensions)
+export function videoCanvas(inst) {
+  const s = inst.ext;
+  if (!s?.video || typeof document === 'undefined') return null;
+  if (!s.canvas) {
+    s.canvas = document.createElement('canvas');
+    s.canvas.width = s.video.width;
+    s.canvas.height = s.video.height;
+    s.ctx2 = s.canvas.getContext('2d');
+    s.dirty = true;
+  }
+  if (s.dirty) {
+    s.dirty = false;
+    const px = s.video.frames[Math.max(0, s.frame)];
+    if (px) s.ctx2.putImageData(new ImageData(px, s.video.width, s.video.height), 0, 0);
+  }
+  return s.canvas;
+}
+
+// ------------------------------------------------------------- kcdirect
+// "Direction Calculator" (anaconda kcdirect.py; wipeem: Aktion 1 dreht
+// "Willy", Aktion 2 dreht ein Objekt zu einem Punkt relativ zu sich).
+// Abweichung von anaconda: der Punkt wird relativ zum jeweiligen Objekt
+// gerechnet (anaconda setzt versehentlich dy = y des Objekts). Aktion 3
+// ("Richtungsgeschwindigkeit addieren") kommt im Korpus nicht vor und ist
+// nicht nachgebildet.
+const turnToward = (direction, goal, maxStep) => {
+  goal = ((goal % 32) + 32) % 32;
+  let cc = goal - direction; if (cc < 0) cc += 32;
+  let cl = direction - goal; if (cl < 0) cl += 32;
+  let angle = Math.min(cc < cl ? cc : cl, maxStep);
+  if (cl < cc) angle = -angle;
+  let d = direction + angle;
+  if (d >= 32) d -= 32;
+  if (d <= -1) d += 32;
+  return d;
+};
+const dirOf = (dx, dy) => {
+  let a = Math.atan2(-dy, dx);
+  if (a < 0) a += 2 * Math.PI;
+  return Math.floor((a * 32) / (2 * Math.PI) + 0.5) % 32;
+};
+const round = (v) => Math.trunc(v + (v < 0 ? -0.5 : 0.5));
+function setDir(inst, d) {
+  d = ((Math.round(d) % 32) + 32) % 32;
+  if (inst.movement?.setDirection) inst.movement.setDirection(d); else inst.setDirection(d, false);
+}
+
+const KcDirect = {
+  create(inst) { inst.ext = { angleToTurn: 1, dirToAdd: 16 }; },
+  conditions: {},
+  actions: {
+    0: { executeInstance(interp, e, inst) { inst.ext.angleToTurn = int(interp.expr(e, 0)); } },
+    1: {
+      executeInstance(interp, e, inst) {
+        const goal = int(interp.expr(e, 0));
+        for (const o of interp.getInstances(e, e.params[1]?.value?.objectInfo)) setDir(o, turnToward(o.direction, goal, inst.ext.angleToTurn));
+      },
+    },
+    2: {
+      executeInstance(interp, e, inst) {
+        const oi = e.params[0]?.value?.objectInfo;
+        const all = interp.getInstances(e, oi);
+        for (const o of all) {
+          interp.selectFor(e, [o], oi);
+          const p = interp.positions(e, e.params[1]?.value)[0];
+          if (!p) continue;
+          setDir(o, turnToward(o.direction, dirOf(p.x - o.x, p.y - o.y), inst.ext.angleToTurn));
+        }
+        interp.selectFor(e, all, oi);
+      },
+    },
+    4: { executeInstance(interp, e, inst) { inst.ext.dirToAdd = ((int(interp.expr(e, 0)) % 32) + 32) % 32; } },
+  },
+  expressions: {
+    0: (ev, st) => { const [x, y] = ev.args(st, 2).map(int); return dirOf(x, y); },
+    1: (ev, st) => { const [x, y] = ev.args(st, 2).map(int); return round(Math.sqrt(x * x + y * y)); },
+    2: (ev, st) => { const [d, s] = ev.args(st, 2).map(int); return round(s * Math.cos((((d % 32) + 32) % 32) * 2 * Math.PI / 32)); },
+    3: (ev, st) => { const [d, s] = ev.args(st, 2).map(int); return round(s * Math.sin((((d % 32) + 32) % 32) * 2 * Math.PI / 32)); },
+    4: (ev, st, tok, inst) => { const [d, g] = ev.args(st, 2).map(int); return turnToward(d, g, inst?.ext?.angleToTurn ?? 1); },
+  },
+};
+
+// ------------------------------------------------------------- INIPLUS
+// "Ini Plus" (wipeem, scombat; CnC-Erweiterung, nicht das spätere INI++).
+// Erschlossen: Aktionen 0 Gruppe, 1 Eintrag, 2 Wert (Zahl), 5 Text (wie
+// KCINI); Ausdrücke 0 Wert, 1 Text des aktuellen Eintrags, 2 Wert aus
+// (Gruppe, Eintrag) (scombat: "Options"/"Smoke", "Resolution", "Density").
+// EDITDATA: u32 0, u16 1, u16 0, Dateiname (C-String; ohne Pfad wie
+// KCINI in C:\WINDOWS).
+const iniOf = (rt, inst) => rt.vfs.ini(inst.ext.file || 'noname.ini');
+const IniPlus = {
+  create(inst, r) {
+    let file = '';
+    try { r.skip(8); file = r.remaining() > 0 ? r.ascii() : ''; } catch { /* leer */ }
+    inst.ext = { file, group: '', item: '', ini: true };
+  },
+  conditions: {},
+  actions: {
+    0: { executeInstance(interp, e, inst) { inst.ext.group = str(interp.expr(e, 0)); } },
+    1: { executeInstance(interp, e, inst) { inst.ext.item = str(interp.expr(e, 0)); } },
+    2: { executeInstance(interp, e, inst) { const s = inst.ext; iniOf(interp.rt, inst).set(s.group, s.item, int(interp.expr(e, 0))); } },
+    5: { executeInstance(interp, e, inst) { const s = inst.ext; iniOf(interp.rt, inst).set(s.group, s.item, str(interp.expr(e, 0))); } },
+  },
+  expressions: {
+    0: (ev, st, tok, inst) => (inst ? profileInt(iniOf(ev.interp.rt, inst).get(inst.ext.group, inst.ext.item)) : 0),
+    1: (ev, st, tok, inst) => (inst ? iniOf(ev.interp.rt, inst).get(inst.ext.group, inst.ext.item) : ''),
+    2: (ev, st, tok, inst) => { const [g, i] = ev.args(st, 2); return inst ? profileInt(iniOf(ev.interp.rt, inst).get(str(g), str(i))) : 0; },
+  },
+};
+
+export const APP_EXTENSIONS = {
+  kctitle: KcTitle,
+  kcpict: KcPict,
+  string: Inert,
+  kcshare: Inert,
+  kcprint: KcPrint,
+  kcmixer: KcMixer,
+  kcvfw: KcVfw,
+  kcdirect: KcDirect,
+  iniplus: IniPlus,
+};

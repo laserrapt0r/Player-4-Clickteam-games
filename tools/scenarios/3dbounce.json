@@ -1,0 +1,11 @@
+{
+  "match": "3dbounce",
+  "comment": "Klik & Play (relive): Klick auf 'One Player' -> F2 (Ansage) -> JumpToFrame(Handle 1) = F4 (Handles [0,3,4,2,1,5])",
+  "duration": 16,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 2, "click": [27, 279] },
+    { "t": 15, "probe": "end" }
+  ],
+  "expect": { "frames": [1, 3], "notFrames": [2] }
+}

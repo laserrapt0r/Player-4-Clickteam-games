@@ -1,0 +1,92 @@
+{
+ "match": "tgf-sf2",
+ "comment": "Menüleiste (Click & Create, Sim-Fish 2): Titelbild (Frame 2) blättert alle 2,5 s einen Absatz weiter und springt per CurrentParagraphIndex = 5 (bei 10 s) auf Absatz 0 zurück (Text.(3,80)). Leertaste -> Aquarium; dort über die HTML-Menüleiste Optionen > Sounds... > Stop Sounds und > Music... > Stop Music (KCMIXER Wave/MIDI auf 0, Häkchen per Check/UncheckMenu), Game > Actions... > Feed Fish (2 Futterkugeln). F8 (Kürzel „Hide Menubar“, Standardbefehl 1022) blendet die Leiste aus und wieder ein.",
+ "frame": 2,
+ "duration": 27,
+ "steps": [
+  {
+   "t": 11.2,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Oh no! The fishies a..\")?.paragraphIndex === 0"
+  },
+  {
+   "t": 14.2,
+   "key": "Space"
+  },
+  {
+   "t": 16,
+   "probe": "start"
+  },
+  {
+   "t": 16.5,
+   "clickText": "Options"
+  },
+  {
+   "t": 17.0,
+   "clickText": "Sounds..."
+  },
+  {
+   "t": 17.5,
+   "clickText": "Stop Sounds"
+  },
+  {
+   "t": 18.5,
+   "clickText": "Options"
+  },
+  {
+   "t": 19.0,
+   "clickText": "Music..."
+  },
+  {
+   "t": 19.5,
+   "clickText": "Stop Music"
+  },
+  {
+   "t": 20.5,
+   "clickText": "Game"
+  },
+  {
+   "t": 21.0,
+   "clickText": "Actions..."
+  },
+  {
+   "t": 21.5,
+   "clickText": "Feed Fish"
+  },
+  {
+   "t": 21.9,
+   "assert": "__knp.runtime.frameState.instances.filter((i) => i.item?.name === 'Pellet: Food Pellet' && !i.destroying).length >= 2"
+  },
+  {
+   "t": 22.5,
+   "key": "F8"
+  },
+  {
+   "t": 23.3,
+   "assert": "!__knp.runtime.menu.visible && !document.querySelector('.knp-menubar')"
+  },
+  {
+   "t": 23.6,
+   "key": "F8"
+  },
+  {
+   "t": 24.5,
+   "assert": "__knp.runtime.menu.visible && !!document.querySelector('.knp-menubar')"
+  },
+  {
+   "t": 25,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1,
+   2
+  ],
+  "js": [
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Mixer\").ext.wave === 0 && __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Mixer\").ext.midi === 0",
+   "__knp.runtime.menu.state(2108).checked && !__knp.runtime.menu.state(1020).checked && __knp.runtime.menu.state(2110).checked",
+   "[2108, 2110, 2048].every((id) => __knp.runtime.menu.selected.some((s) => s.id === id))",
+   "Math.abs(document.querySelector('.knp-menubar').getBoundingClientRect().bottom - document.querySelector('#stage').getBoundingClientRect().top) <= 1"
+  ]
+ }
+}

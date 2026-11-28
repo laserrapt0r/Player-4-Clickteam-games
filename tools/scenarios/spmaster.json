@@ -1,0 +1,82 @@
+{
+ "match": "tgf-spmaster",
+ "comment": "Click & Create (tgf/spmaster, South Park Master Mind): Klick auf eine Farbzone (MouseClickedInZone) wählt die Figur (Status), Klick auf 'Answer N Counter' setzt dessen Richtung = Farbe, Klick auf OK wertet aus (Schwarz/Weiß über FacingInDirection mit Ausdruck), erzeugt die Figuren der Reihe, schiebt die Eingabezeile um 36 px nach unten und zählt 'Tries Left' herunter.",
+ "duration": 7.5,
+ "steps": [
+  {
+   "t": 0.6,
+   "probe": "start"
+  },
+  {
+   "t": 1,
+   "click": [
+    480,
+    150
+   ]
+  },
+  {
+   "t": 1.5,
+   "clickObject": "Answer 1 Counter"
+  },
+  {
+   "t": 2,
+   "click": [
+    480,
+    100
+   ]
+  },
+  {
+   "t": 2.5,
+   "clickObject": "Answer 2 Counter"
+  },
+  {
+   "t": 3,
+   "click": [
+    480,
+    200
+   ]
+  },
+  {
+   "t": 3.5,
+   "clickObject": "Answer 3 Counter"
+  },
+  {
+   "t": 4,
+   "click": [
+    480,
+    260
+   ]
+  },
+  {
+   "t": 4.5,
+   "clickObject": "Answer 4 Counter"
+  },
+  {
+   "t": 5.5,
+   "click": [
+    338,
+    293
+   ]
+  },
+  {
+   "t": 7,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "objects": {
+   "Tries Left": {
+    "value": 9
+   },
+   "Answer Cursor": {
+    "moved": true
+   },
+   "Answer 1 Counter": {
+    "moved": true
+   }
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "match": "Kenny's Quest",
+ "comment": "Frame 6 (Mr Mackey): Plattform-Sprungtaste ist Button 2 (kenny.txt: Strg = Springen, Shift = Schiessen). Shift schiesst (Probe 'shot': zweites Active object 16), Strg springt: Kenny 2 steht auf dem Spielfeldrand ('verlaesst unten -> Bounce' landet die Figur), springt in Active object 2 -> JumpToFrame (Frame 5). Ohne Sprung bleibt Frame 6.",
+ "frame": 6,
+ "duration": 2.5,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 0.6, "key": "Shift"},
+  {"t": 0.75, "probe": "shot"},
+  {"t": 1.0, "key": "Ctrl", "hold": 0.2}
+ ],
+ "expect": {"frames": [5, 4]}
+}

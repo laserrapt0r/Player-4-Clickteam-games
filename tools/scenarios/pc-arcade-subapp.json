@@ -1,0 +1,53 @@
+{
+ "match": "tgf-pc-arcade",
+ "comment": "Unteranwendung (Click & Create, PC Arcade): Taste -> Spielauswahl (KCLIST mit *.ccn), „BRX.ccn“ wählen und „Load File“: kcfile kopiert sie nach data.ccn, Frame 3 startet das Sub-Application-Objekt (Pfad C:\\IMSI\\…\\data.ccn vom Rechner des Autors, gefunden im Spielordner). Die Unteranwendung tickt und zeichnet in ihrem Rechteck; danach Menü Arcade > Load new Game (vorher in Frame 1/2 per DeactivateMenu gesperrt) -> RestartApplication.",
+ "duration": 14,
+ "steps": [
+  {
+   "t": 1.5,
+   "key": "Space"
+  },
+  {
+   "t": 2.6,
+   "assert": "__knp.runtime.menu.state(2001).disabled"
+  },
+  {
+   "t": 3.0,
+   "clickText": "BRX.ccn"
+  },
+  {
+   "t": 3.6,
+   "clickText": "Load File"
+  },
+  {
+   "t": 5.0,
+   "key": "Left",
+   "hold": 1.0
+  },
+  {
+   "t": 8.0,
+   "assert": "(() => { const a = __knp.runtime.frameState.instances.find((i) => i.ext?.subApp)?.ext.subApp; return !!a && !a.finished && a.rt.tickCount > 100 && a.colors() > 2 && !__knp.runtime.menu.state(2001).disabled; })()"
+  },
+  {
+   "t": 9.0,
+   "clickText": "Arcade"
+  },
+  {
+   "t": 9.5,
+   "clickText": "Load new Game"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0,
+   1,
+   2
+  ],
+  "minFrameStarts": 4,
+  "js": [
+   "__knp.notes.some((n) => n.kind === 'subapp' && n.loaded && /data\\.ccn$/i.test(n.file))",
+   "__knp.notes.some((n) => n.kind === 'subapp-end' && n.ticks > 100 && n.colors > 2)",
+   "__knp.runtime.menu.selected.some((s) => s.id === 2001)"
+  ]
+ }
+}

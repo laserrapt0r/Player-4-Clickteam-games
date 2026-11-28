@@ -1,0 +1,17 @@
+{
+ "match": "tgf-nepro",
+ "comment": "ExecuteFixedProgram (Click & Create, Net-Edit PRO): F4 ist das Menükürzel von File > Utilities... > Frame Editor (2282) und wird wie von TranslateAccelerator verbraucht (das zusätzliche KeyPressed(F4)-Ereignis „HTML Converter“ feuert nicht). Das Ereignis startet „\\cnc32\\apps\\Net-Edit PRO\\Utilities\\Frame Editor.exe“; die EXE ist nur die Laufzeit, der Player lädt die Frame Editor.cca daneben aus dem entpackten Installer und startet sie anstelle des Editors. Notepad.exe usw. werden nur protokolliert.",
+ "frame": 2,
+ "duration": 8,
+ "steps": [
+  {
+   "t": 3,
+   "key": "F4"
+  }
+ ],
+ "expect": {
+  "js": [
+   "/Frame Editor\\.cca$/i.test(__knp.game?.file || '') && __knp.runtime?.running"
+  ]
+ }
+}

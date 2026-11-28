@@ -1,0 +1,17 @@
+{
+ "match": "silkys-LOGIC-indoor",
+ "comment": "Klik & Play Würfelpuzzle (silkys LOGIC/indoor): Klick auf 'frame 2' -> Spiel A. Pfeiltasten rollen den Würfel über das 10x10-Feld (Zähler current_block, Augenzahlen links/oben/vorn über Zähler, Animation per Ausdruck). Am linken Rand sperrt 'current_block mod 10 = 1' die Bewegung. Pfad: rechts, rechts, hoch, links x3 (die dritte geblockt) -> Feld 11.",
+ "duration": 6,
+ "steps": [
+  {"t": 1, "clickObject": "frame 2"},
+  {"t": 1.8, "probe": "start"},
+  {"t": 2, "key": "Right"},
+  {"t": 2.5, "key": "Right"},
+  {"t": 3, "key": "Up"},
+  {"t": 3.5, "key": "Left"},
+  {"t": 4, "key": "Left"},
+  {"t": 4.5, "key": "Left"},
+  {"t": 5.5, "probe": "end"}
+ ],
+ "expect": {"frames": [1], "objects": {"current_block": {"value": 11}, "top_cube": {"moved": true}, "Clock": {"valueMax": 149}}}
+}

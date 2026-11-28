@@ -1,0 +1,18 @@
+{
+  "dir": "tgf-lines",
+  "comment": "Bildschirmschoner Lines.scr (Click & Create-Laufzeit, .scr wie .exe geladen; die Projektdatei Lines.cca im Format CnC2 wird nicht gelesen). Ein unsichtbares Aktives prallt durchs Bild, kcdraw zieht ihm jeden Tick eine Linie nach, die Farbe wechselt bei jedem Abprall. Keine Eingaben (die beenden einen Bildschirmschoner).",
+  "duration": 8,
+  "seed": 3,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 7, "probe": "end" }
+  ],
+  "expect": {
+    "frames": [0],
+    "running": true,
+    "js": [
+      "__knp.runtime.frameState.instances.find((i) => i.item?.name === 'Draw object').ext.segments > 100",
+      "(() => { const c = document.querySelector('#stage'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60) n++; return n > 500; })()"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "match": "tictacto",
+  "comment": "Klik & Play (Installer): Frage 'Who Goes First?' mit 'X' beantworten (Absatz-Bit 8 = richtige Antwort -> AnswerTrue: X-Zeiger), drei Züge per Maus; die Erzeugungs-Platzierungen der Zeiger dürfen nicht beim Framestart entstehen",
+  "duration": 10,
+  "steps": [
+    { "t": 1, "answer": 1 },
+    { "t": 1.5, "move": [25, 28] }, { "t": 2, "click": [25, 28] },
+    { "t": 4, "move": [75, 80] }, { "t": 4.5, "click": [75, 80] },
+    { "t": 7, "move": [125, 30] }, { "t": 7.5, "click": [125, 30] },
+    { "t": 9, "probe": "end" }
+  ],
+  "expect": { "running": true, "objects": { "O Hand Pointer": { "minCount": 1, "maxCount": 1 }, "X Hand Pointer": { "maxCount": 0 } } }
+}

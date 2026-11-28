@@ -1,0 +1,21 @@
+{
+  "match": "South Pong",
+  "comment": "1-Spieler-Pong (Frame 4): Schläger per Pfeiltasten, Ball prallt ab, Zähler zählen Punkte",
+  "frame": 4,
+  "duration": 24,
+  "steps": [
+    { "t": 1.0, "probe": "start" },
+    { "t": 1.5, "key": "Left", "hold": 2.0 },
+    { "t": 4.0, "key": "Right", "hold": 3.0 },
+    { "t": 8.0, "key": "Left", "hold": 1.0 },
+    { "t": 22.0, "probe": "end" }
+  ],
+  "expect": {
+    "running": true,
+    "objects": {
+      "Active object 2": { "moved": true },
+      "Active object 1": { "moved": true },
+      "Counter 1": { "valueMin": 1 }
+    }
+  }
+}

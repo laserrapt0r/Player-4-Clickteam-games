@@ -1,0 +1,15 @@
+{
+  "dir": "tgf-wipeem",
+  "comment": "Click & Create, aus Setup-Factory-4-Installer (Install.exe, PKWARE-DCL) entpackt: Titel (Frame 2) 'Press space to start' -> Space springt zu Frame-Handle 7 = Spielfeld (Frame 4, Minensuche); Felder anklicken. Die Erweiterung kcdirect fehlt (nur Hinweis).",
+  "frame": 2,
+  "duration": 10,
+  "steps": [
+    { "t": 2.5, "key": "Space" },
+    { "t": 4, "probe": "start" },
+    { "t": 5, "click": [60, 60] },
+    { "t": 6, "click": [120, 120] },
+    { "t": 7, "click": [90, 160] },
+    { "t": 9, "probe": "end" }
+  ],
+  "expect": { "frames": [3], "running": true, "samplesMin": 1, "objects": { "Active object 2": { "minCount": 50 } } }
+}

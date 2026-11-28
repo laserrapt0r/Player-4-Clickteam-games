@@ -1,0 +1,11 @@
+{
+ "match": "Ice Hockey",
+ "comment": "Frame 32: Every 10 ms SetX(Active object 21) = Random(640). Die oeffnende Klammer steckt im Funktions-Token ('Random(' 640 ')'); vorher ergab Random 0 und das Objekt stand still.",
+ "frame": 32,
+ "duration": 2,
+ "steps": [
+  {"t": 0.3, "probe": "start"},
+  {"t": 1.8, "probe": "end"}
+ ],
+ "expect": {"objects": {"Active object 21": {"moved": true}}}
+}

@@ -1,0 +1,86 @@
+# Klik & Play Player (HTML5)
+
+Deutsch · **[English](README.md)**
+
+Ein **inoffizieller** Player für alte Clickteam-Spiele – *Klik & Play*,
+*The Games Factory*, *Click & Create*, *Multimedia Fusion 1.x* und
+*Fusion-2.5*-Builds –, der vollständig im Webbrowser läuft. Keine
+Installation, kein Plug-in, kein Server: alles steckt in einer einzigen
+HTML-Datei.
+
+> **Keine Verbindung zu Clickteam.** „Klik & Play“, „The Games Factory“,
+> „Click & Create“, „Multimedia Fusion“ und „Clickteam Fusion“ sind Marken
+> ihrer jeweiligen Inhaber. Dieses Projekt enthält **keine Spiele** und
+> keinen Code von Clickteam; es liest die Spieldateien, die du selbst
+> mitbringst.
+
+## Benutzung
+
+1. Player öffnen: die gehostete Version (GitHub Pages) oder
+   `dist/knp-player.html` aus einem Release – Doppelklick genügt, läuft auch
+   offline über `file://`.
+2. Ein Spiel auf das Fenster ziehen oder „Datei wählen“ / „Ordner wählen“:
+   - Spieleordner oder `.zip` (Unterordner und mehrere Spiele sind möglich –
+     links erscheint dann eine Auswahlliste),
+   - einzelne Dateien: `.exe`, `.ccn`, `.mfa`, `.gam`, `.cca`, `.scr`,
+   - originale Installer (`setup.exe` + `setup.bin` + `.dat`, Setup Factory,
+     Clickteam-Selbstentpacker) werden im Browser entpackt.
+3. Bedienung: Pause/Weiter, Neustart, Ton an/aus, Skalierung (ganzzahlig,
+   Fenster füllen, Originalgröße) und Vollbild. Maus, Tastatur und Gamepad
+   funktionieren wie im Original; die Tasten folgen der Spielerbelegung des
+   jeweiligen Spiels.
+
+Deine Dateien verlassen den Rechner nicht – der Browser liest sie nur lokal.
+Spielstände (INI-Dateien, Bestenlisten) liegen im lokalen Speicher des
+Browsers, getrennt pro Spiel.
+
+## Unterstützte Formate
+
+| Produkt | Dateien |
+|---|---|
+| Klik & Play (1994) | `.gam` mit `.img` / `.snd` / `.mus` / `.mtf`, Standalone-EXEs, K&P-Installer |
+| The Games Factory, Click & Create, MMF Express | `.gam`, `.cca` (auch geschützte), Laufzeit-EXEs, CnC-Installer |
+| Multimedia Fusion 1.x | `.exe`, `.ccn`, `.scr` |
+| Clickteam Fusion 2.5 | `.exe`, `.mfa` |
+
+Nachgebildet werden Grafik, Ton (WAV inkl. ADPCM, MIDI mit eingebautem
+Synthesizer), Events, Bewegungen, Kollisionen, Text-/Zähler-/Punkte-/
+Leben-Objekte, Frage-Objekte, Menüleisten, Unteranwendungen, AVI-Video
+(Cinepak) und viele klassische Erweiterungen (Knöpfe, Eingabefelder, Listen,
+Auswahlfelder, INI-Dateien, Dateizugriff, Meldungsfenster, Zeichenfläche,
+Bestenliste, MCI).
+
+**Bekannte Grenzen:** Editor-Dateien von Multimedia Fusion 1 mit der Kennung
+`CnC2` werden nicht gelesen (die fertig gebauten Spiele laufen); die
+WinHelp-Hilfe (F1) gibt es nicht; Installer von Setup Factory 6–8, Inno
+Setup, NSIS, InstallShield und Wise müssen vorher unter Windows/Wine
+installiert werden. Das Klik-&-Play-Format ist nicht dokumentiert und wurde
+rekonstruiert – siehe [docs/knp-format.md](docs/knp-format.md).
+
+## Bauen
+
+Benötigt Docker (oder Node.js mit `KNP_BUILD_LOCAL=1`):
+
+```sh
+tools/build.sh            # -> dist/knp-player.html (minifiziert)
+tools/build.sh --debug    # ohne Minifizierung
+python3 serve.py          # Entwicklung: http://127.0.0.1:8321/ (ohne Build)
+```
+
+Tests und die Browser-Testumgebung beschreibt
+[docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md). Sie brauchen eine eigene
+Sammlung von Spieldateien; im Repository ist keine enthalten.
+
+## Lizenz und Danksagung
+
+Das Projekt steht unter der **GNU Affero General Public License v3.0** –
+siehe [LICENSE](LICENSE). Teile der Formatleser und der Laufzeit-Semantik
+sind Portierungen folgender Projekte oder wurden mit ihnen als Referenz
+geschrieben:
+
+- [CTFAK 2.0](https://github.com/CTFAK/CTFAK2.0) – AGPL-3.0
+- [Anaconda / mmfparser](https://github.com/Matt-Esch/anaconda) von Mathias Kaerlev – GPL
+- [KlikBack](https://github.com/just-addwater/KlikBack) – GPL-3.0
+- [quickbms-scripts](https://github.com/devinacker/quickbms-scripts) (`klik.bms`)
+- `blast.c` von Mark Adler (zlib-Lizenz), LZHUF von Haruyasu Yoshizaki /
+  Haruhiko Okumura, die Cinepak-Beschreibung aus FFmpeg (LGPL-2.1+)

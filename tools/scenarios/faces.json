@@ -1,0 +1,13 @@
+{
+ "match": "silkys-LOGIC-faces",
+ "comment": "Klik & Play (silkys LOGIC/faces, Frame 5 'Euroman'): Shift lässt den Euroman in Spalte 1 fallen. Passt die Farbe (Richtung) des Gesichts nicht, wird er per SetPosition auf (-72,223) neben die Erdbeere außerhalb des Fensters gesetzt und 'Euroman 2' übernimmt die Gesichtsfarbe (Tausch). Vorher löste das Parken 'verlässt das Spielfeld -> zerstören' aus und die laufende Plattform-Bewegung überschrieb die neue Position (y 349 statt 223): kein Tausch. Seed 1: das Gesicht in Spalte 1 hat Farbe 4, der Euroman 0.",
+ "frame": 5,
+ "seed": 1,
+ "duration": 4,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 1.0, "key": "Shift"},
+  {"t": 3.5, "probe": "end"}
+ ],
+ "expect": {"frames": [4], "objects": {"Euroman 2": {"directionNot": 0, "minCount": 1}}}
+}

@@ -1,0 +1,15 @@
+{
+ "match": "Snowboarding",
+ "comment": "Frame 5, 2 Spieler: Crash/Timer -> Destroy(Active object 1) und danach CreateObject an dessen Position im selben Event (zerstoertes Objekt bleibt in der Auswahl, anaconda) -> Sprungzaehler -> JumpToFrame = Frame 4. Vorher verschwand der Spieler fuer immer. Zeitpunkt zufallsabhaengig (headless 5-15 s).",
+ "frame": 5,
+ "duration": 22,
+ "steps": [
+  {"t": 0.5, "probe": "start"},
+  {"t": 1.0, "key": "Right", "hold": 1.0},
+  {"t": 1.0, "key": "A", "hold": 1.0},
+  {"t": 2.5, "key": "Shift"},
+  {"t": 2.6, "key": "S"},
+  {"t": 21.5, "probe": "end"}
+ ],
+ "expect": {"frames": [3]}
+}

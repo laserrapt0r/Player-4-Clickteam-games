@@ -1,0 +1,19 @@
+{
+ "match": "tgf-wavedit",
+ "comment": "kctitle + KCMCI-Status (Click & Create, Wave Editor): beim Start „open blank.wav alias sound“, dann „status sound …“: Ausdruck 0 (Zahl) setzt Kanäle/Bits/Abtastrate in die Klapplisten (44100 Hz -> Eintrag 3, 16 Bit -> 1, Stereo -> 1), Ausdruck 1 (Text) liefert den Modus „stopped“, den das Programm per CurrentText (Text.(3,81)) zu „Stopped“ umsetzt. Der Titel kommt aus kctitle. KCPICT (EasyChat.bmp, außerhalb des Fensters) und das String-Objekt werden angelegt.",
+ "duration": 5,
+ "steps": [
+  {
+   "t": 3,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "document.title.includes('[blank.wav]')",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Samples-per-second\").ext.sel === 3 && __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Bits-per-sample\").ext.sel === 1 && __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Channels\").ext.sel === 1",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Music Mode...\").textOverride === 'Stopped'",
+   "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"EasyChat\").ext.file === 'EasyChat.bmp' && !Object.keys(__knp.missing).length"
+  ]
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "match": "tgf-wipeem",
+ "comment": "kcdirect (Click & Create, Wipe 'em, Frame 4): der „little guy“ (Active object 7) wählt alle 0,5 s zufällig einen von drei Punkten relativ zu sich und dreht sich per „Rotate toward a position“ je Tick um eine Richtung darauf zu (16 = links, 24 = unten, 31/0 = rechts). Nachweis: mehrere verschiedene Richtungen.",
+ "frame": 4,
+ "duration": 8,
+ "seed": 3,
+ "steps": [
+  {
+   "t": 1,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 1.5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 2,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 2.5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 3,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 3.5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 4,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 4.5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 5.5,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  },
+  {
+   "t": 6,
+   "assert": "((globalThis.__dirs ??= new Set()).add(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 7\")?.direction), true)"
+  }
+ ],
+ "expect": {
+  "js": [
+   "globalThis.__dirs.size >= 3 && [...globalThis.__dirs].every((d) => d >= 16 && d <= 31 || d === 0)"
+  ]
+ }
+}

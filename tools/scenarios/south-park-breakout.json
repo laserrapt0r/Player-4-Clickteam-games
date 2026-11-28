@@ -1,0 +1,37 @@
+{
+  "match": "South Park Breakout",
+  "dir": "South Park Breakout",
+  "comment": "Level 1 (Frame 2): Schläger folgt dem Ball (Pfeiltasten), Ball zerstört Steine -> Punkte. Robust gegen Last: fester Zufall (seed) und niedrige Schwelle (ein zerstörter Stein = 100); das Verfolgen per Wanduhr verliert unter Last Bälle, frühere Läufe lagen zwischen 100 und 3600 Punkten.",
+  "frame": 2,
+  "duration": 40,
+  "steps": [
+    {
+      "t": 0.5,
+      "probe": "start"
+    },
+    {
+      "t": 1.0,
+      "track": {
+        "obj": "Paddle",
+        "target": "Ball",
+        "until": 38
+      }
+    },
+    {
+      "t": 38.5,
+      "probe": "end"
+    }
+  ],
+  "expect": {
+    "scoreMin": 100,
+    "objects": {
+      "Ball": {
+        "moved": true
+      },
+      "Paddle": {
+        "moved": true
+      }
+    }
+  },
+  "seed": 7
+}

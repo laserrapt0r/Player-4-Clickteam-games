@@ -1,0 +1,13 @@
+{
+  "dir": "tgf-MarcelloLife",
+  "comment": "MMF 1.x, aus Clickteams eigenem Installer (Marcello's Life Preview.exe, Clickteam-DEFLATE) entpackt: Frame 3 stellt per Timer die Figuren vor (7 s: 'Marcello' erscheint, 12 s: 'David'), Musik 'bittersw'. Je eine Instanz liegt geparkt außerhalb des Spielfelds (x 831/940), daher 2 Marcello + 1 David bei 9 s. Reine Vorschau ohne Steuerung; Klick/Taste ohne Wirkung.",
+  "frame": 3,
+  "duration": 11,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 3, "click": [320, 240] },
+    { "t": 4, "key": "Space" },
+    { "t": 9, "probe": "end" }
+  ],
+  "expect": { "frames": [2], "running": true, "musicMin": 1, "objects": { "Marcello": { "minCount": 2, "maxCount": 2 }, "David": { "minCount": 1, "maxCount": 1 } } }
+}

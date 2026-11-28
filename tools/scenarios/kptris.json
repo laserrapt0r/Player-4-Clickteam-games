@@ -1,0 +1,13 @@
+{
+  "match": "K&PTRIS",
+  "comment": "Klik & Play (relive): Titel F1 'SPACE TO PLAY' -> JumpToFrame(Handle 0) = F2 (Frame-Handle-Tabelle @0x566: [1,0]); F2 darf ohne Eingabe nicht neu starten (Platzierungen für 'Objekt erzeugen' nicht beim Framestart anlegen)",
+  "duration": 14,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 2, "key": "Space" },
+    { "t": 4, "key": "Right" },
+    { "t": 5, "key": "X" },
+    { "t": 12, "probe": "end" }
+  ],
+  "expect": { "frames": [1], "maxFrameStarts": 2, "running": true }
+}

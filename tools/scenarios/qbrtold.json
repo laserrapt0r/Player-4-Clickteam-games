@@ -1,0 +1,11 @@
+{
+  "match": "QBRTOLD",
+  "comment": "Klik & Play (relive): Q*bert Level 1 (F4) ohne Eingabe – PAD COUNT = Anzahl 'pad' (Active-Ausdruck 6 = ObjectCount), das Level gilt nicht als geschafft",
+  "frame": 4,
+  "duration": 10,
+  "steps": [
+    { "t": 1, "probe": "start" },
+    { "t": 9, "probe": "end" }
+  ],
+  "expect": { "notFrames": [4], "maxFrameStarts": 1, "running": true }
+}

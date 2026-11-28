@@ -1,0 +1,36 @@
+{
+ "match": "tgf-scombat",
+ "comment": "INIPLUS („Ini Plus“, Click & Create, Optionen von Space Combat): Klick weit rechts auf den Dichte-Regler, „Button 3“ speichert Options/Density/Smoke/Resolution (Aktionen 0/1/2) in Scombat.ini und beendet; nach dem Neuladen liest Ausdruck 2 (Gruppe, Eintrag) die Dichte und setzt den Regler wieder an dieselbe Stelle.",
+ "duration": 10,
+ "steps": [
+  {
+   "t": 1.5,
+   "click": [
+    190,
+    232
+   ]
+  },
+  {
+   "t": 2.2,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 1\").x > 120"
+  },
+  {
+   "t": 2.8,
+   "clickText": "Button 3"
+  },
+  {
+   "t": 4.0,
+   "reload": {}
+  },
+  {
+   "t": 6.5,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "js": [
+   "(() => { const t = __knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\Scombat.ini') || ''; const m = /Density=(\\d+)/i.exec(t); return !!m && +m[1] > 5; })()",
+   "(() => { const t = __knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\Scombat.ini') || ''; const m = /Density=(\\d+)/i.exec(t); const o = __knp.runtime.frameState.instances.find((i) => i.item?.name === 'Active object 1'); return !!m && !!o && o.x === (m[1] - 1) * 15 + o.values[0] - 58; })()"
+  ]
+ }
+}

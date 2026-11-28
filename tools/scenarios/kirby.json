@@ -1,0 +1,40 @@
+{
+ "match": "kgames-kirby",
+ "comment": "Klik & Play (kgames/kirby): Leertaste -> Level 1; nach rechts, Strg (Feuer 2) gedrückt halten saugt genau einen Gegner ein (Wert A = 1, Animation 13); erst ein neuer Druck spuckt den Stern. Vorher blieb 'Spielertaste gedrückt' als 2. Bedingung gespeichert, bis 'Wert A = 1' wahr wurde: Kirby spuckte sofort und der Stern traf den zweiten Gegner (dann 4 statt 5).",
+ "duration": 7,
+ "steps": [
+  {
+   "t": 0.8,
+   "probe": "start"
+  },
+  {
+   "t": 1.2,
+   "key": "Space"
+  },
+  {
+   "t": 2.8,
+   "key": "Right",
+   "hold": 0.35
+  },
+  {
+   "t": 3.4,
+   "key": "Ctrl",
+   "hold": 1.5
+  },
+  {
+   "t": 6.5,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "objects": {
+   "Active object 3": {
+    "maxCount": 5,
+    "minCount": 5
+   }
+  }
+ }
+}
