@@ -2,6 +2,8 @@
 
 **[Deutsch](README.de.md)** · English
 
+**▶ Play in your browser: [https://laserrapt0r.github.io/player-for-klik-n-play-games/](https://laserrapt0r.github.io/player-for-klik-n-play-games/)**
+
 An **unofficial** player for old Clickteam games — *Klik & Play*, *The Games
 Factory*, *Click & Create*, *Multimedia Fusion 1.x* and *Fusion 2.5* builds —
 that runs entirely in your web browser. No installation, no plug-in, no
@@ -14,7 +16,7 @@ server: everything is a single HTML file.
 
 ## Usage
 
-1. Open the player: the hosted version (GitHub Pages) or `dist/knp-player.html`
+1. Open the player: the [hosted version](https://laserrapt0r.github.io/player-for-klik-n-play-games/) or `dist/knp-player.html`
    from a release — a double-click is enough, it works offline via `file://`.
 2. Drop a game onto the window, or use “choose file” / “choose folder”:
    - a game folder or a `.zip` (sub-folders and several games are fine — a
