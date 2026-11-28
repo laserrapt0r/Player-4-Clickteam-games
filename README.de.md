@@ -1,4 +1,4 @@
-# Klik & Play Player (HTML5)
+# Player 4 Clickteam games
 
 Deutsch · **[English](README.md)**
 
