@@ -23,6 +23,7 @@ import { oldFormatKind, loadOldGame } from '../src/format/oldgame.js';
 import { expandInstallers, sfxEntries, knpBanksFor } from '../src/format/knpload.js';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
+import { MenuState } from '../src/runtime/menubar.js';
 import { FakeInput, FakeAudio } from './headless.mjs';
 import { setLang } from '../src/i18n.js';
 
@@ -161,6 +162,95 @@ async function detailCheck() {
     const px = (x, y) => Array.from(im.rgba.subarray((y * im.width + x) * 4, (y * im.width + x) * 4 + 4)).join(',');
     return im.width === 16 && px(15, 0) === '0,0,0,0' && px(1, 1) === '255,255,255,255' && px(0, 1) === '0,0,0,255';
   });
+  // --- measured on the originals under Wine (tools/wine/knp16, tools/wine) ---
+  const rgbOf = (c) => `${c.r},${c.g},${c.b}`;
+  const starting = (gd, fi, name) => [...gd.frameItems.values()].find((i) => (i.handle >> 16) === fi + 1 && i.name.startsWith(name));
+  const pathOf = (gd, fi, name) => named(gd, fi, name).properties.movements[0].data.steps;
+  // path pause: 1/10 s in the file, 1/50 s in the model (helico: five stops of 1.0 s)
+  await check('Pfadpause 1/10 s -> 1/50 s (K&P)', 'relive/Relive/helico.gam',
+    (gd) => pathOf(gd, 0, "Hélicoptère d'assaut").map((s) => s.pause).join() === '0,0,50,50,50,50,50');
+  await check('Pfadpause 1/10 s -> 1/50 s (K&P, prowler 2 s)', 'relive/Relive/prowler.gam',
+    (gd) => pathOf(gd, 0, 'Active object 3')[0].pause === 100);
+  await check('Pfadpause 1/10 s -> 1/50 s (TGF)', 'tgf/tgfcnc/kentx2',
+    (gd) => pathOf(gd, 1, 'Active object 2')[0].pause === 50);
+  // picture/animation frames: display time in seconds @0x3C
+  const firstCond = (gd, fi) => gd.frames[fi].parsedEvents.groups[0].conditions[0];
+  await check('Animationsframe: Anzeigedauer 11 s', 'relive/Relive/begone.gam', (gd) => {
+    const c = firstCond(gd, 0);
+    return gd.frames[0].knpSeconds === 11 && c.objectType === -4 && c.num === -3 && c.parameters[0].value.timer === 11000
+      && gd.frames[0].parsedEvents.groups.length === 2; // timer, mouse click - no key
+  });
+  await check('Bildframe: Anzeigedauer 10 s, Animation mit 0 = bis zum Ende', 'relive/Relive/begone2.gam', (gd) => {
+    const pic = gd.frames.findIndex((f) => f.name === 'scenec');
+    const anim = gd.frames.findIndex((f) => f.name === 'stagsc');
+    return gd.frames[pic].knpKind === 2 && firstCond(gd, pic).parameters[0].value.timer === 10000
+      && gd.frames[anim].knpSeconds === 0 && firstCond(gd, anim).objectType === 2 && firstCond(gd, anim).num === -2;
+  });
+  await check('Bildframe mit 0: wartet auf Klick', 'relive/Relive/galac.gam', (gd) => {
+    const f = gd.frames.find((x) => x.name === 'energene');
+    return f.knpKind === 2 && f.parsedEvents.groups.length === 1 && f.parsedEvents.groups[0].conditions[0].objectType === -6;
+  });
+  // bars: colours and fill word from the display block
+  const bar = (gd, fi, name) => named(gd, fi, name).properties.counters;
+  await check('Balken: Farben aus dem Anzeigeblock (einfarbig)', 'relive/Relive/helico.gam', (gd) => {
+    const s = (n) => bar(gd, 1, n).shape;
+    return rgbOf(s('munitions').color1) === '0,243,227' && rgbOf(s('carburant').color1) === '255,255,0'
+      && rgbOf(s('statut').color1) === '255,0,0' && s('munitions').fillType === 1 && !bar(gd, 1, 'munitions').inverse;
+  });
+  await check('Balken: Verlauf senkrecht (0x02)', 'relive/Relive/space.gam', (gd) => {
+    const s = bar(gd, 1, 'Counter 1').shape;
+    return s.fillType === 2 && s.gradientFlags === 1 && rgbOf(s.color1) === '220,0,0' && rgbOf(s.color2) === '255,255,0';
+  });
+  await check('Balken: Verlauf waagrecht (0x12)', 'relive/Relive/laser.gam', (gd) => {
+    const s = bar(gd, 3, 'moon Counter 6').shape;
+    return s.fillType === 2 && s.gradientFlags === 0 && rgbOf(s.color1) === '220,0,0';
+  });
+  await check('Balken: 0x20 = von oben (3dbounce Ladebalken)', 'relive/Relive/3dbounce.gam', (gd) => {
+    const c = bar(gd, 1, 'Counter 2');
+    return c.inverse === true && c.shape.fillType === 2 && c.shape.gradientFlags === 1 && rgbOf(c.shape.color1) === '0,255,255';
+  });
+  // quick backdrops: 0x02 top to bottom, 0x12 left to right
+  const qb = (gd, fi, name) => gd.frames[fi].instances.map((x) => gd.frameItems.get(x.objectInfo))
+    .filter((it) => it?.objectType === 0 && it.name === name).map((it) => it.properties.shape);
+  await check('Quick Backdrop 0x02 = senkrecht (K&P)', 'relive/Relive/LEFTFLY1.GAM', (gd) => {
+    const all = gd.frames[0].instances.map((x) => gd.frameItems.get(x.objectInfo)).filter((it) => it?.objectType === 0 && it.properties.shape.fillType === 2);
+    return all.length >= 2 && all.every((it) => it.properties.shape.gradientFlags === 1);
+  });
+  await check('Quick Backdrop 0x22 sichtbar, senkrecht (K&P)', 'relive/Relive/3dbounce.gam', (gd) => {
+    const s = qb(gd, 0, 'Quick Backdrop 1')[0];
+    return s.fillType === 2 && s.gradientFlags === 1 && rgbOf(s.color1) === '16,0,192';
+  });
+  await check('Quick Backdrop 0x12 = waagrecht, 0x02 = senkrecht (CnC)', 'tgf/tgfcnc/sword', (gd) => {
+    const h = qb(gd, 2, 'Quick Backdrop 1')[0];
+    const v = qb(gd, 2, 'Quick Backdrop 2')[0];
+    return h.fillType === 2 && h.gradientFlags === 0 && rgbOf(h.color1) === '200,204,200' && v.fillType === 2 && v.gradientFlags === 1;
+  });
+  // text: every paragraph in the font and colour of the first one
+  await check('Text: Absätze erben Schrift/Farbe von Absatz 1', 'relive/Relive/space.gam', (gd) => {
+    const ps = starting(gd, 0, 'Mission to sector 1').properties.text.paragraphs;
+    return ps.length === 3 && ps.every((q) => q.font === 3 && rgbOf(q.color) === '255,0,0');
+  });
+  await check('Frage: Antworten erben von der ersten Antwort', 'relive/Relive/helico.gam', (gd) => {
+    const ps = starting(gd, 1, 'Instructions').properties.text.paragraphs;
+    return ps[0].font === 6 && ps.slice(1).every((q) => q.font === 7 && rgbOf(q.color) === '0,0,255');
+  });
+  // menu bar: flag word @0x100, default menu of the runtime
+  const menuOf = (gd) => { const m = new MenuState(gd); return `${m.visible ? 'sichtbar' : m.present ? 'versteckt' : 'keins'}:${(m.menu?.items || []).map((i) => i.text.replace('&', '')).join('/')}`; };
+  await check('Menü K&P: Game/Options/Help', 'relive/Relive/BAR.GAM', (gd) => menuOf(gd) === 'sichtbar:Game/Options/Help'
+    && new MenuState(gd).accels.some((a) => a.key === 113 && a.id === 1010));
+  await check('Menü K&P: keins', 'relive/Relive/Cdplay.gam', (gd) => menuOf(gd) === 'keins:');
+  await check('Menü K&P: nicht anzeigen (0x80)', 'relive/Relive/prowler.gam', (gd) => menuOf(gd).startsWith('versteckt:'));
+  await check('Menü K&P: nicht in Bild-/Animationsframes', 'relive/Relive/begone.gam', (gd) => {
+    const m = new MenuState(gd);
+    m.frameChanged(gd.frames[0]);
+    const inAnim = m.visible || m.displayable;
+    m.frameChanged(gd.frames[1]);
+    return !inAnim && m.visible && m.displayable;
+  });
+  await check('Menü CnC: Standardmenü Application', 'tgf/tgfcnc/spmaster', (gd) => menuOf(gd) === 'sichtbar:Application/Options/Help');
+  await check('Menü TGF: Standardmenü Game', 'tgf/tgfcnc/kentx2', (gd) => menuOf(gd) === 'sichtbar:Game/Options/Help');
+  await check('Menü CnC: gespeichert, aber nicht angezeigt', 'tgf/tgfcnc/spmario', (gd) => menuOf(gd).startsWith('versteckt:Application'));
+  await check('Menü CnC: gespeichert, aber nicht angezeigt (xmas)', 'tgf/tgfcnc/xmas', (gd) => menuOf(gd).startsWith('versteckt:Application'));
   console.log(`== Formatdetails: ${checks.length} Prüfungen`);
 }
 

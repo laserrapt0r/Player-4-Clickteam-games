@@ -181,7 +181,11 @@ function launchProgram(rel) {
   setTimeout(() => { loadGame({ title: baseName(src.path), primary: src, alts: [] }, { autostart: true }); }, 0);
 }
 
-async function openSources(sources, { autostart = true } = {}) {
+// `nested`: called from inside a running load (a self-extracting archive or
+// a zip that turned out to hold the game): the single game inside is loaded
+// right away as part of that load, not appended to the queue the caller is
+// itself waiting in (that queue entry would never get its turn).
+async function openSources(sources, { autostart = true, nested = null } = {}) {
   showMessage('');
   if (!sources.length) return false;
   // zips, then installers (setup.bin + .dat: Klik & Play, TGF/CnC)
@@ -205,7 +209,7 @@ async function openSources(sources, { autostart = true } = {}) {
       }
       if (inner?.length) {
         log(() => t('log.sfxUnpacked', { name: baseName(h.path), n: inner.length }));
-        return openSources(inner.map((s) => ({ ...s, fromSfx: true })), { autostart });
+        return openSources(inner.map((s) => ({ ...s, fromSfx: true })), { autostart, nested });
       }
       try { info = buf && identifyInstaller(buf, h.path); } catch { /* unreadable */ }
       if (info) {
@@ -214,14 +218,17 @@ async function openSources(sources, { autostart = true } = {}) {
         return false;
       }
     }
-    if (!$('#message').textContent || $('#message').style.display === 'none') {
-      const one = sources.length === 1 ? baseName(sources[0].path) : null;
-      showMessage(() => (one ? t('err.noGameIn', { name: one }) : t('err.noGameSel')));
-    }
-    telemetry.loadError = 'Keine Spieldatei gefunden';
+    const one = sources.length === 1 ? baseName(sources[0].path) : null;
+    const none = () => (one ? t('err.noGameIn', { name: one }) : t('err.noGameSel'));
+    // (an error shown while unpacking, e.g. a broken zip, stays)
+    if (!$('#message').textContent || $('#message').style.display === 'none') showMessage(none);
+    telemetry.loadError = none();
     return false;
   }
-  if (games.length === 1) return loadGame(games[0], { autostart });
+  if (games.length === 1) {
+    if (nested) { renderGameList(games[0]); return loadGameNow(games[0], { autostart, gen: nested.gen }); }
+    return loadGame(games[0], { autostart });
+  }
   showMessage(() => t('msg.pickGame', { n: games.length }), 'info');
   document.body.classList.remove('no-sidebar');
   return false;
@@ -255,31 +262,39 @@ let loadGen = 0;
 function loadGame(g, opts) {
   const gen = ++loadGen;
   renderGameList(g);
-  const run = loadQueue.then(() => (gen === loadGen ? loadGameNow(g, opts) : false));
+  const run = loadQueue.then(() => (gen === loadGen ? loadGameNow(g, { ...opts, gen }) : false));
   loadQueue = run.catch(() => false);
   return run;
 }
 
-async function loadGameNow(g, { autostart = true } = {}) {
+// gen: the load generation this call belongs to (null: test hook, never
+// overtaken). A load that a newer click has overtaken while it was reading
+// or parsing stops quietly: it neither starts its game nor reports errors.
+async function loadGameNow(g, { autostart = true, gen = null } = {}) {
   const tries = [g.primary, ...g.alts];
+  const overtaken = () => gen !== null && gen !== loadGen;
   let lastError = null;
   for (const src of tries) {
     let buf;
-    currentEntry = g;
     try {
       buf = await src.read();
     } catch (e) {
       lastError = friendlyError(e, baseName(src.path));
       continue;
     }
-    const ok = await loadBuffer(baseName(src.path), buf, { silentError: src !== tries[tries.length - 1], src });
+    if (overtaken()) return false;
+    currentEntry = g;
+    const nestedLoad = { gen, loaded: false };
+    const ok = await loadBuffer(baseName(src.path), buf, { silentError: src !== tries[tries.length - 1], src, nested: nestedLoad });
+    if (overtaken()) return false;
     if (ok) {
-      currentGameSrc = src;
+      // (a game found inside an archive has set its own entry and source)
+      if (!nestedLoad.loaded) currentGameSrc = src;
       if (src !== g.primary) log(() => t('log.altUsed', { a: baseName(g.primary.path), b: baseName(src.path) }));
       if (autostart) await play(0);
       return true;
     }
-    lastError = loadErrorText || telemetry.loadError;
+    lastError = loadErrorText;
   }
   if (lastError) showMessage(lastError);
   return false;
@@ -292,7 +307,7 @@ let currentFrame = -1;
 let runtime = null;     // active Runtime instance
 let loadErrorText = null; // () => string of the last load error
 
-async function loadBuffer(name, buf, { silentError = false, src = null } = {}) {
+async function loadBuffer(name, buf, { silentError = false, src = null, nested = { gen: null, loaded: false } } = {}) {
   logEl.textContent = '';
   telemetry.reset();
   stopRuntime();
@@ -301,7 +316,9 @@ async function loadBuffer(name, buf, { silentError = false, src = null } = {}) {
   log(() => t('log.loading', { name, mb: (buf.length / 1024 / 1024).toFixed(1) }));
   try {
     if (/\.zip$/i.test(name)) {
-      return await openSources([{ path: name, size: buf.length, read: async () => buf }], { autostart: false });
+      const ok = await openSources([{ path: name, size: buf.length, read: async () => buf }], { autostart: false, nested });
+      nested.loaded = ok;
+      return ok;
     } else if (/\.mfa$/i.test(name)) {
       await loadMfa(buf);
     } else {
@@ -317,7 +334,9 @@ async function loadBuffer(name, buf, { silentError = false, src = null } = {}) {
           throw e;
         }
         log(() => t('log.sfx', { name, n: inner.length }));
-        return await openSources(inner, { autostart: false });
+        const ok = await openSources(inner, { autostart: false, nested });
+        nested.loaded = ok;
+        return ok;
       }
     }
   } catch (e) {
@@ -519,6 +538,9 @@ let playGen = 0;
 async function play(frame = currentFrame) {
   if (!game || frame < 0) return;
   stopRuntime();
+  // a (re)start is for playing: the key overview closes, or the new runtime
+  // would run behind it
+  setControlsOpen(false);
   const gen = ++playGen;
   currentFrame = frame;
   markFrame(frame);
@@ -542,6 +564,10 @@ async function play(frame = currentFrame) {
     applyMute();
     await runtime.startFrame(frame);
     canvas.focus({ preventScroll: true });
+    if (gen === playGen) {
+      if (controls.open) blockGameInput(); // opened while the frame started
+      syncPause();
+    }
   } catch (e) {
     log(() => t('log.runtimeError', { detail: errText(e) }), 'err');
     showMessage(() => t('err.start', { detail: errText(e) }));
@@ -557,22 +583,43 @@ function stopRuntime() {
     runtime = null;
   }
   telemetry.runtime = null;
+  pause.user = false;
   wrap.classList.remove('paused');
 }
 
+// Three independent reasons hold the game: the pause button (`user`), the
+// open key overview (`overlay`) and a hidden tab (`hidden`). The runtime is
+// paused while any of them is set, so that closing the overview or coming
+// back to the tab never cancels a pause the user asked for (and the other
+// way round). A new runtime starts with `user` cleared; play() applies the
+// remaining reasons to it.
+const pause = { user: false, overlay: false, hidden: false };
+const wantPaused = () => pause.user || pause.overlay || pause.hidden;
 function isPaused() { return !!runtime?.uiPaused; }
 
+function syncPause() {
+  if (!runtime || !runtime.running) return;
+  const p = wantPaused();
+  if (p !== !!runtime.uiPaused) {
+    runtime.setUiPaused?.(p);
+    const audio = runtime.audio;
+    try {
+      // (a restart may close the context while these are still pending:
+      // their rejection is not an error)
+      if (p) { audio?.pauseAll?.(); audio?.ctx?.suspend?.()?.catch?.(() => {}); }
+      else { audio?.ctx?.resume?.()?.catch?.(() => {}); audio?.resumeAll?.(); }
+    } catch (e) { telemetry.error('audio-pause', e); }
+    if (!p) canvas.focus({ preventScroll: true });
+  }
+  wrap.classList.toggle('paused', p);
+  updateUi();
+}
+
+// the pause button
 function setPaused(p) {
   if (!runtime || !runtime.running) return;
-  runtime.setUiPaused?.(p);
-  const audio = runtime.audio;
-  try {
-    if (p) { audio?.pauseAll?.(); audio?.ctx?.suspend?.(); }
-    else { audio?.ctx?.resume?.(); audio?.resumeAll?.(); }
-  } catch (e) { telemetry.error('audio-pause', e); }
-  wrap.classList.toggle('paused', p);
-  if (!p) canvas.focus({ preventScroll: true });
-  updateUi();
+  pause.user = !!p;
+  syncPause();
 }
 
 // Sound on/off: prefers Audio.setMuted(); otherwise holds both buses at 0.
@@ -598,8 +645,10 @@ function updateUi() {
   $('#btn-play').disabled = !has;
   setButton('#btn-play', '▶', live ? 'ui.replayFrame' : 'ui.play');
   $('#btn-pause').disabled = !live;
-  setButton('#btn-pause', isPaused() ? '▶' : '⏸', isPaused() ? 'ui.resume' : 'ui.pause');
-  $('#btn-pause').classList.toggle('on', isPaused());
+  // (the button shows the user's own pause, not the hold of the overview)
+  const userPaused = live && pause.user;
+  setButton('#btn-pause', userPaused ? '▶' : '⏸', userPaused ? 'ui.resume' : 'ui.pause');
+  $('#btn-pause').classList.toggle('on', userPaused);
   $('#btn-restart').disabled = !has;
   $('#btn-keys').disabled = !has;
   $('#btn-keys').classList.toggle('on', controls.open);
@@ -622,7 +671,7 @@ function updateUi() {
 // current frame and of the whole game (runtime/controls-info.js). While it
 // is open the game pauses and gets no keyboard input; Esc, the button again
 // or a click beside the panel closes it.
-const controls = { open: false, game: null, frame: -1, paused: false };
+const controls = { open: false, game: null, frame: -1 };
 const controlsFrame = () => (runtime && runtime.frameIndex >= 0 ? runtime.frameIndex : Math.max(0, currentFrame));
 
 function blockGameInput() {
@@ -674,13 +723,13 @@ function setControlsOpen(open) {
     renderControls();
     $('#controls .ci-body').scrollTop = 0;
     blockGameInput();
-    if (runtime?.running && !runtime.ended && !isPaused()) { controls.paused = true; setPaused(true); }
+    pause.overlay = true;
   } else {
     if (runtime?.input) runtime.input.enabled = true;
-    if (controls.paused && isPaused()) setPaused(false);
-    controls.paused = false;
+    pause.overlay = false;
     focusGame();
   }
+  syncPause();
   updateUi();
 }
 let lastEnded = false;
@@ -747,7 +796,7 @@ for (const b of document.querySelectorAll('#toolbar button')) {
   b.addEventListener('mouseup', () => setTimeout(focusGame, 0));
 }
 $('#btn-play').addEventListener('click', () => play(currentFrame < 0 ? 0 : currentFrame));
-$('#btn-pause').addEventListener('click', () => setPaused(!isPaused()));
+$('#btn-pause').addEventListener('click', () => setPaused(!pause.user));
 $('#btn-restart').addEventListener('click', () => { showMessage(''); play(0); });
 $('#btn-sound').addEventListener('click', () => {
   settings.muted = !settings.muted;
@@ -830,10 +879,9 @@ document.addEventListener('drop', async (e) => {
 });
 
 // pause when the tab is hidden, resume when it comes back
-let autoPaused = false;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && runtime?.running && !isPaused()) { autoPaused = true; setPaused(true); }
-  else if (!document.hidden && autoPaused) { autoPaused = false; setPaused(false); }
+  pause.hidden = !!document.hidden;
+  syncPause();
 });
 
 // ------------------------------------------------------------ test hook
@@ -906,7 +954,9 @@ async function loadFromQuery() {
       }
       ok = await openSources(sources, { autostart: false });
     } else {
-      ok = /\.zip$/i.test(name)
+      // the same way as a file picked in the UI (game search, load queue);
+      // only names the game search does not take go straight to the parser
+      ok = /\.(zip|exe|ccn|scr|mfa|gam|cca)$/i.test(name) && !SKIP_EXE.test(name)
         ? await openSources([{ path: name, size: buf.length, read: async () => buf }], { autostart: false })
         : await loadBuffer(name, buf);
     }

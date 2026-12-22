@@ -46,3 +46,6 @@ desktop.ini
 .vscode/
 .idea/
 .claude/
+
+# Python-Zwischendateien
+__pycache__/

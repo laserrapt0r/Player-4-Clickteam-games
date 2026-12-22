@@ -9,7 +9,7 @@
 import { FrameState } from './framestate.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { renderRuntime, computeView, fontSpec, textCell } from './render.js';
+import { renderRuntime, computeView, fontSpec, textCell, coreFontCell } from './render.js';
 import { OBJ } from './instance.js';
 import { telemetry } from './telemetry.js';
 import { EventInterpreter } from './events/interpreter.js';
@@ -108,6 +108,8 @@ export class RuntimeCore {
     this.time = 0;
     this.paused = false;
     this.question = null;
+    // Klik & Play: Bild-/Animationsframes laufen ohne Menüleiste (menubar.js)
+    this.menu.frameChanged(frame);
     this.textPrompt = null;
     this.popup = null;
     this.popupQueue = [];
@@ -334,11 +336,15 @@ export class RuntimeCore {
   }
 
   finishTick() {
-    // Klik & Play: a question object that is visible at frame start asks
-    // itself right away (after the start-of-frame events ran). Not in
-    // TGF/Click & Create: Memories of Bagman keeps its "GAME OVER" question
-    // placed in the level and asks it by event only.
-    if (this.tickCount === 1 && this.game.isOld === 'knp' && !this.question
+    // A question object placed in the frame that is "visible at start" (new
+    // flags bit 3) asks itself right away, after the start-of-frame events
+    // ran; a hidden one waits for its "ask question" action. Seen on the
+    // original: AWESOME-O frame 1 (flag set) opens with "Menu/Start/Quit",
+    // Tic-Tac-Cartman frame 2 (flag clear) shows only the question its
+    // events ask. Not for TGF/Click & Create files: their parser does not
+    // read this flag yet (every object counts as visible), and Memories of
+    // Bagman keeps a "GAME OVER" question with the flag clear in its levels.
+    if (this.tickCount === 1 && this.game.isOld !== 'tgf' && this.game.isOld !== 'cnc' && !this.question
         && this.pendingFrameJump === null) {
       const q = this.frameState.allActive().find((i) => i.objectType === OBJ.QUESTION && i.visible);
       if (q) this.askQuestion(q, q.x, q.y);
@@ -381,40 +387,57 @@ export class RuntimeCore {
     this.log(t('rt.ended'));
   }
 
-  // --- question object (anaconda objects/question.py) ---
+  // --- question object ---
 
-  // text width in px for a CSS font; the browser runtime measures exactly
+  // text width in px for a font spec; the browser runtime measures exactly
   measureText(text, spec) { return String(text).length * spec.size * 0.55; }
+  // line height (Windows tmHeight) of a font spec
+  textLineHeight(spec) {
+    const c = spec.system ? null : coreFontCell(spec.face, spec.size, spec.bold, spec.italic);
+    return c ? c.ascent + c.descent : spec.lineHeight;
+  }
 
+  // Layout of the question box, measured on the original (Tic-Tac-Cartman:
+  // Arial 21/27 px; AWESOME-O and South Park Ultra: System font), from the
+  // line heights tq/ta of question and answers: question strip 3/2 tq high
+  // with a groove below it, buttons 3/2 ta high and that/4 apart, at least
+  // 64 px (+ 8) wide, side margins twice the gap + 6; the box is as wide as
+  // the question (+ strip height + 14) or the buttons need. (x, y) is the
+  // top left corner of the box.
   askQuestion(inst, x, y) {
     const paragraphs = inst.item.properties?.text?.paragraphs || [];
     if (!paragraphs.length) return;
-    const X_MARGIN = 12;
-    const Y_MARGIN = 6;
     const qSpec = fontSpec(this.game, paragraphs[0].font);
     const aSpec = fontSpec(this.game, (paragraphs[1] || paragraphs[0]).font);
     const label = (p, spec) => {
       const lines = String(p.value ?? '').split(/\r\n|\r|\n/);
       const w = Math.max(...lines.map((l) => this.measureText(l, spec)));
-      return { text: p.value ?? '', lines, color: p.color, spec, w, h: lines.length * spec.lineHeight };
+      const lh = this.textLineHeight(spec);
+      return { text: p.value ?? '', lines, color: p.color, spec, w, lh, h: lines.length * lh, relief: !!p.flags?.Relief };
     };
     const labels = [label(paragraphs[0], qSpec), ...paragraphs.slice(1).map((p) => label(p, aSpec))];
-    const width = Math.ceil(Math.max(...labels.map((l) => l.w))) + X_MARGIN * 2;
-    let cy = y + Y_MARGIN;
-    for (const l of labels) {
-      l.x = x;
-      l.y = cy;
-      cy += l.h + Y_MARGIN;
-    }
-    const height = cy - y;
+    const question = labels[0];
+    const answerLabels = labels.slice(1);
+    const hq = Math.floor(question.h * 3 / 2);
+    const hb = Math.floor(Math.max(0, ...answerLabels.map((l) => l.h)) * 3 / 2);
+    const gap = Math.max(4, hb >> 2);
+    const margin = 2 * gap + 6;
+    const wb = Math.max(64, Math.ceil(Math.max(0, ...answerLabels.map((l) => l.w)))) + 8;
+    const width = Math.max(Math.ceil(question.w) + hq + 14, wb + 2 * margin);
+    const height = 5 + hq + gap + answerLabels.length * (hb + gap);
+    question.y = y + 3 + Math.floor((hq - question.h) / 2) - 1;
     inst.visible = true;
     inst.setPosition(x, y);
     inst.x1 = x; inst.y1 = y; inst.x2 = x + width; inst.y2 = y + height;
-    const answers = labels.slice(1).map((l, id) => ({
-      ...l, id, correct: !!paragraphs[id + 1].flags?.Correct,
-      box: [x + 6, l.y - 2, x + width - 6, l.y + l.h + 2],
-    }));
-    this.question = { inst, x, y, width, height, label: labels[0], answers, over: null };
+    const answers = answerLabels.map((l, id) => {
+      const top = y + 4 + hq + gap + id * (hb + gap);
+      l.y = top + Math.floor((hb - l.h) / 2) - 2;
+      return {
+        ...l, id, correct: !!paragraphs[id + 1].flags?.Correct,
+        box: [x + margin + 1, top, x + width - margin, top + hb - 1],
+      };
+    });
+    this.question = { inst, x, y, width, height, hq, label: question, answers, over: null };
   }
 
   updateQuestion() {
@@ -735,38 +758,59 @@ export class Runtime extends RuntimeCore {
   }
 
   measureText(text, spec) {
-    this.ctx.font = spec.css;
-    return this.ctx.measureText(String(text)).width;
+    const cell = textCell(this.ctx, spec);
+    return this.ctx.measureText(String(text)).width * (cell.stretch || 1);
   }
 
-  // question box like anaconda draw_question: grey 3D box, centred labels,
-  // one button per answer (pressed look while the mouse is held over it)
+  textLineHeight(spec) { return textCell(this.ctx, spec).lineHeight; }
+
+  // Question box as the original draws it: grey panel with a raised 3D
+  // edge, the question in a strip with a groove below, one raised button
+  // per answer (sunken while the mouse is held on it), texts centred.
   drawQuestion() {
     const q = this.question;
     const v = this.view;
     const ctx = this.ctx;
     const css = (c) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b | 0})` : '#000');
+    const FACE = '#c0c0c0', LIGHT = '#fff', DARK = '#808080';
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.translate((v?.offX ?? 0) - (v?.scrollX ?? 0), (v?.offY ?? 0) - (v?.scrollY ?? 0));
-    const box = (x1, y1, x2, y2, pressed) => {
-      ctx.fillStyle = '#000';
-      ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
-      ctx.fillStyle = pressed ? '#808080' : '#c0c0c0';
-      ctx.fillRect(x1 + 1, y1 + 1, x2 - x1 - 2, y2 - y1 - 2);
+    const rect = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+    // raised (or sunken) panel: 2 px light at the top/left, 2 px dark at
+    // the bottom/right, inside the rows/columns `inset` leaves free
+    const bevel = (x1, y1, x2, y2, inset, sunken) => {
+      rect(FACE, x1, y1, x2 - x1, y2 - y1);
+      rect(sunken ? DARK : LIGHT, x1 + inset, y1 + inset, x2 - x1 - inset, 2);
+      rect(sunken ? DARK : LIGHT, x1 + inset, y1 + inset, 2, y2 - y1 - inset);
+      rect(sunken ? LIGHT : DARK, x1 + inset, y2 - 2, x2 - x1 - inset, 2);
+      rect(sunken ? LIGHT : DARK, x2 - 2, y1 + inset, 2, y2 - y1 - inset);
     };
-    const text = (l) => {
-      ctx.font = l.spec.css;
-      ctx.fillStyle = css(l.color);
+    const text = (l, dx = 0) => {
+      const cell = textCell(ctx, l.spec);
+      const stretch = cell.stretch || 1;
       ctx.textAlign = 'center';
-      const { base } = textCell(ctx, l.spec);
-      l.lines.forEach((line, i) => ctx.fillText(line, q.x + q.width / 2, l.y + i * l.spec.lineHeight + base));
+      const cx = Math.round(q.x + q.width / 2) + dx;
+      l.lines.forEach((line, i) => {
+        const ly = l.y + i * l.lh + cell.base + dx;
+        ctx.save();
+        ctx.translate(cx, 0);
+        if (stretch !== 1) ctx.scale(stretch, 1);
+        if (l.relief) { ctx.fillStyle = LIGHT; ctx.fillText(line, 1 / stretch, ly + 1); }
+        ctx.fillStyle = css(l.color);
+        ctx.fillText(line, 0, ly);
+        ctx.restore();
+      });
+      ctx.textAlign = 'left';
     };
-    box(q.x, q.y, q.x + q.width, q.y + q.height, false);
+    bevel(q.x, q.y, q.x + q.width, q.y + q.height, 1, false);
+    rect(DARK, q.x + 3, q.y + 2 + q.hq, q.width - 5, 1);
+    rect(LIGHT, q.x + 3, q.y + 3 + q.hq, q.width - 5, 1);
     text(q.label);
     for (const a of q.answers) {
-      box(a.box[0], a.box[1], a.box[2], a.box[3], a.id === q.over && this.input.mouseDown?.[0]);
-      text(a);
+      const pressed = a.id === q.over && !!this.input.mouseDown?.[0];
+      bevel(a.box[0], a.box[1], a.box[2], a.box[3], 0, pressed);
+      text(a, pressed ? 1 : 0);
     }
     ctx.restore();
   }

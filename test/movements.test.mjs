@@ -211,7 +211,7 @@ function ballArena(events) {
 
 {
   const rt = makeRt();
-  const L = 32;
+  const L = 50;
   const steps = [
     { flags: 0, speed: 50, direction: 0, destinationX: L, destinationY: 0, cosinus: 1, sinus: 0, length: L, pause: 0, name: null },
     { flags: 0, speed: 50, direction: 24, destinationX: 0, destinationY: L, cosinus: 0, sinus: 1, length: L, pause: 0, name: null },
@@ -228,8 +228,8 @@ function ballArena(events) {
   const startX = obj.x;
   const startY = obj.y;
   let maxDist = 0;
-  // 50 speed -> 6.25 px/tick, 32px per step needs 6 ticks -> 24 ticks/loop
-  for (let i = 0; i < 24; i++) {
+  // 50 speed -> 6.25 px/tick, 50 px per step = 8 ticks -> 32 ticks/loop
+  for (let i = 0; i < 32; i++) {
     tick(rt);
     maxDist = Math.max(maxDist, Math.abs(obj.x - startX) + Math.abs(obj.y - startY));
   }
@@ -237,6 +237,50 @@ function ballArena(events) {
   const ok = dist < 0.001 && maxDist > 40 && obj.movement.speed === 50;
   report('(c) path follows loop and returns to start', ok,
     `end offset=${dist.toFixed(4)} maxDist=${maxDist.toFixed(1)} speed=${obj.movement.speed}`);
+}
+
+// --- (c2) path: the rest of a tick carries over to the next step -------------
+// (Clickteam runtime CMovePath: rhMT_VBLCount; recorded paths are chains of
+// 1-3 px steps - Kenny's Quest frame 2, K&P prowler frame 1)
+{
+  const rt = makeRt();
+  const mk = (dx, dy, speed, pause = 0) => ({
+    flags: 0, speed, direction: dx > 0 ? 0 : dy > 0 ? 24 : 8, destinationX: dx, destinationY: dy,
+    cosinus: Math.sign(dx), sinus: Math.sign(dy), length: Math.abs(dx + dy), pause, name: null,
+  });
+  // 50 one-pixel steps at 6.25 px/tick: 8 ticks, not 50
+  const taped = makeActive(rt, 0, 0, 16, 16, {
+    type: 5, player: 1, movingAtStart: 1, directionAtStart: 0,
+    data: { minimumSpeed: 0, maximumSpeed: 100, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0,
+      steps: Array.from({ length: 50 }, () => mk(1, 0, 50)) },
+  });
+  // down 10 at 6.25 px/tick, then up at 4 px/tick: tick 2 uses 0.6 of the
+  // tick to reach the node and the other 0.4 to go 1.6 px back up
+  const bounce = makeActive(rt, 100, 0, 16, 16, {
+    type: 5, player: 1, movingAtStart: 1, directionAtStart: 24,
+    data: { minimumSpeed: 0, maximumSpeed: 100, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0,
+      steps: [mk(0, 10, 50), mk(0, -20, 32)] },
+  });
+  // a pause (1/50 s) at the next step ends the tick at the node
+  const paused = makeActive(rt, 200, 0, 16, 16, {
+    type: 5, player: 1, movingAtStart: 1, directionAtStart: 0,
+    data: { minimumSpeed: 0, maximumSpeed: 100, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0,
+      steps: [mk(10, 0, 50), mk(10, 0, 50, 5)] },
+  });
+  const x0 = taped.x, by0 = bounce.y, px0 = paused.x;
+  tick(rt); tick(rt);
+  const bounceY = bounce.y - by0;
+  const pausedAt2 = paused.x - px0;
+  for (let i = 0; i < 5; i++) tick(rt);
+  const tapedAt7 = taped.x - x0;
+  const pausedAt7 = paused.x - px0; // pause ticks 3-7, moving again from tick 8
+  tick(rt);
+  const tapedAt8 = taped.x - x0;
+  const pausedAt8 = paused.x - px0;
+  const ok = Math.abs(tapedAt7 - 43.75) < 1e-6 && Math.abs(tapedAt8 - 50) < 1e-6 && taped.movement.speed === 0
+    && Math.abs(bounceY - 8.4) < 1e-6 && pausedAt2 === 10 && pausedAt7 === 10 && Math.abs(pausedAt8 - 16.25) < 1e-6;
+  report('(c2) path carries the rest of a tick over a node', ok,
+    `taped ${tapedAt7}/${tapedAt8} bounce ${bounceY.toFixed(2)} paused ${pausedAt2}/${pausedAt7}/${pausedAt8}`);
 }
 
 // --- (d) platform gravity + landing + jump -----------------------------------

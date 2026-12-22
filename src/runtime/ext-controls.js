@@ -31,7 +31,7 @@ function readOldLogFont(r) {
   f.height = r.i16(); f.width = r.i16(); r.i16(); r.i16(); f.weight = r.i16();
   f.italic = r.byte(); f.underline = r.byte(); r.byte(); r.byte();
   r.skip(4);
-  f.faceName = r.ascii(32);
+  f.faceName = r.ascii(32).replace(/\0[\s\S]*$/, '').trim();
   return f;
 }
 
@@ -64,7 +64,17 @@ const stopKeys = (el) => el.addEventListener('keydown', (e) => e.stopPropagation
 // LB_GETCURSEL), sorted insert (LBS_SORT), file/directory/drive lists from
 // the VFS (LB_DIR: "[dir]", "[..]", "[-c-]").
 
-function readListData(r, inst) {
+// Flag bits: the list box has (free), scrollbar, sort, border, hide on
+// start, system colour, 3D look, scroll to new line; the combo box starts
+// with its three types instead: simple (edit line + list always open),
+// drop-down (editable), drop-down list, then scrollbar, sort, hide on start,
+// system colour, scroll to new line. (ucp's file box, 0x19, is a visible
+// sorted simple combo in the original; vam's instruction box, 0x2a, is
+// hidden until its "show" action.)
+const LIST_FLAGS = ['FreeFlag', 'VerticalScrollbar', 'Sort', 'Border', 'HideOnStart', 'SystemColor', '3DLook', 'ScrollToNewline'];
+const COMBO_FLAGS = ['Simple', 'Dropdown', 'DropdownList', 'VerticalScrollbar', 'Sort', 'HideOnStart', 'SystemColor', 'ScrollToNewline'];
+
+function readListData(r, inst, combo = false) {
   const s = { lines: [], sel: -1, version: 0, visible: true };
   try {
     s.width = r.i16();
@@ -73,7 +83,8 @@ function readListData(r, inst) {
     s.fontColor = r.color();
     r.skip(40 + 64);
     s.backColor = r.color();
-    s.flags = bits(r.i32(), ['FreeFlag', 'VerticalScrollbar', 'Sort', 'Border', 'HideOnStart', 'SystemColor', '3DLook', 'ScrollToNewline']);
+    s.flags = bits(r.i32(), combo ? COMBO_FLAGS : LIST_FLAGS);
+    if (combo) s.flags.Border = true;
     const count = r.u16();
     s.indexOffset = r.i32() === 1 ? -1 : 0;
     r.skip(12);
@@ -88,7 +99,7 @@ function readListData(r, inst) {
 function addLine(s, text, combo) {
   const t = str(text);
   let at = s.lines.length;
-  if (s.flags.Sort && !combo) {
+  if (s.flags.Sort) {
     const lower = t.toLowerCase();
     at = s.lines.findIndex((l) => l.toLowerCase() > lower);
     if (at < 0) at = s.lines.length;
@@ -211,6 +222,44 @@ function renderItems(container, s, onPick) {
   });
 }
 
+// Simple combo (ucp's file box): text line on top, below it the list, both
+// with the sunken edge of a Windows control; the list scrolls on its own.
+function createSimpleCombo(inst, s, rt) {
+  const el = document.createElement('div');
+  el.className = 'knp-w';
+  el.tabIndex = 0;
+  Object.assign(el.style, { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', background: 'transparent', outline: 'none', userSelect: 'none' });
+  el.style.font = cssFont(s.font);
+  el.style.color = cssColor(s.fontColor, '#000');
+  const back = !s.flags.SystemColor && s.backColor ? cssColor(s.backColor, '#fff') : '#fff';
+  const txt = document.createElement('div');
+  Object.assign(txt.style, { flex: 'none', height: `${s.boxHeight}px`, boxSizing: 'border-box', border: '2px inset #c0c0c0', background: back, whiteSpace: 'pre', overflow: 'hidden', padding: '1px 2px' });
+  const list = document.createElement('div');
+  list.className = 'knp-list';
+  Object.assign(list.style, { flex: '1 1 0', minHeight: '0', boxSizing: 'border-box', background: back, overflowY: s.flags.VerticalScrollbar ? 'scroll' : 'hidden' });
+  el.append(txt, list);
+  el.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    const it = e.target.closest?.('.knp-item');
+    if (it) userSelect(inst, +it.dataset.index);
+  });
+  el.addEventListener('dblclick', (e) => {
+    const it = e.target.closest?.('.knp-item');
+    if (it) { userSelect(inst, +it.dataset.index); queueEvent(inst, -83); }
+  });
+  el.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+    if (step) { e.preventDefault(); userSelect(inst, Math.max(0, Math.min(s.lines.length - 1, s.sel + step))); s.scrollTo = s.sel; }
+  });
+  el.addEventListener('focus', () => { s.focus = true; });
+  el.addEventListener('blur', () => { s.focus = false; });
+  el._simple = true;
+  el._list = list;
+  el._txt = txt;
+  rt.widgets.attach(inst, el);
+}
+
 const KcList = {
   create(inst, r, rt) {
     const s = readListData(r, inst);
@@ -268,17 +317,19 @@ const KcList = {
   expressions: listExpressions(false),
 };
 
-// combo box: drop-down list. The editor height includes the opened list;
-// the closed box is one text line high.
+// combo box. Drop-down types: the closed box is one text line high, the
+// editor height includes the opened list. Simple type (CBS_SIMPLE): the
+// text line with the list always open below it, in the object's rectangle.
 const KcCombo = {
   create(inst, r, rt) {
-    const s = readListData(r, inst);
+    const s = readListData(r, inst, true);
     s.editText = '';
     s.boxHeight = Math.max(16, Math.min(s.height, Math.round((Math.abs(s.font?.height || 13) || 13) * 1.3) + 8));
     inst.ext = s;
     inst.x2 = inst.x1 + s.width;
-    inst.y2 = inst.y1 + s.boxHeight;
+    inst.y2 = inst.y1 + (s.flags.Simple ? s.height : s.boxHeight);
     if (!rt.widgets) return;
+    if (s.flags.Simple) { createSimpleCombo(inst, s, rt); return; }
     const el = document.createElement('div');
     el.className = 'knp-w knp-combo';
     el.tabIndex = 0;
@@ -325,6 +376,13 @@ const KcCombo = {
   syncWidget(inst, el) {
     const s = inst.ext;
     const list = el._list;
+    if (el._simple) {
+      if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
+      if (el._version !== s.version) { el._version = s.version; renderItems(list, s); }
+      if (s.scrollTo !== undefined && s.scrollTo >= 0) { list.children[s.scrollTo]?.scrollIntoView?.({ block: 'nearest' }); s.scrollTo = undefined; }
+      if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
+      return;
+    }
     if (!list.isConnected) el.parentElement?.appendChild(list);
     if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
     if (el._version !== s.version) {
@@ -351,7 +409,7 @@ const KcCombo = {
   actions: {
     ...listActions(true),
     19: { executeInstance(interp, e, inst) { inst.ext.width = int(interp.expr(e, 0)); inst.x2 = inst.x1 + inst.ext.width; } },
-    20: { executeInstance(interp, e, inst) { inst.ext.height = int(interp.expr(e, 0)); } },
+    20: { executeInstance(interp, e, inst) { inst.ext.height = int(interp.expr(e, 0)); if (inst.ext.flags.Simple) inst.y2 = inst.y1 + inst.ext.height; } },
     21: { executeInstance(interp, e, inst) { inst.ext.wantBlur = true; } },
     22: { executeInstance(interp, e, inst) { inst.ext.editText = str(interp.expr(e, 0)); } },
   },

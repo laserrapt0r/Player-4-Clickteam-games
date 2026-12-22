@@ -328,7 +328,7 @@ const TARGETS_JS = `(() => {
   return { rect: { x: r.left, y: r.top, w: r.width, h: r.height },
            cw: c.width, ch: c.height,
            objs: objs.map((o) => ({ n: o.name, txt: o.text, t: o.type,
-             cx: (o.x1 + o.x2) / 2, cy: (o.y1 + o.y2) / 2, px: o.px, py: o.py,
+             cx: o.cx ?? (o.x1 + o.x2) / 2, cy: o.cy ?? (o.y1 + o.y2) / 2, px: o.px, py: o.py,
              w: o.x2 - o.x1, h: o.y2 - o.y1 })) };
 })()`;
 
@@ -357,7 +357,7 @@ const CLICK_TARGETS_JS = `(() => {
       ...(ev.extClickConds || []).map((e) => [e, e.objectInfo])];
     for (const [e, oi] of objConds) {
       if (quits(e.group) || oi == null) continue;
-      for (const i of ev.allOfHandle(oi)) if (i.visible) out.push([(i.x1 + i.x2) / 2, (i.y1 + i.y2) / 2, i.item?.name || 'obj']);
+      for (const i of ev.allOfHandle(oi)) if (i.visible) { const c = ev.clickPoint ? ev.clickPoint(i) : [(i.x1 + i.x2) / 2, (i.y1 + i.y2) / 2]; out.push([c[0], c[1], i.item?.name || 'obj']); }
     }
   }
   return { view: { offX: v.offX || 0, offY: v.offY || 0, scrollX: v.scrollX || 0, scrollY: v.scrollY || 0 }, points: out };
@@ -631,7 +631,7 @@ async function playGame(page, report, outDir, isCrashed) {
         if (st.click) await page.click(p.x, p.y); else await page.move(p.x, p.y);
       } else if (st.clickObject !== undefined && tg) {
         const o = tg.objs.find((ob) => (ob.n || '').includes(st.clickObject));
-        if (o) { lastInput = `click "${o.n}"`; report.inputs++; await page.click(toPage(tg, o.cx, o.cy).x, toPage(tg, o.cx, o.cy).y); }
+        if (o) { lastInput = `click "${o.n}"`; report.inputs++; const p = toPage(tg, o.cx, o.cy, o); await page.click(p.x, p.y); }
       } else if (st.answer !== undefined) {
         const ct = await page.eval(CLICK_TARGETS_JS).catch(() => null);
         const ans = ct?.points.filter((pt) => pt[2] === 'answer')[st.answer - 1];
@@ -747,6 +747,7 @@ async function playGame(page, report, outDir, isCrashed) {
   if (scenario) {
     const end = await page.eval(PROBE_JS).catch(() => null);
     report.scenario.end = end;
+    report.scenario.file = scenario.file || null;
     report.scenario.failures = checkExpect(scenario.expect || {}, report, end);
     // "js": page expressions that must be true at the end
     for (const js of scenario.expect?.js || []) {
@@ -1030,7 +1031,8 @@ async function buildSummary() {
       const sc = r.scenario;
       const end = sc.end;
       const visited = [...new Set(r.frames.map((f) => f.index + 1))].join(',');
-      add(`  ${sc.failures?.length ? 'FEHLER' : 'ok    '} ${r.dir.slice(0, 32).padEnd(32)} Frames ${visited}  `
+      const what = r.dir.slice(0, 26) + (sc.file ? ` [${sc.file.replace(/\.json$/, '')}]` : '');
+      add(`  ${sc.failures?.length ? 'FEHLER' : 'ok    '} ${what.slice(0, 60).padEnd(60)} Frames ${visited}  `
         + `P1 ${end?.players?.[0]?.score ?? '?'}/${end?.players?.[0]?.lives ?? '?'}`
         + `${sc.failures?.length ? `  — ${sc.failures.join('; ')}` : ''}`);
     }
@@ -1069,11 +1071,18 @@ async function main() {
       sc.file = f;
       scenarios.push(sc);
     }
+    // every scenario of a game runs: the first one under the game's own
+    // output folder, further ones (other frames/aspects of the same game)
+    // under <game>--<scenario file>
+    const all = [];
     for (const g of games) {
-      g.scenario = scenarios.find((sc) => (sc.dir ? g.dir === sc.dir
-        : g.dir.toLowerCase().includes(String(sc.match).toLowerCase()))) || null;
+      const own = scenarios.filter((sc) => (sc.dir ? g.dir === sc.dir
+        : g.dir.toLowerCase().includes(String(sc.match).toLowerCase())));
+      g.scenario = own[0] || null;
+      all.push(g);
+      for (const sc of own.slice(1)) all.push({ ...g, scenario: sc, slug: `${g.slug}--${sc.file.replace(/\.json$/, '')}`.slice(0, 100) });
     }
-    if (!opt.filters.length) games = games.filter((g) => g.scenario);
+    games = opt.filters.length ? all : all.filter((g) => g.scenario);
   }
   if (opt.list) { for (const g of games) console.log(`${g.slug}\t${g.dir}/${g.file}`); return; }
   if (!games.length) throw new Error('keine Spiele gefunden');
@@ -1102,7 +1111,7 @@ async function main() {
         console.log(`  ${g.dir}/${c.file}: ${r.loadError ?? 'Ladefehler'} – nächster Kandidat`);
       }
       finished++;
-      console.log(`[${finished}/${games.length}] ${g.dir} — ${r.status} ${((Date.now() - t) / 1000).toFixed(0)}s ${r.flags.join(' ')}`);
+      console.log(`[${finished}/${games.length}] ${g.dir}${g.scenario?.file ? ` (${g.scenario.file})` : ''} — ${r.status} ${((Date.now() - t) / 1000).toFixed(0)}s ${r.flags.join(' ')}`);
     }
   };
   await Promise.all(Array.from({ length: opt.jobs }, worker));

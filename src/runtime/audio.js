@@ -144,12 +144,16 @@ export class Audio {
       this.musicBus = ctx.createGain();
       this.musicBus.connect(ctx.destination);
       this.applyBusGains();
+      // (the listener goes with dispose(): the 'closed' event of a released
+      // context arrives late and must not overwrite the successor's state)
       const onState = () => {
+        if (this.disposed || this.ctx !== ctx) return;
         this.noteState();
         if (ctx.state === 'running') this.materializeAll();
       };
       if (ctx.addEventListener) ctx.addEventListener('statechange', onState);
       else ctx.onstatechange = onState;
+      this.stateHandler = onState;
       this.hookGestures();
       this.noteState();
     }
@@ -189,6 +193,13 @@ export class Audio {
       }
     }
     this.gestureHooked = false;
+    if (this.stateHandler && this.ctx) {
+      try {
+        if (this.ctx.removeEventListener) this.ctx.removeEventListener('statechange', this.stateHandler);
+        else if (this.ctx.onstatechange === this.stateHandler) this.ctx.onstatechange = null;
+      } catch { /* noop */ }
+    }
+    this.stateHandler = null;
     // the runtime is gone: release its own AudioContext (each Runtime makes
     // one; left open, every game switch would leave another one running)
     if (this.ownsContext && this.ctx && this.ctx.state !== 'closed') {

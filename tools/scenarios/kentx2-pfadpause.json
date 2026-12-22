@@ -1,0 +1,20 @@
+{
+ "match": "kentx2",
+ "comment": "The Games Factory (32 Bit), Frame 2: 'X2' ('Active object 2', Pfad mit Pause 10) fährt im Original erst ~1,1 s nach Framestart hoch, nachdem der Schriftzug (0,9 s) angekommen ist - Pause in 1/10 s wie bei Klik & Play, nicht 1/50 s (0,2 s).",
+ "frame": 2,
+ "clock": "ticks",
+ "duration": 2.5,
+ "steps": [
+  {
+   "t": 0.9,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 2\")?.y === 412"
+  },
+  {
+   "t": 1.8,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 2\")?.y === 108"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

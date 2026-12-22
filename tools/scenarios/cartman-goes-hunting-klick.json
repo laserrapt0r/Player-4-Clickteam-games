@@ -1,0 +1,36 @@
+{
+ "dir": "Cartman Goes Hunting",
+ "comment": "Frame 1: „Klick auf Objekt“ ist pixelgenau wie im Original (unter Wine belegt): Klick auf (141,407) – durchsichtige Stelle innerhalb der Box des Start-Knopfs – bewirkt nichts, Klick auf (110,381) – deckender Pixel – führt zu Frame 2. Vorher zählte die Bounding-Box.",
+ "frame": 1,
+ "duration": 4,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 1.0,
+   "click": [
+    141,
+    407
+   ]
+  },
+  {
+   "t": 1.8,
+   "assert": "__knp.frameIndex === 0"
+  },
+  {
+   "t": 2.2,
+   "click": [
+    110,
+    381
+   ]
+  },
+  {
+   "t": 3.5,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ]
+ }
+}

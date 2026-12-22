@@ -1,0 +1,23 @@
+{
+ "dir": "relive-prowler",
+ "comment": "Klik & Play: Pfadpause 20 = 2,0 s. Das Logo von Frame 1 ('Active object 3', Start y -24) fällt im Original ab 2,0 s (Neuzeichnen-Grenzen je Tick unter Wine: erste Bewegung nach 99-100 Ticks), kehrt am Knoten innerhalb des Ticks um und liegt nach 3,6 s still. Mit 1/50 s fiel es schon nach 0,4 s.",
+ "clock": "ticks",
+ "duration": 4.5,
+ "steps": [
+  {
+   "t": 1.9,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 3\")?.y === -24"
+  },
+  {
+   "t": 2.6,
+   "assert": "(__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 3\")?.y ?? 0) > 100"
+  },
+  {
+   "t": 3.8,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 3\")?.y === 332 && __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Active object 3\")?.movement?.speed === 0"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

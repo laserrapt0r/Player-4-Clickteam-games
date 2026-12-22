@@ -1,0 +1,22 @@
+{
+ "dir": "relive-helico",
+ "comment": "Klik & Play: Pfadpause in 1/10 s. Der Hubschrauber von Frame 1 hält an fünf Knoten je 1,0 s (Wert 10); im Original (Wine, tools/wine/knp16) erscheint 'Press F2 to begin' nach ~10 s. Mit 1/50 s kam der Text schon nach 6 s.",
+ "clock": "ticks",
+ "duration": 12,
+ "steps": [
+  {
+   "t": 8.5,
+   "assert": "__knp.runtime.frameState.instances.find((i) => (i.item?.name || '').startsWith(\"Press F2 to begin\"))?.visible === false && __knp.runtime.frameIndex === 0"
+  },
+  {
+   "t": 11.5,
+   "assert": "__knp.runtime.frameState.instances.find((i) => (i.item?.name || '').startsWith(\"Press F2 to begin\"))?.visible === true"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "dir": "South Park Pro-Racing",
+ "comment": "Frame 1: Zeilenhöhe = Windows-tmHeight der Schrift (Tabelle src/runtime/fontmetrics.js aus den VDMX-Tabellen der Kernschriften): Comic Sans MS 29 px -> 40 px je Zeile (gemessen am Original; vorher 34 px aus ceil(1,15 em)). Die vier Zeilen „Acellerate/Brake/Turn left/Turn right“ füllen ihre 160 px hohe Box.",
+ "frame": 1,
+ "duration": 1.5,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 0.5,
+   "probe": "start"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '').startsWith(\"Acellerate\")); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height), H = t.height + 12; const d = g.getImageData(x0, y0, t.width, H).data, row = new Array(H).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) row[(k >> 2) / t.width | 0]++; const lines = []; for (let y = 0; y < H; y++) if (row[y] > 0) { const l = lines[lines.length - 1]; if (l && y - l[1] <= 2) l[1] = y; else lines.push([y, y]); } return lines.length === 4 && Math.abs(lines[1][0] - lines[0][0] - 40) <= 1 && Math.abs(lines[3][0] - lines[0][0] - 120) <= 1; })()"
+  ]
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "dir": "South Park Ultra",
+ "comment": "Frame 1: Texte ohne Eintrag in der Schriftbank (Font-Handle 65535) setzt das Original in der fetten Windows-Systemschrift (Zelle 16 px). „Mr. Hanky Saves Christmas“ (Box 67×80) steht deshalb vierzeilig mit 16 px Zeilenabstand (gemessen an den Grundlinien der Zeilen ohne Unterlängen) (vorher Arial 13 normal: drei Zeilen). Frame 2 (Leertaste): Frage-Objekt in Systemschrift, Kasten wie im Original 125 px hoch mit 23 px hohen Knöpfen im 30-px-Raster.",
+ "frame": 1,
+ "duration": 4,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 0.6,
+   "assert": "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '') === \"Mr. Hanky Saves Christmas\"); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height), H = t.height + 4; const d = g.getImageData(x0, y0, t.width, H).data, row = new Array(H).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) row[(k >> 2) / t.width | 0]++; const lines = []; for (let y = 0; y < H; y++) if (row[y] > 0) { const l = lines[lines.length - 1]; if (l && y - l[1] <= 2) l[1] = y; else lines.push([y, y]); } return lines.length === 4 && lines[2][1] - lines[0][1] === 32 && lines[3][1] - lines[2][1] === 16; })()"
+  },
+  {
+   "t": 1.0,
+   "click": [
+    112,
+    312
+   ]
+  },
+  {
+   "t": 2.0,
+   "key": "Space"
+  },
+  {
+   "t": 3.2,
+   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.height === 125 && q.answers.length === 3 && q.answers[0].box[3] - q.answers[0].box[1] === 23 && q.answers[1].box[1] - q.answers[0].box[1] === 30 && Math.abs(q.width - 257) <= 8; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   1
+  ]
+ }
+}

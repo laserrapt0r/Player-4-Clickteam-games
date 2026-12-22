@@ -1,0 +1,19 @@
+{
+ "dir": "Tic-Tac-Cartman",
+ "comment": "Frame 2: Frage „What will the 1st player be?“ (Arial 21 px, Antworten Arial 27 px) per Ereignis bei (37,109) gestellt. Maße des Originals (unter Wine gemessen): Kasten 310×173, Fragezeile 36 px, Knöpfe 251×47 im 60-px-Raster, 30 px Seitenrand. Das zweite Frage-Objekt des Frames („What would you like to do now?“, nicht „sichtbar beim Start“) stellt sich nicht von selbst.",
+ "frame": 2,
+ "duration": 2.5,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 1.5,
+   "assert": "(() => { const q = __knp.runtime.question; if (!q) return false; const a = q.answers; return q.label.text.startsWith('What will the 1st') && q.x === 37 && q.y === 109 && q.height === 173 && Math.abs(q.width - 310) <= 4 && a.length === 2 && a[0].box[3] - a[0].box[1] === 47 && a[1].box[1] - a[0].box[1] === 60 && a[0].box[1] - q.y === 52 && Math.abs(a[0].box[0] - q.x - 31) <= 1; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   1
+  ]
+ }
+}

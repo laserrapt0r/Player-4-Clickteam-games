@@ -5,7 +5,8 @@
 //
 // Header (absolute offsets): char name[80] @6, author[80] @0x56,
 // company[80] @0xA6, u16 graphic mode @0xF6, u16 window w/h @0xF8/0xFA,
-// RGB0 border @0xFC, u32 flags @0x100, u16 control type[4] @0x108,
+// RGB0 border @0xFC, u16 application flags @0x100 (0x100 menu bar, 0x80 menu
+// hidden, 0x200 maximized, 0x01 heading when maximized), u16 control type[4] @0x108,
 // u16 keys[4][6] @0x110 (up, down, left, right, fire 1, fire 2), i32 lives
 // @0x140 (+min/max), i32 score @0x14C (+min/max), u32 palette DIB offset
 // @0x158, u16 frame count @0x15C,
@@ -16,9 +17,11 @@
 // Frame (offsets relative to its start): u16 w/h @4/6, char name[32] @8,
 // password[10] @0x28, u16 kind @0x32 (1 level, 2 picture, 3 FLI/FLC
 // animation), u16 number @0x34, u32 data size @0x38 (a 64x48 preview DIB
-// follows), u16 placement count @0x70, u16 object count @0x76, objects from
-// 0x7C. Object: 0x3E-byte head (name[22], u16 ?, RGB0 colour 1 @0x18,
-// colour 2 @0x1C, u16 fill @0x20, u16 w/h @0x22/0x24, u8 type @0x2A
+// follows), u16 display time in seconds @0x3C (picture/animation frames),
+// u16 placement count @0x70, u16 object count @0x76, objects from 0x7C.
+// Object: 0x3E-byte head (name[22], u16 ?, RGB0 colour 1 @0x18, colour 2
+// @0x1C, u16 fill @0x20 (2 = gradient top to bottom, 0x12 left to right),
+// u16 w/h @0x22/0x24, u8 type @0x2A
 // (0 quick backdrop, 1 backdrop, 2 active, 3 text, 4 question, 5 score,
 // 6 lives, 7 counter, 0xFF deleted = head only), u8 obstacle/flags @0x2B,
 // u16 event number @0x32, u16 image @0x36 (backdrop picture / motif)),
@@ -30,10 +33,11 @@
 // @0x10/0x14, u16 w/h @0x1A/0x1C; u16 parent @0x1E, see placementParent). Then the events: 'Fra\0', u16 0x113,
 // u16 size, TGF groups with a 10-byte head (no identifier/undo).
 
-import { readAnimations, readMovement, readText, readCounterParts, placementParent } from './tgf.js';
+import { readAnimations, readMovement, readText, readCounterParts, placementParent, oldFill } from './tgf.js';
 import { convertOldEvents } from './oldevents.js';
 import { KNP_PALETTE, readKnpImages, readKnpSounds, readKnpMusic, readKnpFonts, decodeKnpImage } from './knpbanks.js';
 import { decodeKnpPicture, decodeFlic } from './knppicture.js';
+import { defaultMenuData } from './menu.js';
 import { t, tError } from '../i18n.js';
 
 export const KNP_VERSION = 0x0126;
@@ -104,6 +108,23 @@ function commonOf(data) {
 
 function rgb(u8, o) { return { r: u8[o], g: u8[o + 1], b: u8[o + 2] }; }
 
+// A Klik & Play text object has one font and one colour: the original draws
+// every paragraph like the first one ("space" frame 1: "Press Space to
+// start" red and large; helico frame 2: all messages in the italic of
+// paragraph 1). The records of the other paragraphs only hold fill values
+// (font 0xFFFF in the second, 0 from the third on, colour 0,0,128). In a
+// question object the first answer (paragraph 2) carries the font and colour
+// of all answers.
+function knpParagraphs(text, type) {
+  const ps = text.paragraphs;
+  const from = type === 4 ? 1 : 0;
+  for (let i = from + 1; i < ps.length; i++) {
+    ps[i].font = ps[from].font;
+    ps[i].color = { ...ps[from].color };
+  }
+  return text;
+}
+
 function buildItem(key, obj) {
   const head = obj.head;
   const hdv = new DataView(head.buffer, head.byteOffset, head.byteLength);
@@ -125,7 +146,7 @@ function buildItem(key, obj) {
   if (c) {
     if (c.animationsOffset) p.animations = readAnimations(c);
     if (t === 2) p.movements = readMovement(c);
-    if (t === 3 || t === 4) p.text = readText(c, width, height);
+    if (t === 3 || t === 4) p.text = knpParagraphs(readText(c, width, height), t);
     if (t === 5 || t === 6 || t === 7) Object.assign(p, readCounterParts(c, t, width, height));
   }
   // head flag 0x08 (text and question objects): not shown at frame start,
@@ -230,6 +251,10 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
       numberOfFrames: frameCount,
       borderColor: rgb(u8, 0xfc),
       controls, flags: {}, newFlags: {},
+      // application flags, the same word as in TGF and Fusion (menubar.js):
+      // 0x100 menu bar, 0x80 menu hidden, 0x200 maximized, 0x01 heading
+      // when maximized
+      menuFlagsWord: dv.getUint16(0x100, true),
       mode: dv.getUint16(0xf6, true),
     },
     globalValues: { items: [] }, globalStrings: { items: [] },
@@ -240,6 +265,9 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
     fontBank: readKnpFonts(banks.mtf),
     fonts: [], extensions: [], warnings: [],
     palette,
+    // Klik & Play stores no menu: the runtime shows its own "Game / Options
+    // / Help" when the header asks for a menu bar
+    menuData: (dv.getUint16(0x100, true) & 0x100) ? defaultMenuData('knp') : null,
   };
   if (!banks.img) gd.warnings.push(t('fmt.knpNoImg'));
 
@@ -298,12 +326,13 @@ function readLevel(gd, frame, u8, dv, fo, fi, end) {
       } else {
         // colours and fill live in the object head; the placement only
         // repeats them (often stale), its width/height are authoritative
-        const fill = head[0x20] | (head[0x21] << 8);
-        const gradient = (fill & 0x0f) === 2;
+        // (fill word: tgf.js oldFill; bit 0x20 does not hide the backdrop:
+        // 3dbounce frame 1, 0x22, shows its gradient in the original)
+        const fill = oldFill(head[0x20] | (head[0x21] << 8));
         props = { kind: 'quickBackdrop', obstacleType: obstacle, collisionMode: 0,
           width: rec.width || (head[0x22] | (head[0x23] << 8)), height: rec.height || (head[0x24] | (head[0x25] << 8)),
-          shape: { borderSize: 0, borderColor: null, shapeType: 2, fillType: img ? 3 : gradient ? 2 : 1,
-            color1: rgb(head, 0x18), color2: rgb(head, 0x1c), gradientFlags: fill & 0x10 ? 1 : 0, image: img ? pic : -1 } };
+          shape: { borderSize: 0, borderColor: null, shapeType: 2, fillType: img ? 3 : fill.fillType,
+            color1: rgb(head, 0x18), color2: rgb(head, 0x1c), gradientFlags: fill.gradientFlags, image: img ? pic : -1 } };
       }
       gd.frameItems.set(key, {
         handle: key, objectType: o.type, name: o.name, flags: {}, inkEffect: 0, inkEffectValue: 0,
@@ -331,8 +360,14 @@ function readLevel(gd, frame, u8, dv, fo, fi, end) {
 }
 
 // Picture (kind 2: GIF/PCX/BMP file) and animation (kind 3: FLI/FLC) frames:
-// one full-frame object, the frame advances when the animation ends or
-// after a click/key (picture).
+// one full-frame object. u16 @0x3C is the display time in seconds: the
+// frame ends after that time (an animation plays once and holds its last
+// picture: begone frame 1, value 11, plays 4.1 s and stays until 11.0 s;
+// the picture "scenec" of begone2, value 10, stays 10.0 s). 0 = an
+// animation ends with its last picture (seawar frame 1), a picture waits.
+// A mouse click ends both at once; keys do nothing (measured on the
+// original: Space, Return, Esc, a letter - during the animation, while it
+// holds, and on the picture).
 function readMediaFrame(gd, frame, u8, dv, fo, fi, end, kind) {
   const body = u8.subarray(fo + 0x70, end);
   const key = frameKey(fi, 0);
@@ -375,11 +410,13 @@ function readMediaFrame(gd, frame, u8, dv, fo, fi, end, kind) {
   frame.height = Math.max(frame.height, h);
   frame.background = { r: 0, g: 0, b: 0 };
   frame.instances.push({ handle: 1, objectInfo: key, x: 0, y: 0, parentType: 0, layer: 0 });
-  frame.parsedEvents = mediaFrameEvents(key, kind === 3);
+  frame.knpSeconds = dv.getUint16(fo + 0x3c, true);
+  frame.parsedEvents = mediaFrameEvents(key, kind === 3, frame.knpSeconds);
 }
 
-// "animation finished -> next frame" / "any key or click -> next frame"
-function mediaFrameEvents(key, isAnimation) {
+// "after N seconds -> next frame" (N > 0), "animation finished -> next
+// frame" (animation, N = 0), "mouse click -> next frame"
+function mediaFrameEvents(key, isAnimation, seconds = 0) {
   const grp = (conditions) => ({
     flags: 0, isRestricted: 0, restrictCpt: 0, identifier: 0, undo: 0, conditions,
     actions: [{ objectType: -3, num: 0, objectInfo: 0, objectInfoList: -1, flags: 0, otherFlags: 0, defType: 0, parameters: [] }],
@@ -388,8 +425,8 @@ function mediaFrameEvents(key, isAnimation) {
     objectType, num, objectInfo, objectInfoList: -1, flags: 0, otherFlags: 0, defType: 0, identifier: 0, parameters,
   });
   const groups = [];
-  if (isAnimation) groups.push(grp([cond(2, -2, key, [{ code: 10, value: 0 }])]));
-  groups.push(grp([cond(-6, -9)])); // any key pressed
+  if (seconds > 0) groups.push(grp([cond(-4, -3, 0, [{ code: 2, value: { timer: seconds * 1000, loops: 0 } }])])); // timer equals
+  else if (isAnimation) groups.push(grp([cond(2, -2, key, [{ code: 10, value: 0 }])]));
   groups.push(grp([cond(-6, -5, 0, [{ code: 32, value: { button: 0, double: false } }])])); // mouse click
   return {
     maxObjects: 300, maxObjectInfo: 0, numberOfPlayers: 1, numberOfConditions: [],

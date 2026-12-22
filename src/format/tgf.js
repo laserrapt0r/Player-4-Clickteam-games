@@ -27,6 +27,7 @@ import { ByteReader } from './bytereader.js';
 import { decodeToRGBA, decodeFlags } from './loaders/imagebank.js';
 import { convertOldEvents } from './oldevents.js';
 import { convertOldExtensionData } from './oldext.js';
+import { defaultMenuData } from './menu.js';
 import { tError } from '../i18n.js';
 
 export const TGF_VERSION = 0x0207;
@@ -455,8 +456,11 @@ const MOVEMENT_NAMES = { 0: 'Static', 1: 'Mouse', 2: 'Race', 3: 'EightDirections
 // Movement: u16 player, u16 type, u8 movingAtStart, 3 pad, i32 direction
 // mask at start, then the MMF2 type structures (path steps are 14 bytes:
 // u8 speed, u8 direction, i16 dx, i16 dy, i16 cos, i16 sin, i16 length,
-// i16 pause).
-export function readOldMovement(r, { pathStep = 14 } = {}) {
+// i16 pause). The path pause counts 1/10 s in Klik & Play and TGF/CnC
+// (measured on the originals: helico and prowler, K&P; Komando Kent X2
+// frame 2, TGF 32 bit: pause 10 = 1.0 s); the model keeps Fusion's 1/50 s,
+// so readMovement passes pauseScale 5. (MMF 1.x: not measured, unscaled.)
+export function readOldMovement(r, { pathStep = 14, pauseScale = 1 } = {}) {
   const mov = {
     player: r.u16(),
     type: r.u16(),
@@ -504,7 +508,7 @@ export function readOldMovement(r, { pathStep = 14 } = {}) {
             speed: r.byte(), direction: r.byte(),
             destinationX: r.i16(), destinationY: r.i16(),
             cosinus: r.i16() / 16384, sinus: r.i16() / 16384,
-            length: r.i16(), pause: r.i16(), name: null,
+            length: r.i16(), pause: r.i16() * pauseScale, name: null,
           });
           r.seek(start + pathStep);
         }
@@ -520,7 +524,7 @@ export function readOldMovement(r, { pathStep = 14 } = {}) {
 export function readMovement(c) {
   const blk = subBlock(c, c.movementOffset);
   if (!blk || blk.length < 12) return [];
-  return [readOldMovement(new ByteReader(blk))];
+  return [readOldMovement(new ByteReader(blk), { pauseScale: 5 })];
 }
 
 // Text block (offsets from its u16 size field): u16 size, u16 ?, u16 count,
@@ -553,9 +557,24 @@ export function readText(c, width, height) {
   return { width, height, paragraphs };
 }
 
+// Fill word of quick backdrops and bar displays (Klik & Play, TGF/CnC): low
+// nibble 0/1 = solid colour 1, 2 = gradient colour 1 -> colour 2, running
+// top to bottom, with bit 0x10 left to right (originals: K&P LEFTFLY1 and
+// the bars of "space" 0x02 vertical, the bar of "laser" 0x12 horizontal).
+// Returns the fields of a Fusion shape (render.js drawShape: gradientFlags
+// bit 0 = vertical).
+export function oldFill(fill) {
+  const gradient = (fill & 0x0f) === 2;
+  return { fillType: gradient ? 2 : 1, gradientFlags: gradient && !(fill & 0x10) ? 1 : 0 };
+}
+
 // Counter value block: i32 initial, minimum, maximum. Display block:
-// u16 displayType, u16 player (score/lives, 1-4), u16 count,
-// u16 frames[count] (numbers: 0-9, '-').
+// u16 displayType, u16 player (score/lives, 1-4), then for numbers u16
+// count, u16 frames[count] (0-9, '-'), for bars (displayType 2 vertical,
+// 3 horizontal) RGB0 colour 1 @4, RGB0 colour 2 @8, u16 fill @12 (oldFill;
+// horizontal bars always carry 0x10, bit 0x20 = inverse, 0x100 unknown).
+// Originals: helico frame 2 (rockets 0,243,227, tanks yellow, damages red,
+// all solid), space frame 2 (red -> yellow, top to bottom).
 export function readCounterParts(c, objectType, width, height) {
   let counter = null;
   if (objectType === 7) {
@@ -575,10 +594,18 @@ export function readCounterParts(c, objectType, width, height) {
     // Pong 2000/Poof Wars: "Score 2"/"Lives 2" = player 2)
     const player = dv.getUint16(2, true);
     if ((objectType === 5 || objectType === 6) && player >= 1 && player <= 4) counters.player = player;
-    const n = dv.getUint16(4, true);
-    for (let i = 0; i < n && 6 + 2 * i + 2 <= disp.length; i++) counters.frames.push(dv.getUint16(6 + 2 * i, true));
     if (counters.displayType === 2 || counters.displayType === 3) {
-      counters.shape = { shapeType: 2, fillType: 1, color1: { r: 255, g: 0, b: 0 }, borderSize: 0 };
+      const rgbAt = (o) => ({ r: disp[o], g: disp[o + 1], b: disp[o + 2] });
+      counters.shape = disp.length >= 14
+        ? { shapeType: 2, borderSize: 0, color1: rgbAt(4), color2: rgbAt(8), ...oldFill(dv.getUint16(12, true)) }
+        : { shapeType: 2, borderSize: 0, fillType: 1, color1: { r: 255, g: 0, b: 0 }, gradientFlags: 0 };
+      // fill bit 0x20: the bar grows from the other end - a vertical one
+      // from the top (3dbounce frame 2, loading bar 0x22), like Fusion's
+      // "inverse"; render.js drawCounter reads counters.inverse
+      counters.inverse = disp.length >= 14 && (dv.getUint16(12, true) & 0x20) !== 0;
+    } else {
+      const n = dv.getUint16(4, true);
+      for (let i = 0; i < n && 6 + 2 * i + 2 <= disp.length; i++) counters.frames.push(dv.getUint16(6 + 2 * i, true));
     }
   }
   counters.displayTypeName = ['Hidden', 'Numbers', 'VerticalBar', 'HorizontalBar', 'Animation'][counters.displayType] ?? String(counters.displayType);
@@ -733,6 +760,9 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
       borderColor: { r: 0, g: 0, b: 0 },
       controls,
       flags: {}, newFlags: {},
+      // application flags as in Fusion's header (menubar.js: 0x100 menu
+      // bar, 0x80 menu hidden)
+      menuFlagsWord: dv.getUint16(0x100, true),
       mode,
     },
     globalValues: { items: [] },
@@ -746,7 +776,9 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     fontBank: readFonts(seg(11)),
     fonts: [],
     extensions: readExtensionList(seg(4)),
-    menuData: seg(9), // Win32-Menüvorlage (menu.js)
+    // Win32-Menüvorlage (menu.js); ohne gespeicherte Vorlage zeigt die
+    // Laufzeit ihr Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt
+    menuData: seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
     warnings: [],
   };
 
@@ -803,15 +835,19 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
         // u16 at head+0x36 (0xFFFF = none); the placement word at +8 is not
         const pic = head[0x36] | (head[0x37] << 8);
         const img = pic !== 0xffff ? gd.images.get(pic) : null;
-        // quick backdrop fill word: 0/1 solid colour 1, 2 gradient colour
-        // 1 -> 2, 0x20 no fill; a motif image overrides the colour
-        const fillType = img ? 3 : rec.fill & 0x20 ? 0 : rec.fill === 2 ? 2 : 1;
+        // quick backdrop fill word (oldFill): 0/1 solid colour 1, 2 gradient
+        // colour 1 -> 2 top to bottom, 0x12 left to right (original: Sword
+        // of Darkness frame 3, CnC 32 bit); a motif image overrides the
+        // colour. 0x20 is taken as "no fill" (not checked on an original;
+        // in Klik & Play the bit does not hide the backdrop)
+        const fill = oldFill(rec.fill);
+        const fillType = img ? 3 : rec.fill & 0x20 ? 0 : fill.fillType;
         const props = o.type === 1
           ? { kind: 'backdrop', obstacleType: obstacle, collisionMode: 0, image: img ? pic : -1,
             width: img?.width || 0, height: img?.height || 0 }
           : { kind: 'quickBackdrop', obstacleType: obstacle, collisionMode: 0, width: rec.width, height: rec.height,
             shape: { borderSize: 0, borderColor: null, shapeType: 2, fillType,
-              color1: rec.color1, color2: rec.color2, gradientFlags: 1, image: img ? pic : -1 } };
+              color1: rec.color1, color2: rec.color2, gradientFlags: fill.gradientFlags, image: img ? pic : -1 } };
         gd.frameItems.set(key, {
           handle: key, objectType: o.type, name: o.name, flags: {}, inkEffect: 0, inkEffectValue: 0,
           transparent: true, properties: props, tgfIndex: rec.object,

@@ -1,0 +1,19 @@
+{
+ "dir": "tgf-ucp",
+ "comment": "MMF 1.x (UCP), Frame 2: die Combo-Box ist vom Typ „einfach“ (Flags 0x19 = einfach + Rollbalken + sortiert): Textzeile mit ständig offener Liste im Objektrechteck 309×180, gefüllt mit den .ccn-Dateien des Spielordners (Welcome.ccn, zTEMPz.ccn), wie im Original. Vorher las der Player die Bits wie bei der Listbox (0x10 = „beim Start verborgen“) und zeigte nur den schwarzen Hintergrund.",
+ "frame": 2,
+ "duration": 2.5,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 1.5,
+   "assert": "(() => { const el = document.querySelector('[data-object=\"Combo Box\"]'); if (!el) return false; const b = el.getBoundingClientRect(), c = document.querySelector('#stage').getBoundingClientRect(), k = c.width / document.querySelector('#stage').width; const items = [...el.querySelectorAll('.knp-item')].map((i) => i.textContent); return getComputedStyle(el).display !== 'none' && Math.abs(b.width / k - 309) <= 2 && Math.abs(b.height / k - 180) <= 2 && items.join('|') === 'Welcome.ccn|zTEMPz.ccn'; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   1
+  ]
+ }
+}

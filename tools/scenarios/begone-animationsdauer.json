@@ -1,0 +1,35 @@
+{
+ "dir": "relive-begone",
+ "comment": "Klik & Play, Animationsframe (FLI) mit Anzeigedauer 11 s (u16 @0x3C): im Original läuft die Animation 4,1 s und bleibt bis 11,0 s stehen; Tasten überspringen nicht (Leertaste bei 3 s), ein Mausklick schon (begone2-anzeigedauer). Im Animationsframe zeigt das Original keine Menüleiste, im Spielframe danach schon.",
+ "clock": "ticks",
+ "duration": 12.5,
+ "steps": [
+  {
+   "t": 3,
+   "key": "Space"
+  },
+  {
+   "t": 5,
+   "assert": "__knp.runtime.menu.visible === false"
+  },
+  {
+   "t": 10.5,
+   "assert": "__knp.runtime.frameIndex === 0"
+  },
+  {
+   "t": 11.5,
+   "assert": "__knp.runtime.frameIndex === 1"
+  },
+  {
+   "t": 12,
+   "assert": "__knp.runtime.menu.visible === true"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0,
+   1
+  ],
+  "running": true
+ }
+}

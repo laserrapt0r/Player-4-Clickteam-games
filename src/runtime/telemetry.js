@@ -133,9 +133,14 @@ export const telemetry = {
         type: inst.objectType,
         x1, y1, x2, y2,
       };
-      // page (CSS px) position of the box center, honoring scale/scroll
+      // where to click it: the box centre, or (objects are hit pixel
+      // exactly) the opaque pixel nearest to it; px/py = that point on the
+      // page (CSS px), honoring scale/scroll
+      let c = [(x1 + x2) / 2, (y1 + y2) / 2];
+      try { if (inst.x2 > inst.x1) c = this.runtime.events?.clickPoint?.(inst) || c; } catch { /* centre */ }
+      o.cx = c[0]; o.cy = c[1];
       if (this.frameToClient) {
-        const p = this.frameToClient((x1 + x2) / 2, (y1 + y2) / 2);
+        const p = this.frameToClient(c[0], c[1]);
         o.px = p.x; o.py = p.y;
       }
       out.push(o);

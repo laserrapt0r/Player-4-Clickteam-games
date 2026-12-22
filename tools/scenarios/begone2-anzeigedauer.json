@@ -1,0 +1,43 @@
+{
+ "dir": "relive-begone2",
+ "comment": "Klik & Play: 'logo6' (Animation, Wert 5) dauert 5,0 s (vorher: Animationsende nach 2,8 s); 'marcello' (Wert 10) endet durch Mausklick sofort (Original: Klick überspringt, Tasten nicht).",
+ "clock": "ticks",
+ "duration": 8.5,
+ "steps": [
+  {
+   "t": 4.5,
+   "assert": "__knp.runtime.frameIndex === 0"
+  },
+  {
+   "t": 5.5,
+   "assert": "__knp.runtime.frameIndex === 1"
+  },
+  {
+   "t": 6.5,
+   "key": "Enter"
+  },
+  {
+   "t": 7.2,
+   "assert": "__knp.runtime.frameIndex === 1"
+  },
+  {
+   "t": 7.5,
+   "click": [
+    320,
+    240
+   ]
+  },
+  {
+   "t": 8.0,
+   "assert": "__knp.runtime.frameIndex === 2"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0,
+   1,
+   2
+  ],
+  "running": true
+ }
+}

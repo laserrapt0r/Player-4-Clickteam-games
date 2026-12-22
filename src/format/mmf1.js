@@ -388,14 +388,26 @@ function readFonts(d) {
     let it;
     try { it = readBankItem(r); } catch { break; }
     try {
-      const fr = new ByteReader(it.data);
-      fr.u16(); fr.i32(); fr.skip(8);
-      const f = { height: fr.i32(), width: fr.i32() };
-      fr.i32(); fr.i32();
-      f.weight = fr.i32() || 400;
-      f.italic = fr.byte(); f.underline = fr.byte(); f.strikeOut = fr.byte(); fr.byte();
-      fr.skip(4);
-      f.faceName = fr.ascii(32).replace(/\0.*$/, '') || 'Arial';
+      // Eintrag: u16 Prüfsumme, i32 Referenzen, 8 Bytes, dann die Schrift als
+      // 16-Bit-LOGFONT (wie in TGF/Click & Create: i16 Höhe, Breite,
+      // Escapement, Orientation, Gewicht; je ein Byte kursiv, unterstrichen,
+      // durchgestrichen, Zeichensatz, 3 x Präzision/Qualität, Pitch; Name mit
+      // 32 Zeichen ab Byte 32). Alle MMF-1.x-Dateien des Korpus sind so
+      // gebaut; ein 32-Bit-LOGFONT (Gewicht als i32 ab Byte 30) wird am
+      // gültigen Gewicht erkannt.
+      const d = it.data;
+      const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+      const B = 14;
+      const w32 = d.length >= B + 60 ? dv.getInt32(B + 16, true) : -1;
+      const wide = w32 >= 0 && w32 <= 1000 && w32 % 100 === 0;
+      const f = wide
+        ? { height: dv.getInt32(B, true), width: dv.getInt32(B + 4, true), weight: w32 || 400,
+          italic: d[B + 20], underline: d[B + 21], strikeOut: d[B + 22] }
+        : { height: dv.getInt16(B, true), width: dv.getInt16(B + 2, true), weight: dv.getInt16(B + 8, true) || 400,
+          italic: d[B + 10], underline: d[B + 11], strikeOut: d[B + 12] };
+      const fr = new ByteReader(d);
+      fr.skip(B + (wide ? 28 : 18));
+      f.faceName = fr.ascii(32).replace(/\0[\s\S]*$/, '').trim() || 'Arial';
       fonts.set(it.handle, f);
     } catch { /* */ }
   }

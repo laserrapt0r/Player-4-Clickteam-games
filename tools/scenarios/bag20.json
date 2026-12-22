@@ -1,12 +1,12 @@
 {
  "match": "silkys-MAZE-bag20",
- "comment": "Click & Create (silkys MAZE/bag20, Memories of Bagman): Leertaste x2 -> Level 3 (1280 breit). Romeo (Plattform, Spieler 1) läuft nach rechts; IgnoreControls beim Start gilt nur Spieler 2/4. Vorher stellte sich die im Level platzierte Frage 'GAME OVER' sofort (Auto-Frage gilt nur für Klik & Play) und das beim Start zerstörte 'falling_hero' fiel während seiner Verschwinde-Animation weiter auf den Boden -> Leben weg.",
+ "comment": "Click & Create (silkys MAZE/bag20, Memories of Bagman): Leertaste x2 -> Level 3 (1280 breit). Romeo (Plattform, Spieler 1) läuft nach rechts; IgnoreControls beim Start gilt nur Spieler 2/4. Vorher stellte sich die im Level platzierte Frage 'GAME OVER' sofort (Auto-Frage gilt nur für Klik & Play) und das beim Start zerstörte 'falling_hero' fiel während seiner Verschwinde-Animation weiter auf den Boden -> Leben weg. Rechts erst ab 5,6 s: die Lore ('cart', Pfadpause 30 = 3,0 s in 1/10 s, am Original von TGF/CnC gemessen) fährt 3 s nach Levelstart los und überrollt Romeo sonst von hinten; mit der früheren Annahme 1/50 s war sie schon nach 0,6 s weg.",
  "duration": 7.5,
  "steps": [
   {"t": 1, "key": "Space"},
   {"t": 2, "key": "Space"},
   {"t": 3, "probe": "start"},
-  {"t": 4, "key": "Right", "hold": 2},
+  {"t": 5.6, "key": "Right", "hold": 1.2},
   {"t": 7, "probe": "end"}
  ],
  "expect": {"frames": [2], "livesMin": 5, "objects": {"Romeo": {"moved": true, "xMin": 150}}}

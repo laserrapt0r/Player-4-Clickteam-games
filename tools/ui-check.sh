@@ -28,6 +28,13 @@ cp "$GAMES/South Pong/pong.exe" "$TMPD/Sammlung/South Pong/"
 cp "$GAMES/South Pong/pong.exe" "$TMPD/Sammlung/South Pong/setup.exe"
 cp "$GAMES/Tic-Tac-Cartman/cartman.exe" "$TMPD/Sammlung/Tic-Tac-Cartman/"
 (cd "$TMPD" && zip -qr "$ZIP" Sammlung)
+# Selbstentpacker ohne Spiel: MZ-Stub + Zip mit nur einer Textdatei
+SFX="$OUT/ohne-spiel.exe"
+rm -f "$SFX"
+printf 'nur Text\n' > "$TMPD/liesmich.txt"
+(cd "$TMPD" && zip -q ohne.zip liesmich.txt)
+{ printf 'MZ'; head -c 126 /dev/zero; cat "$TMPD/ohne.zip"; } > "$SFX"
+zip -qA "$SFX" 2>/dev/null || true
 rm -rf "$TMPD"
 
 if [[ "${1:-}" == "--dev" ]]; then
@@ -66,4 +73,4 @@ done
   --cpus 2 --memory 1g --memory-swap 1g --network host \
   -v "$PROJ":/app:ro -v "$OUT":/out -w /app "$NODE_IMAGE" \
   node tools/ui-check.mjs --chrome-port "$CHROME_PORT" --url "$URL" \
-  --corpus "$GAMES" --zip "$ZIP" --out /out
+  --corpus "$GAMES" --zip "$ZIP" --sfx-empty "$SFX" --out /out

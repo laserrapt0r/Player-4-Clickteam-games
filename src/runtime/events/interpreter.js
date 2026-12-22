@@ -860,7 +860,7 @@ export class EventInterpreter {
     if (this.extClickConds.length && input.mouseClicked?.[0]) {
       // extension buttons (KcButton): click on a visible, enabled instance
       for (const e of this.extClickConds) {
-        const hit = this.allOfHandle(e.objectInfo).filter((i) => this.mouseOver(i)
+        const hit = this.allOfHandle(e.objectInfo).filter((i) => i.visible && this.mouseOver(i)
           && i.extDef?.click?.(i, input.mouseX, input.mouseY) !== false);
         if (!hit.length) continue;
         (e.state.pending ??= []).push(...hit);
@@ -1330,9 +1330,48 @@ export class EventInterpreter {
     return x >= zone.x1 && x <= zone.x2 && y >= zone.y1 && y <= zone.y2;
   }
 
+  // Mouse on an object ("user clicks on object", "mouse pointer is over
+  // object"): pixel exact like the original - the point must lie on an
+  // opaque pixel of the object's current image (the same fine mask its
+  // collisions use), not just inside the box. Measured on Cartman Goes
+  // Hunting frame 1: a click on a transparent spot inside the box of the
+  // start button does nothing. Objects with box collisions (flag
+  // "CollisionBox", old formats without fine masks) and objects without an
+  // image (texts, counters, controls) keep the box. A hidden object is hit
+  // like a visible one: Mini-View (tgf/miniview) shows its menu icons with
+  // "mouse pointer is over object" and hides them with the negation, which
+  // only works if the hidden icon still notices the pointer.
   mouseOver(inst) {
     const { mouseX: x, mouseY: y } = this.rt.input;
-    return inst.visible && x >= inst.x1 && x < inst.x2 && y >= inst.y1 && y < inst.y2;
+    if (!(x >= inst.x1 && x < inst.x2 && y >= inst.y1 && y < inst.y2)) return false;
+    const mask = this.collision?.instanceMask?.(inst);
+    if (!mask) return true;
+    const x1 = Math.floor(inst.x1), y1 = Math.floor(inst.y1);
+    // (a scaled or rotated image no longer matches its mask: box)
+    if (mask.width !== Math.floor(inst.x2) - x1 || mask.height !== Math.floor(inst.y2) - y1) return true;
+    const px = Math.floor(x) - x1, py = Math.floor(y) - y1;
+    if (px < 0 || py < 0 || px >= mask.width || py >= mask.height) return false;
+    return mask.data[py * mask.width + px] === 1;
+  }
+
+  // A point of the instance a click will hit (tests, auto drivers): the
+  // box centre, or with a fine mask the opaque pixel nearest to it.
+  clickPoint(inst) {
+    const cx = (inst.x1 + inst.x2) / 2, cy = (inst.y1 + inst.y2) / 2;
+    const mask = this.collision?.instanceMask?.(inst);
+    const x1 = Math.floor(inst.x1), y1 = Math.floor(inst.y1);
+    if (!mask || mask.width !== Math.floor(inst.x2) - x1 || mask.height !== Math.floor(inst.y2) - y1) return [cx, cy];
+    const mx = Math.floor(cx) - x1, my = Math.floor(cy) - y1;
+    if (mask.data[my * mask.width + mx] === 1) return [cx, cy];
+    let best = null, bd = Infinity;
+    for (let y = 0; y < mask.height; y++) {
+      for (let x = 0; x < mask.width; x++) {
+        if (!mask.data[y * mask.width + x]) continue;
+        const d = (x - mx) * (x - mx) + (y - my) * (y - my);
+        if (d < bd) { bd = d; best = [x1 + x + 0.5, y1 + y + 0.5]; }
+      }
+    }
+    return best || [cx, cy];
   }
 
   inZone(inst, zone) {

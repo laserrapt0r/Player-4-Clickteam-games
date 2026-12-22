@@ -10,6 +10,8 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
+import { CORE_FONT_DATA } from './fontmetrics.js';
+
 const imageCache = new WeakMap(); // game -> Map<handle, HTMLCanvasElement>
 
 export function imageCanvas(game, handle) {
@@ -119,8 +121,10 @@ const FONT_MAP = [
   [/^(times new roman|times|tms rmn|roman|ms serif|georgia|book antiqua|garamond|amerigarmnd.*|calisto mt|imprint mt.*|westminster|cezanne|camberic|copperplate gothic.*|bankgothic.*)$/i,
     SERIF],
   [/^(courier new|courier|lucida console|andale mono|amertype.*|ocr ?a.*|ocrb)$/i, MONO],
-  [/^(fixedsys|terminal|system|modern)$/i, '"Fixedsys Excelsior", "Courier New", "Liberation Mono", monospace'],
-  [/^(ms sans serif|microsoft sans serif|ms shell dlg|ms shell dlg 2|small fonts|tahoma|verdana|segoe ui|@?ms p?gothic|mediascape.*)$/i,
+  [/^(fixedsys|terminal|modern)$/i, '"Fixedsys Excelsior", "Courier New", "Liberation Mono", monospace'],
+  // (the Windows bitmap faces "MS Sans Serif"/"Small Fonts" are as narrow as Arial, not as wide as Verdana)
+  [/^(ms sans serif|microsoft sans serif|ms shell dlg|ms shell dlg 2|small fonts|helv)$/i, `Tahoma, ${SANS}`],
+  [/^(tahoma|verdana|segoe ui|@?ms p?gothic|mediascape.*)$/i,
     'Tahoma, Verdana, "DejaVu Sans", "Segoe UI", system-ui, sans-serif'],
   [/^(comic sans ms|lucida handwriting|lucida calligraphy|brush script.*|vladimir script|mistral|kidstuff|alexshand|dom casual.*|curlz mt|beesknees.*|matisse.*|soopafresh|poptics.*|adlib.*|cactus love|candy sniper|caligula.*|cafe noir.*|cain|donald|earth|swiss cheesed)$/i,
     SCRIPT],
@@ -151,12 +155,27 @@ export function logFont(game, handle) {
   return f || DEFAULT_LOGFONT;
 }
 
-// LOGFONT -> { css, size, lineHeight, underline }. A negative height is the
-// character (em) height in pixels, a positive one the cell height including
-// internal leading (~ 1.2 em for usual faces). Overrides from actions
-// (inst.font = {face,size,bold,italic,underline}) win.
+// A font handle without an entry in the font bank (65535 in many converted
+// Klik & Play games): the original draws the Windows "System" font, the
+// bold, wide 16 px bitmap face (cell 13 + 3 px), whatever the object says.
+// Measured on the original under Wine: its text is as wide and as high as
+// Verdana Bold at 14 px ("Click on Kenny To Take Care Of" = 246 px); other
+// stand-ins are stretched to that width (textCell: `stretch`).
+const SYSTEM_FONT = {
+  css: 'bold 14px Verdana, "DejaVu Sans", Tahoma, "Liberation Sans", Arial, sans-serif',
+  size: 14, ascent: 13, descent: 3, probe: 'Click on Kenny To Take Care Of', probeWidth: 246,
+};
+const isSystemFace = (face) => /^system$/i.test(String(face || '').trim());
+
+// LOGFONT -> { css, size, lineHeight, underline, face, bold, italic, system }.
+// A negative height is the character (em) height in pixels, a positive one
+// the cell height including internal leading (~ 1.2 em for usual faces).
+// Overrides from actions (inst.font = {face,size,bold,italic,underline})
+// win. `lineHeight` is only the nominal cell of a face nothing is known
+// about; textCell() gives the real one.
 export function fontSpec(game, handle, override = null) {
   const lf = logFont(game, handle);
+  const noEntry = lf === DEFAULT_LOGFONT && game?.fontBank instanceof Map;
   let size = lf.height < 0 ? -lf.height : lf.height > 0 ? Math.round(lf.height / 1.2) : 13;
   let bold = (lf.weight || 400) >= 600;
   let italic = !!lf.italic;
@@ -169,41 +188,151 @@ export function fontSpec(game, handle, override = null) {
     if (override.italic != null) italic = !!override.italic;
     if (override.underline != null) underline = !!override.underline;
   }
-  size = Math.max(1, size);
+  if (override?.face ? isSystemFace(face) : (noEntry || isSystemFace(face))) {
+    return { css: SYSTEM_FONT.css, size: SYSTEM_FONT.size, lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, underline, face: 'System', bold: true, italic: false, system: true };
+  }
+  size = Math.max(1, Math.round(size));
+  face = String(face || '').trim() || 'Arial';
   const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${fontStack(face)}`;
-  return { css, size, lineHeight: Math.ceil(size * 1.15), underline };
+  return { css, size, lineHeight: Math.ceil(size * 1.15), underline, face, bold, italic, system: false };
 }
 
-// Line box of a text line like a Windows text cell: DrawText puts the cell
-// top at the line top, the baseline tmAscent below it, and steps lines by
-// tmHeight = tmAscent + tmDescent. With a metric-compatible stand-in
-// (Liberation for Arial/Times/Courier) the drawn face's own ascent/descent
-// are those values; with any other substitute the cell keeps the nominal
-// height (`spec.lineHeight`) and the baseline divides it in the drawn face's
-// ascent/descent ratio. Measured at the alphabetic baseline on purpose: what
-// textBaseline 'top' means differs between browsers (Firefox takes an "em
-// ascent" from the font tables, for Arial Black ~1.4 em, which pushed titles
-// half out of their clipped box). Leaves ctx.textBaseline alphabetic.
-export function textCell(ctx, spec, metricSafe = false) {
+// ---------------------------------------------------- Windows line metrics
+
+// tmAscent/tmDescent of a core face as Windows computes them: the VDMX
+// table of the face and style at that pixel size, outside it (and for faces
+// without one, e.g. Arial Black) the rounded usWinAscent/usWinDescent.
+// Data: fontmetrics.js (generated from the fonts by tools/fontmetrics.py).
+const CORE_ALIAS = { helvetica: 'arial', 'arial mt': 'arial', times: 'times new roman', courier: 'courier new' };
+// (not a core font; Liberation Sans Narrow carries its vertical metrics)
+const CORE_EXTRA = { 'arial narrow': { upm: 2048, wa: 1916, wd: 434, s: [null, null, null, null], v: [] } };
+const VDMX_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const vdmxCache = new Map();
+function vdmxTable(packed) {
+  let t = vdmxCache.get(packed);
+  if (t) return t;
+  const [start, a0, d0, seq] = packed;
+  const asc = [a0], desc = [d0];
+  for (let i = 0; i < seq.length; i++) {
+    const v = VDMX_DIGITS.indexOf(seq[i]);
+    asc.push(asc[i] + (v >> 3) - 2);
+    desc.push(desc[i] + (v & 7) - 2);
+  }
+  t = { start, asc, desc };
+  vdmxCache.set(packed, t);
+  return t;
+}
+
+export function coreFontCell(face, size, bold = false, italic = false) {
+  const f = String(face || '').trim().toLowerCase();
+  const key = CORE_ALIAS[f] || f;
+  const d = CORE_FONT_DATA[key] || CORE_EXTRA[key];
+  if (!d) return null;
+  const px = Math.max(1, Math.round(size));
+  const ti = d.s[(bold ? 1 : 0) + (italic ? 2 : 0)];
+  if (ti != null) {
+    const t = vdmxTable(d.v[ti]);
+    const i = px - t.start;
+    if (i >= 0 && i < t.asc.length) return { ascent: t.asc[i], descent: t.desc[i] };
+  }
+  return { ascent: Math.round(d.wa * px / d.upm), descent: Math.round(d.wd * px / d.upm) };
+}
+
+// Is the face itself installed (or aliased by the system to a metric
+// compatible one)? A missing family measures like the generic fallback
+// behind it, so with two different fallbacks an installed face is the one
+// that gives the same width both times.
+const installedCache = new Map();
+export function fontInstalled(ctx, face) {
+  const key = String(face || '').trim().toLowerCase().replace(/["\\]/g, '');
+  if (!key) return false;
+  let v = installedCache.get(key);
+  if (v !== undefined) return v;
+  v = false;
+  try {
+    const prev = ctx.font;
+    const probe = 'mmwwiill10 AaBbGgQq@#';
+    const width = (css) => { ctx.font = css; return ctx.measureText(probe).width; };
+    const m0 = width('64px monospace'), s0 = width('64px serif');
+    const m1 = width(`64px "${key}", monospace`), s1 = width(`64px "${key}", serif`);
+    v = m1 === s1 && (m1 !== m0 || s1 !== s0);
+    ctx.font = prev;
+  } catch { /* no canvas text (headless): treated as not installed */ }
+  installedCache.set(key, v);
+  return v;
+}
+
+// Faces whose usual stand-ins are metric compatible (Liberation/Croscore):
+// same widths and line breaks as the original face even if it is missing.
+const METRIC_SAFE = /^(arial|helvetica|arial mt|times new roman|times|courier new|courier|arial narrow)$/i;
+export function isSubstituteFont(face) {
+  return !METRIC_SAFE.test(String(face || 'Arial').trim());
+}
+
+// Line box of a text line like a Windows text cell: the cell top is the
+// line top, the baseline lies tmAscent below it, lines step by tmHeight =
+// tmAscent + tmDescent (no external leading; measured on the original).
+// Result: { lineHeight, base, descent, exact, stretch }.
+//  - core faces: the Windows values from the table, the same in every
+//    browser (their own font metrics differ: Chrome and Firefox round and
+//    pick the tables differently, and neither knows VDMX);
+//  - another installed face: the browser's ascent/descent of that face;
+//  - a face that is not there (`exact` false, a substitute of different
+//    width is drawn): the nominal cell, divided in the drawn face's
+//    ascent/descent ratio, unless the table knows the real cell.
+// `exact`: the drawn glyphs have the widths of the requested face, so the
+// original's layout rules apply as they are. `stretch`: horizontal factor
+// (System font stand-ins). Measured at the alphabetic baseline on purpose:
+// what textBaseline 'top' means differs between browsers (Firefox takes an
+// "em ascent" from the font tables, for Arial Black ~1.4 em, which pushed
+// titles half out of their box). Leaves ctx.font = spec.css and
+// ctx.textBaseline alphabetic.
+const cellCache = new WeakMap(); // ctx -> Map<css, cell>
+export function textCell(ctx, spec) {
   ctx.textBaseline = 'alphabetic';
+  let cache = cellCache.get(ctx);
+  if (!cache) cellCache.set(ctx, cache = new Map());
+  let cell = cache.get(spec.css);
+  if (!cell) {
+    cell = measureCell(ctx, spec);
+    if (cache.size > 400) cache.clear();
+    cache.set(spec.css, cell);
+  }
+  ctx.font = spec.css;
+  return cell;
+}
+
+function measureCell(ctx, spec) {
+  if (spec.system) {
+    ctx.font = spec.css;
+    const w = ctx.measureText(SYSTEM_FONT.probe).width;
+    let stretch = w > 0 ? SYSTEM_FONT.probeWidth / w : 1;
+    if (Math.abs(stretch - 1) < 0.02) stretch = 1; // Verdana itself
+    return { lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, base: SYSTEM_FONT.ascent, descent: SYSTEM_FONT.descent, exact: true, stretch };
+  }
+  const exact = !isSubstituteFont(spec.face) || fontInstalled(ctx, spec.face);
+  const core = coreFontCell(spec.face, spec.size, spec.bold, spec.italic);
+  if (core) return { lineHeight: core.ascent + core.descent, base: core.ascent, descent: core.descent, exact, stretch: 1, core: true };
+  ctx.font = spec.css;
   const m = ctx.measureText('Hg');
   const a = m.fontBoundingBoxAscent, d = m.fontBoundingBoxDescent;
-  if (!(a > 0) || !(d >= 0)) return { lineHeight: spec.lineHeight, base: Math.round(spec.lineHeight * 0.8), descent: Math.ceil(spec.size * 0.25) };
-  const descent = Math.ceil(d);
-  if (metricSafe) return { lineHeight: Math.max(1, Math.round(a) + Math.round(d)), base: Math.round(a), descent };
-  return { lineHeight: spec.lineHeight, base: Math.round(spec.lineHeight * a / (a + d)), descent };
+  if (!(a > 0) || !(d >= 0)) return { lineHeight: spec.lineHeight, base: Math.round(spec.lineHeight * 0.8), descent: Math.ceil(spec.size * 0.25), exact, stretch: 1 };
+  if (exact) return { lineHeight: Math.max(1, Math.round(a) + Math.round(d)), base: Math.round(a), descent: Math.round(d), exact, stretch: 1 };
+  return { lineHeight: spec.lineHeight, base: Math.round(spec.lineHeight * a / (a + d)), descent: Math.ceil(d), exact, stretch: 1 };
 }
 
-// Word-wrap like DrawText(DT_WORDBREAK): explicit line breaks, then breaks
-// at spaces; a single word wider than the box stays on its own line.
-function wrapLines(ctx, text, maxWidth) {
+// Word wrap like the original (measured under Wine): explicit line breaks,
+// then breaks at spaces and also after "-" and "/"; a single word wider
+// than the box is not split, it stays on its own line (and is cut off at
+// the box edges). `width(s)`: text width in px.
+export function wrapLines(width, text, maxWidth) {
   const out = [];
   for (const raw of String(text).split(/\r\n|\r|\n/)) {
-    if (!(maxWidth > 0) || ctx.measureText(raw).width <= maxWidth) { out.push(raw); continue; }
+    if (!(maxWidth > 0) || width(raw) <= maxWidth) { out.push(raw); continue; }
     let line = '';
-    for (const word of raw.split(/(?<= )/)) {
+    for (const word of raw.split(/(?<=[ \-/])/)) {
       const test = line + word;
-      if (!line || ctx.measureText(test.trimEnd()).width <= maxWidth) line = test;
+      if (!line || width(test.trimEnd()) <= maxWidth) line = test;
       else { out.push(line.trimEnd()); line = word; }
     }
     out.push(line.trimEnd());
@@ -213,66 +342,67 @@ function wrapLines(ctx, text, maxWidth) {
 
 const layoutCache = new WeakMap(); // state object -> {key, lines, squeeze}
 
-// Faces whose usual stand-ins are metric compatible (Liberation/Croscore);
-// any other face is drawn with a substitute of different width.
-const METRIC_SAFE = /^(arial|helvetica|times new roman|times|courier new|courier|arial narrow)$/i;
-export function isSubstituteFont(face) {
-  return !METRIC_SAFE.test(String(face || 'Arial').trim());
-}
-
-// Layout for a box: wrap at the box width; with a substitute font that
-// would need more lines than the box holds (or a word wider than the box),
-// wrap at a wider virtual width instead and squeeze horizontally, which
-// keeps the original line breaks close to what the real font produced.
-function layoutText(ctx, text, w, h, lineHeight, substitute) {
-  let lines = wrapLines(ctx, text, w > 0 ? w : 0);
+// Layout for a box: wrap at the box width. Only with a substitute font (the
+// requested face is neither installed nor metric compatible): if that needs
+// more lines than the box holds for the original face (or a word is wider
+// than the box), wrap at a wider virtual width instead and squeeze
+// horizontally. The author sized the box for the real face; this keeps the
+// line breaks close to what that face produced.
+function layoutText(width, text, w, h, lineHeight, substitute) {
+  let lines = wrapLines(width, text, w > 0 ? w : 0);
   if (!substitute || !(w > 0)) return { lines, squeeze: 1 };
-  const maxLines = Math.max(1, Math.floor((h > 0 ? h : Infinity) / lineHeight));
-  const widest = (ls) => Math.max(0, ...ls.map((l) => ctx.measureText(l).width));
-  const fits = (ls, width) => ls.length <= maxLines && widest(ls) <= width + 0.5;
+  // (a quarter line of tolerance: the nominal cell of an unknown face is a
+  // guess, a 78 px box holds two 41 px lines of a face that really has 39)
+  const maxLines = Math.max(1, Math.floor(((h > 0 ? h : Infinity) + lineHeight / 4) / lineHeight));
+  const widest = (ls) => Math.max(0, ...ls.map((l) => width(l)));
+  const fits = (ls, limit) => ls.length <= maxLines && widest(ls) <= limit + 0.5;
   if (fits(lines, w)) return { lines, squeeze: 1 };
   let lo = 1, hi = 3, best = null;
-  const wideLines = wrapLines(ctx, text, w * hi);
+  const wideLines = wrapLines(width, text, w * hi);
   if (!fits(wideLines, w * hi)) {
-    // even 3x does not fit: squeeze the widest line to the box, clip the rest
+    // even 3x does not fit: squeeze the widest line to the box
     const ls = wideLines.length <= maxLines ? wideLines : lines;
     return { lines: ls, squeeze: Math.max(1 / hi, Math.min(1, w / Math.max(1, widest(ls)))) };
   }
   best = wideLines;
   for (let i = 0; i < 12; i++) {
     const mid = (lo + hi) / 2;
-    const ls = wrapLines(ctx, text, w * mid);
+    const ls = wrapLines(width, text, w * mid);
     if (fits(ls, w * mid)) { hi = mid; best = ls; } else lo = mid;
   }
   lines = best;
   return { lines, squeeze: Math.min(1, w / Math.max(1, widest(lines))) };
 }
 
-// Draw text into the box (x, y, w, h) with paragraph alignment flags.
-// `clip`: text objects are drawn like DrawText into their rectangle,
-// i.e. cut off at the box edges.
+// Draw text into the box (x, y, w, h) with paragraph alignment flags, by
+// the rules of the original (measured under Wine with the real core fonts):
+// wrapped at the box width, placed at the top of the box unless a flag says
+// otherwise, lines tmHeight apart. `clip` (text objects): cut off at the
+// left and right box edges - also on both sides of centred text - but never
+// vertically: lines that do not fit run on below the box.
 export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fontOverride, flags, cacheKey, clip = false }) {
   const spec = fontSpec(game, fontHandle, fontOverride);
-  ctx.font = spec.css;
+  const cell = textCell(ctx, spec);
   ctx.fillStyle = rgb(color, '#000');
-  const otherFace = isSubstituteFont(fontOverride?.face || logFont(game, fontHandle).faceName);
-  const cell = textCell(ctx, spec, !otherFace);
-  const substitute = clip && otherFace;
+  const stretch = cell.stretch || 1;
+  const width = (s) => ctx.measureText(s).width * stretch;
+  const substitute = clip && !cell.exact;
   const key = `${spec.css}|${cell.lineHeight}|${w}|${h}|${substitute}|${text}`;
   let layout;
   const cached = cacheKey ? layoutCache.get(cacheKey) : null;
   if (cached && cached.key === key) layout = cached;
   else {
-    layout = { key, ...layoutText(ctx, text, w, h, cell.lineHeight, substitute) };
+    layout = { key, ...layoutText(width, text, w, h, cell.lineHeight, substitute) };
     if (cacheKey) layoutCache.set(cacheKey, layout);
   }
-  const { lines, squeeze } = layout;
+  const { lines } = layout;
+  const squeeze = layout.squeeze * stretch;
   const f = flags || {};
-  // A box sized for the real face holds tmHeight per line; a taller
-  // stand-in cell is shrunk to that (not below the em height), so the
-  // glyphs stay inside the box instead of losing their descenders.
+  // A box sized for a face nothing is known about holds that face's
+  // tmHeight per line; the nominal cell of the stand-in is shrunk to that
+  // (not below the em height), so that the lines keep their places.
   let { lineHeight, base } = cell;
-  if (otherFace && h > 0 && lines.length * lineHeight > h && lines.length * spec.size <= h) {
+  if (!cell.exact && !cell.core && h > 0 && lines.length * lineHeight > h && lines.length * spec.size <= h) {
     const lh = Math.floor(h / lines.length);
     base = Math.round(base * lh / lineHeight);
     lineHeight = lh;
@@ -283,27 +413,12 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
     if (f.VerticalCenter) ty = y + Math.round((h - total) / 2);
     else if (f.BottomAligned) ty = y + h - total;
   }
-  const clipped = clip && w > 0 && h > 0;
-  if (clipped || squeeze !== 1) {
+  const clipped = clip && w > 0;
+  if (clipped) {
     ctx.save();
-    if (clipped) {
-      // Cut at the box, but whole lines: a line with its middle inside the
-      // box (at least the first one) stays complete with its descenders.
-      // The box was sized for the author's face; a stand-in's different
-      // cell must not chop glyphs in half, while further lines (more text
-      // than the box holds) stay hidden as before.
-      const mid = (i) => ty + i * lineHeight + lineHeight / 2;
-      let first = 0;
-      while (first < lines.length - 1 && mid(first) < y) first++;
-      let last = first;
-      while (last + 1 < lines.length && mid(last + 1) <= y + h) last++;
-      // (nothing of this text lies above its first line: room for accents)
-      const top = first === 0 ? Math.min(y, ty) - Math.ceil(lineHeight / 2) : ty + first * lineHeight;
-      const bottom = Math.max(y + h, ty + (last + 1) * lineHeight + Math.max(0, cell.descent - (lineHeight - base)));
-      ctx.beginPath();
-      ctx.rect(x, top, w, bottom - top);
-      ctx.clip();
-    }
+    ctx.beginPath();
+    ctx.rect(x, ty - 4 * lineHeight, w, total + 8 * lineHeight);
+    ctx.clip();
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -313,8 +428,8 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
     else if (w > 0 && f.RightAligned) { tx = x + w; align = 'right'; }
     ctx.textAlign = align;
     const ly = Math.round(ty + i * lineHeight + base);
-    // horizontal squeeze around the alignment anchor (relative to the
-    // current transform: playfield scroll/scale stay intact)
+    // horizontal squeeze/stretch around the alignment anchor (relative to
+    // the current transform: playfield scroll/scale stay intact)
     const ax = Math.round(tx);
     if (squeeze !== 1) {
       ctx.save();
@@ -336,7 +451,7 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
     }
     if (squeeze !== 1) ctx.restore();
   }
-  if (clipped || squeeze !== 1) ctx.restore();
+  if (clipped) ctx.restore();
   ctx.textAlign = 'left';
 }
 

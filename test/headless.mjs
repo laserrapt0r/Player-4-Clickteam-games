@@ -256,7 +256,7 @@ export function clickTargets(rt) {
       if (quits(e.group)) continue;
       const oi = name === 'ObjectClicked' ? (e.params[1]?.value?.objectInfo ?? e.objectInfo) : e.params[0]?.value?.objectInfo;
       for (const inst of ev.allOfHandle(oi ?? -1)) {
-        if (inst.visible) out.push([(inst.x1 + inst.x2) / 2, (inst.y1 + inst.y2) / 2]);
+        if (inst.visible) out.push(ev.clickPoint(inst));
       }
     }
   }
@@ -339,7 +339,7 @@ export function runHeadless(game, {
         const objs = rt.frameState.allActive().filter((o) => o.visible
           && (s.clickObjects || (o.item.name || '').includes(s.clickObject)));
         const list = s.clickObjects ? objs.slice(0, s.clickObjects) : objs.slice(0, 1);
-        list.forEach((o, i) => pending.push({ t: now + 0.3 * (i + 1), click: [(o.x1 + o.x2) / 2, (o.y1 + o.y2) / 2] }));
+        list.forEach((o, i) => pending.push({ t: now + 0.3 * (i + 1), click: rt.events?.clickPoint?.(o) ?? [(o.x1 + o.x2) / 2, (o.y1 + o.y2) / 2] }));
         pending.sort((a, b) => a.t - b.t);
       } else if (s.clickTargets) {
         // auto driver: click zones/objects the event table reacts to

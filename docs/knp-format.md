@@ -37,7 +37,8 @@ Magie `GAME` (oder `PAME` = geschützt), u16 Version `0x0126`.
 Kopf (absolute Offsets): `char name[80]` @6, `author[80]` @0x56,
 `company[80]` @0xA6, u16 Grafikmodus @0xF6 (3 = 256 Farben, 5 = 16
 Farben, 6 = 15 Bit, wie der Bildmodus der Bänke), u16 Fensterbreite/-höhe
-@0xF8/0xFA, RGB0 Randfarbe @0xFC, u32 Flags @0x100, u16 Steuerungsart[4]
+@0xF8/0xFA, RGB0 Randfarbe @0xFC, u16 Anwendungs-Flags @0x100 (siehe
+„Menüleiste“), u16 Steuerungsart[4]
 @0x108, u16 Tasten[4][6] @0x110 (hoch, runter, links, rechts, Feuer 1,
 Feuer 2), i32 Leben @0x140 (+min/max), i32 Punkte @0x14C (+min/max),
 u32 Offset der Spielpalette @0x158 (zeigt auf die Vorschau-DIB: 40-Byte-
@@ -57,18 +58,30 @@ sonst identisch.
 Offsets relativ zum Framestart: u16 Breite/Höhe @4/6, `char name[32]` @8,
 `password[10]` @0x28, u16 Art @0x32 (1 Level, 2 Bild, 3 FLI/FLC-Animation),
 u16 Nummer @0x34, u32 Datengröße @0x38 (0 = leerer Frame; danach eine
-64×48-Vorschau-DIB), u16 Platzierungsanzahl @0x70, u16 Objektanzahl @0x76,
+64×48-Vorschau-DIB), u16 Anzeigedauer in Sekunden @0x3C (nur Bild-/
+Animationsframes), u16 Platzierungsanzahl @0x70, u16 Objektanzahl @0x76,
 Objekte ab 0x7C.
 
 Bildframes (Art 2) tragen ab 0x78 eine GIF-, PCX- oder BMP-Datei,
 Animationsframes (Art 3) eine Autodesk-FLI/FLC (`u32 size, u16 0xAF11/
-0xAF12, …`). Der Player macht daraus ein Vollbild-Objekt und Events
-„Animation zu Ende → nächster Frame“ bzw. „Taste/Klick → nächster Frame“.
+0xAF12, …`). Der Player macht daraus ein Vollbild-Objekt und Events. Am
+Original gemessen (`tools/wine/knp16`):
+
+- Anzeigedauer N > 0: der Frame endet nach N Sekunden. Eine Animation läuft
+  einmal und bleibt auf dem letzten Bild stehen (begone Frame 1, Wert 11:
+  4,1 s Animation, Wechsel bei 11,0 s; begone2 „logo6“, Wert 5: 5,0 s); ein
+  Bild steht N Sekunden (begone2 „scenec“, Wert 10: Wechsel bei 9,9 s).
+- N = 0: eine Animation endet mit ihrem letzten Bild (seawar Frame 1), ein
+  Bild wartet auf den Klick (galac-Karten; am Original nicht geprüft).
+- Ein Mausklick beendet beide sofort – auch mitten in der Animation. Tasten
+  tun nichts (Leertaste, Return, Esc, Buchstabe; während der Animation, in
+  der Haltezeit und im Bildframe geprüft).
+- Die Menüleiste fehlt in diesen Frames (begone: Frame 1 ohne, Frame 2 mit).
 
 ### Objekte
 
 0x3E-Byte-Kopf: `char name[22]`, u16 ?, RGB0 Farbe 1 @0x18, Farbe 2 @0x1C,
-u16 Füllart @0x20 (Low-Nibble 2 = Verlauf, 0x10 = vertikal), u16 Breite/Höhe
+u16 Füllart @0x20 (siehe „Füllart“), u16 Breite/Höhe
 @0x22/0x24, u8 Typ @0x2A (0 Quick Backdrop, 1 Backdrop, 2 Active, 3 Text,
 4 Frage, 5 Punkte, 6 Leben, 7 Zähler, 0xFF gelöscht = nur Kopf), u8
 Hindernis/Flags @0x2B (Bit 0x08 bei Text/Frage: nicht beim Framestart
@@ -84,6 +97,52 @@ Punkte/Leben – pax zeigt die Schwierigkeit als Punkte von Spieler 3,
 Pong 2000 „Score 2“ von Spieler 2),
 danach das Editor-Symbol als Bildeintrag (24-Byte-Kopf + Daten; fehlt in
 geschützten Dateien).
+
+Füllart (Quick Backdrop im Kopf @0x20, Balkenanzeige im Anzeigeblock; in
+TGF/CnC dasselbe Wort): Low-Nibble 0/1 = einfarbig Farbe 1, 2 = Verlauf
+Farbe 1 → Farbe 2, **von oben nach unten**; mit Bit 0x10 **von links nach
+rechts**. Am Original: LEFTFLY1 (beide Quick Backdrops 0x02: oben → unten),
+3dbounce Frame 2 (0x02: blau oben, cyan unten), CnC „Sword of Darkness“
+Frame 3 (0x12: hellgrau links → dunkelgrau rechts, 0x02: schwarz oben → rot
+unten). Bit 0x20 blendet einen Quick Backdrop in Klik & Play nicht aus
+(3dbounce Frame 1, 0x22, zeigt seinen Verlauf – gerastert statt in Streifen;
+klkaPD 0x30 schwarz); für TGF/CnC nimmt der Player bei 0x20 weiterhin „keine
+Füllung“ an (am Original nicht geprüft). Bit 0x100 (nur bei Balken) ist
+ungeklärt.
+
+Balkenanzeigen (Zähler mit Anzeigeart 2 = senkrecht, 3 = waagrecht): der
+Anzeigeblock ist 14 Byte lang – u16 Anzeigeart, u16 1, RGB0 Farbe 1 @4, RGB0
+Farbe 2 @8, u16 Füllart @12. Waagrechte Balken tragen immer 0x10, der
+Verlauf folgt also der Balkenrichtung. Bit 0x20 kehrt die Füllrichtung um:
+der Ladebalken von 3dbounce Frame 2 (0x22) wächst von oben nach unten, die
+Tankanzeigen von helico (0x100) leeren sich von oben. Am Original: helico
+Frame 2 (Rockets 0,243,227; Tanks gelb; Dammages rot – einfarbig), space
+Frame 2 (rot oben → gelb unten), BAR (Flasche gelb). Der Player gibt Farben,
+Verlauf und Umkehr in der Form der Fusion-Zähler weiter (`counters.shape`,
+`counters.inverse`).
+
+Text: ein Textobjekt hat **eine** Schrift und **eine** Farbe – die des
+ersten Absatzes. Die Sätze der weiteren Absätze tragen nur Füllwerte
+(Schrift 0xFFFF im zweiten, 0 ab dem dritten, Farbe 0,0,128; so in fast
+allen Folgeabsätzen des Korpus) und werden vom Original nicht benutzt (space
+Frame 1: „Press Space to start“ rot und groß wie Absatz 1; helico Frame 2:
+alle Meldungen in der Kursiven von Absatz 1). Bei Frage-Objekten trägt
+Absatz 2 (erste Antwort) Schrift und Farbe aller Antworten. Der Leser
+(`knpParagraphs`) trägt die Werte entsprechend nach.
+
+Pfadbewegung: die Pause eines Knotens zählt **1/10 s** (helico Frame 1: fünf
+Halte mit Wert 10 dauern je 1,0 s; prowler Frame 1: Wert 20, erste Bewegung
+nach 99–100 Ticks). The Games Factory/Click & Create rechnen genauso
+(Komando Kent X2 Frame 2, 32 Bit: Wert 10 = 1,0 s), Fusion 2.5 dagegen in
+1/50 s (Kenny Kong Racing: Werte 10/20/30/40 = Abstände von 0,2 s). Der
+Leser rechnet für K&P und TGF/CnC auf 1/50 s um (MMF 1.x: nicht gemessen,
+unverändert). An Knoten hält die Laufzeit nicht für den Rest des Ticks an:
+sie läuft im selben Tick auf dem nächsten Abschnitt weiter (prowler: das
+Logo kehrt nach 353 px Fall innerhalb des Ticks um). Wo der nächste
+Abschnitt schneller ist, kommt das Original dabei sogar etwas weiter als
+zeitgenau (prowler: ~3 px beim Wechsel 35 → 57, ~9 px bei 36 → 68; „space“
+Frame 1: 0,2 s Vorsprung nach einer Runde von 13,8 s) – das bildet der
+Player nicht nach.
 
 ### Platzierungen
 
@@ -143,6 +202,24 @@ zerstören“; Kirby, War, Shaolin, Bagman parken Objekte ebenso).
 Die alten Laufzeiten begrenzen die Objektanzahl (mind. 300); Spiele
 verlassen sich darauf (Sparky the Dog: Feuerbälle schießen Feuerbälle).
 Der Player begrenzt Erzeugen/Schießen deshalb für alle Altformate.
+
+### Menüleiste
+
+Das Wort @0x100 des Kopfs ist das Flag-Wort der späteren Produkte (TGF/CnC
+an derselben Stelle, Fusion im App-Kopf): 0x100 = Menüleiste, 0x80 = Menü
+nicht anzeigen, 0x200 = maximiert starten, 0x01 = Titelzeile auch maximiert.
+Am Original (Fenstergröße und Bild): BAR 0x0164, Pop, QBRTOLD 0x0560, sushi
+mit Leiste; Cdplay 0x0064, K&PTRIS, faces, space ohne; prowler 0x03E4,
+seawar „nicht anzeigen“. Eine Menüvorlage speichert Klik & Play nicht, die
+Laufzeit zeigt ihr eigenes Menü: **Game** (New game F2, Pause Ctrl+P,
+Players Ctrl+Y, Quit Alt+F4), **Options** (Play samples Ctrl+S, Play musics
+Ctrl+M – beide angehakt –, Hide the menu F8), **Help** (How to play F1,
+About…). TGF/CnC-Dateien ohne Vorlage (Segment 09 leer), aber mit 0x100
+zeigen ebenfalls das Standardmenü ihrer Laufzeit: „Game“ bei The Games
+Factory (Komando Kent X2 0x8301), „Application“ bei Click & Create (South
+Park Master Mind 0x8560); mit Vorlage, aber ohne 0x100 bleibt die Leiste weg
+(SP Mario 0x8480, xmas 0x8482). Code: `menu.js defaultMenuData`,
+`menubar.js menuDisplayed`.
 
 ## Bänke (.img/.snd/.mus/.mtf)
 

@@ -1,7 +1,22 @@
-// Path movement. Port of anaconda's movements/path.py.
-// Steps come from the loader (objects.js readPathMovement): speed,
-// direction, destinationX/Y, cosinus/sinus (1/16384 units, already
-// divided), length, pause, name.
+// Path movement. Port of anaconda's movements/path.py; node handling as in
+// the Clickteam runtime (CMovePath.move/mtMove).
+// Steps come from the loaders (objects.js readPathMovement, tgf.js
+// readOldMovement): speed, direction, destinationX/Y, cosinus/sinus
+// (1/16384 units, already divided), length, pause (1/50 s; the readers of
+// the older formats convert their 1/10 s), name.
+//
+// A tick is a time budget: when a node is reached inside the tick, the
+// unused part of the tick moves the object along the next step at that
+// step's speed (rhMT_VBLCount in the runtime). Recorded ("taped") paths
+// consist of many 1-3 px steps; stopping at every node made them up to
+// 40 % slower than the original (Kenny's Quest frame 2). At a node the
+// object sits exactly on the step's destination (dx/dy), between nodes at
+// start + cos/sin * distance.
+// Klik & Play behaves the same way (per-tick redraw bounds of the original
+// under Wine, prowler frame 1: after the 353 px fall the logo turns round
+// inside the tick, 1 px net, instead of resting on the node); where the
+// next step is faster it even gets a little further than the time-exact
+// carry (about 3 px at 35 -> 57), which is not modelled.
 
 import { MovementPlayer } from './common.js';
 
@@ -23,6 +38,8 @@ export class Path extends MovementPlayer {
     this.paused = false;
     this.goToIndex = null;
     this._pausePending = null;
+    this.doneX = 0;
+    this.doneY = 0;
     if (this.steps.length) this.setStep(0);
     else this.stop();
     this.endX = 0;
@@ -49,18 +66,30 @@ export class Path extends MovementPlayer {
       }
       return;
     }
-    if (this.speed === 0) return;
-    let move = this.getMove();
-    this.distanceLeft -= move;
-    if (this.distanceLeft <= 0) move += this.distanceLeft;
-
-    const ySpeed = this.sinus * move;
-    const xSpeed = this.cosinus * move;
     const parent = this.instance;
-    parent.setPosition(parent.x + xSpeed, parent.y + ySpeed);
-    this.handleCollisions();
+    let budget = 1; // part of this tick still to be moved
+    for (let guard = 0; guard < 512 && budget > 1e-9; guard++) {
+      if (this.speed === 0 || this._pausePending || !this.step || parent.destroying) break;
+      const perTick = this.getMove();
+      if (!(perTick > 0)) break;
+      const want = perTick * budget;
+      const reached = want >= this.distanceLeft - 1e-9;
+      const move = reached ? Math.max(0, this.distanceLeft) : want;
+      budget = reached ? budget - move / perTick : 0;
+      this.distanceLeft -= move;
 
-    if (this.distanceLeft <= 0) {
+      // position inside the step: exact destination at the node
+      const step = this.step;
+      const sign = this.reversed ? -1 : 1;
+      const done = step.length - this.distanceLeft;
+      const tx = reached ? sign * step.destinationX : this.cosinus * done;
+      const ty = reached ? sign * step.destinationY : this.sinus * done;
+      parent.setPosition(parent.x + tx - this.doneX, parent.y + ty - this.doneY);
+      this.doneX = tx;
+      this.doneY = ty;
+      this.handleCollisions();
+      if (!reached) break;
+
       let stepIndex;
       let realIndex;
       if (this.reversed) {
@@ -102,6 +131,12 @@ export class Path extends MovementPlayer {
     this.cosinus *= -1;
     this.sinus *= -1;
     this.distanceLeft = (this.step?.length ?? 0) - this.distanceLeft;
+    // the step now starts at its former destination
+    if (this.step) {
+      const sign = this.reversed ? 1 : -1; // direction before the reversal
+      this.doneX -= sign * this.step.destinationX;
+      this.doneY -= sign * this.step.destinationY;
+    }
   }
 
   unschedule() { this._pausePending = null; }
@@ -135,6 +170,8 @@ export class Path extends MovementPlayer {
     this.stepIndex = index;
     const step = this.step = this.steps[index];
     this.distanceLeft = step.length;
+    this.doneX = 0; // offset from the step's start already applied
+    this.doneY = 0;
     let sinus = step.sinus;
     let cosinus = step.cosinus;
     if (this.reversed) {
@@ -146,7 +183,7 @@ export class Path extends MovementPlayer {
     if (step.pause && !this.paused) {
       this.paused = true;
       this.stop();
-      // pause is stored in 1/50s units
+      // pause in 1/50 s (the runtime counts pause * 20 ms)
       this._pausePending = {
         ticksLeft: Math.max(1, Math.round((step.pause / 50) * (this.rt.frameRate || 50))),
         index,

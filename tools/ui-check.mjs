@@ -1,7 +1,9 @@
 // UI/Eingabe-Check gegen einen laufenden Headless-Chrome (CDP), gestartet
 // von tools/ui-check.sh. Prüft:
 //   - Start der Seite (auch dist/knp-player.html per file://)
-//   - Laden: einzelne EXE, Zip mit mehreren Spielen (Auswahl), Ordner
+//   - Laden: einzelne EXE, Zip mit mehreren Spielen (Auswahl), Ordner,
+//     selbstentpackende EXE mit genau einem Spiel (über die Datei-Eingabe,
+//     der Weg des Nutzers), Archiv ohne Spiel (Meldung in der Oberflächensprache)
 //   - Klickgenauigkeit: CDP-Klicks auf Objektmitten bei verschiedenen
 //     Skalierungen/Fenstergrößen/Vollbild/Scrollposition landen in
 //     Spielfeldkoordinaten im Objekt (input.lastClick)
@@ -11,7 +13,9 @@
 //     Skalierungen, verschoben und im Vollbild; Tippen erreicht das Spiel nicht
 //   - Tastenbelegung (⌨): Knopf öffnet/schließt die Einblendung (auch Esc),
 //     Inhalt für Sonic 3D (Frame 1 wartet auf Feuer 2 = S), Tasten erreichen
-//     das Spiel nicht, solange sie offen ist; danach wieder
+//     das Spiel nicht, solange sie offen ist; danach wieder; Neustart schließt
+//     sie (kein Spiel, das dahinter weiterläuft), die Pause des Nutzers und
+//     die der Einblendung heben sich nicht gegenseitig auf
 //   - Sammlung: Spieleliste und darunter die Frameliste des gewählten Spiels
 //     („Frames of …“), beide auch bei langen Listen sichtbar und scrollbar
 //   - Sprache: automatisch (en-US/de-DE), manueller Wechsel sofort und ohne
@@ -23,13 +27,14 @@
 
 import { writeFile } from 'node:fs/promises';
 
-const opt = { chromePort: 9355, url: '', corpus: '', zip: '', out: '/out' };
+const opt = { chromePort: 9355, url: '', corpus: '', zip: '', sfxEmpty: '', out: '/out' };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i], v = process.argv[i + 1];
   if (a === '--chrome-port') { opt.chromePort = +v; i++; }
   else if (a === '--url') { opt.url = v; i++; }
   else if (a === '--corpus') { opt.corpus = v; i++; } // host path (Chrome reads it)
   else if (a === '--zip') { opt.zip = v; i++; }       // host path of the test zip
+  else if (a === '--sfx-empty') { opt.sfxEmpty = v; i++; } // host path: self-extractor without a game
   else if (a === '--out') { opt.out = v; i++; }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -140,7 +145,7 @@ async function clickAccuracy(label, max = 6) {
     await sleep(60);
     const lc = await evalJs('__knp.runtime && __knp.runtime.input.lastClick');
     if (!lc) { bad.push(`${o.name}: kein Klick`); continue; }
-    const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2;
+    const cx = o.cx ?? (o.x1 + o.x2) / 2, cy = o.cy ?? (o.y1 + o.y2) / 2;
     const err = Math.max(Math.abs(lc.x - cx), Math.abs(lc.y - cy));
     worst = Math.max(worst, err);
     if (lc.x >= o.x1 && lc.x <= o.x2 && lc.y >= o.y1 && lc.y <= o.y2 && err <= 1.5) good++;
@@ -287,6 +292,34 @@ async function main() {
   await screenshot('01-pong');
   const t1 = await evalJs('__knp.ticks'); await sleep(500);
   ok((await evalJs('__knp.ticks')) > t1, 'Ticks laufen weiter');
+
+  // 2b. self-extracting EXE holding exactly one game (tgf/tgfcnc/htflip.exe)
+  // through the file input: the game inside loads as part of the same load.
+  // (The load queue used to wait for itself here: nothing happened and
+  // every later load hung as well; the ?game= test hook bypassed the queue.)
+  const root = opt.corpus.replace(/\/sp\/SPGames_knp\/?$/, '');
+  const isPong = "/pong/i.test(__knp.game?.name || '')";
+  await setFiles('#fileinput', [`${root}/tgf/tgfcnc/htflip.exe`]);
+  ok(await waitFor(`${running} && !!__knp.game && !${isPong}`, 15000),
+    `Selbstentpacker mit genau einem Spiel (htflip.exe) per Datei-Eingabe: „${await evalJs('__knp.game?.name ?? null')}“ läuft`);
+  await setFiles('#fileinput', [pong]);
+  ok(await waitFor(`${running} && ${isPong}`), 'danach lädt die nächste Datei wieder (South Pong)');
+  // 2c. self-extractor without any game: one message, in the UI language
+  if (opt.sfxEmpty) {
+    const lang0 = await evalJs('({ l: __knp.ui.getLang(), k: localStorage.getItem("knp-player-lang") })');
+    for (const [lang, re] of [['en', /^No game file found/], ['de', /wurde keine Spieldatei gefunden/]]) {
+      await evalJs(`__knp.ui.setLang('${lang}')`);
+      await setFiles('#fileinput', [opt.sfxEmpty]);
+      await waitFor('!!__knp.loadError', 8000);
+      await sleep(300);
+      const m = await evalJs('({ shown: document.querySelector("#message span").textContent, tele: __knp.loadError })');
+      ok(re.test(m.shown || '') && re.test(m.tele || ''), `Archiv ohne Spiel, Oberfläche ${lang}: Meldung „${String(m.shown).slice(0, 48)}…“`);
+    }
+    await evalJs(`__knp.ui.setLang('${lang0.l}'); try { ${lang0.k === null ? 'localStorage.removeItem("knp-player-lang")' : `localStorage.setItem("knp-player-lang", "${lang0.k}")`}; } catch {}`);
+    await setFiles('#fileinput', [pong]);
+    ok(await waitFor(`${running} && ${isPong}`), 'nach der Fehlermeldung lädt South Pong wieder');
+  }
+  await sleep(500);
 
   // 3. pause / resume / mute
   await evalJs('__knp.ui.setPaused(true)');
@@ -514,6 +547,28 @@ async function main() {
     const o3 = (await evalJs(ov)).open;
     await click(kb.x, kb.y); await sleep(150);
     ok(o3 && !(await evalJs(ov)).open, 'erneuter Klick auf den Knopf schließt die Einblendung');
+    // overlay open + "restart": the overlay closes, the new runtime runs
+    // with keyboard (it used to run on behind the overlay, input locked)
+    const btn = async (id) => { const b = await evalJs(`(() => { const r = document.querySelector('${id}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`); await click(b.x, b.y); await sleep(200); };
+    const ticking = async () => { const a = await evalJs('__knp.ticks'); await sleep(350); return (await evalJs('__knp.ticks')) > a; };
+    await click(kb.x, kb.y); await sleep(150);
+    await btn('#btn-restart');
+    await waitFor(running);
+    const r1 = await evalJs(`({ open: ${ov}.open, paused: __knp.ui.isPaused(), input: __knp.runtime.input.enabled, frame: __knp.frameIndex })`);
+    ok(!r1.open && !r1.paused && r1.input && r1.frame === 0 && await ticking(), `Neustart bei offener Einblendung schließt sie, das Spiel läuft mit Tastatur (offen ${r1.open}, Pause ${r1.paused}, Eingabe ${r1.input})`);
+    // overlay open, pause button twice, close: not paused; once: the user's pause stays
+    await click(kb.x, kb.y); await sleep(150);
+    await btn('#btn-pause'); await btn('#btn-pause');
+    const p2 = await evalJs('__knp.ui.isPaused()');
+    await click(kb.x, kb.y); await sleep(150);
+    ok(p2 && !(await evalJs('__knp.ui.isPaused()')) && await ticking(), 'Einblendung offen, Pause-Knopf zweimal, schließen: Spiel läuft (hinter der Einblendung blieb es angehalten)');
+    await click(kb.x, kb.y); await sleep(150);
+    await btn('#btn-pause');
+    await click(kb.x, kb.y); await sleep(150);
+    const p3 = await evalJs(`({ paused: __knp.ui.isPaused(), on: document.querySelector('#btn-pause').classList.contains('on'), open: ${ov}.open })`);
+    ok(!p3.open && p3.paused && p3.on && !(await ticking()), 'Einblendung offen, Pause-Knopf einmal, schließen: die Pause des Nutzers bleibt');
+    await btn('#btn-pause');
+    ok(!(await evalJs('__knp.ui.isPaused()')) && await ticking(), 'Pause-Knopf setzt fort');
     // now S reaches the game again: fire 2 -> next screen
     await key('rawKeyDown', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
     await sleep(120);

@@ -79,6 +79,63 @@ export function parseMenu(u8) {
   return { items, accels };
 }
 
+// Gegenstück zu parseMenu im Layout von TGF/CnC: u32 menuSize, Vorlage
+// (4-Byte-Kopf + Einträge), u32 accelSize, ACCEL-Einträge.
+// tops: [[Titel, [[Text, id] | null (Trennlinie), …]], …]; accels:
+// [[vk, id, 'ctrl' | 'alt' | ''], …]
+export function buildMenuData(tops, accels = []) {
+  const bytes = [0, 0, 0, 0];
+  const u16 = (v) => bytes.push(v & 0xff, (v >> 8) & 0xff);
+  const str = (t) => { for (const c of t) u16(c.charCodeAt(0)); u16(0); };
+  tops.forEach(([title, items], ti) => {
+    u16(MF.POPUP | (ti === tops.length - 1 ? MF.END : 0));
+    str(title);
+    items.forEach((it, i) => {
+      u16(i === items.length - 1 ? MF.END : 0);
+      u16(it ? it[1] : 0);
+      str(it ? it[0] : '');
+    });
+  });
+  const out = new Uint8Array(4 + bytes.length + 4 + 8 * accels.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, bytes.length, true);
+  out.set(bytes, 4);
+  let o = 4 + bytes.length;
+  dv.setUint32(o, 8 * accels.length, true);
+  o += 4;
+  accels.forEach(([vk, id, mod], i) => {
+    out[o] = 0x01 | (mod === 'ctrl' ? 0x08 : mod === 'alt' ? 0x10 : 0) | (i === accels.length - 1 ? 0x80 : 0);
+    dv.setUint16(o + 2, vk, true);
+    dv.setUint16(o + 4, id, true);
+    o += 8;
+  });
+  return out;
+}
+
+// Standardmenü der Laufzeit für Spiele ohne gespeicherte Vorlage, deren
+// Kopf trotzdem "Menüleiste" setzt (ids = Standardbefehle, menubar.js).
+// 'knp': Klik & Play, an der Laufzeit abgelesen (BAR unter Wine: Game /
+// Options / Help). 'tgf'/'cnc': The Games Factory zeigt "Game" (Komando
+// Kent X2), Click & Create "Application" (South Park Master Mind); die
+// Einträge sind die der unverändert gespeicherten Vorlagen im Korpus
+// (Sword of Darkness, tlc, lock6).
+export function defaultMenuData(kind) {
+  const options = [['Play &samples\tCtrl+S', 1020], ['Play &musics\tCtrl+M', 1021], null, ['&Hide the menu\tF8', 1022]];
+  const accels = [[80, 1012, 'ctrl'], [89, 1013, 'ctrl'], [83, 1020, 'ctrl'], [77, 1021, 'ctrl'], [112, 1023, ''], [113, 1010, ''], [119, 1022, '']];
+  if (kind === 'knp') {
+    return buildMenuData([
+      ['&Game', [['&New game\tF2', 1010], ['&Pause\tCtrl+P', 1012], null, ['Pla&yers\tCtrl+Y', 1013], null, ['&Quit\tAlt+F4', 1009]]],
+      ['&Options', options],
+      ['&Help', [['&How to play\tF1', 1023], null, ['&About...', 1024]]],
+    ], [...accels, [115, 1009, 'alt']]);
+  }
+  return buildMenuData([
+    [kind === 'tgf' ? '&Game' : '&Application', [['&New\tF2', 1010], null, ['Pass&word', 1011], ['&Pause\tCtrl+P', 1012], ['Pla&yers\tCtrl+Y', 1013], null, ['&Quit', 1009]]],
+    ['&Options', [...options, null, ['&Full Screen\tAlt+Enter', 1025]]],
+    ['&Help', [['&How to use...\tF1', 1023], null, ['&About...', 1024]]],
+  ], [[13, 1025, 'alt'], ...accels]);
+}
+
 // alle wählbaren Einträge (ohne Untermenüs/Trennlinien)
 export function menuCommands(menu) {
   const out = [];

@@ -1,0 +1,10 @@
+3dbounce|14|2:mousemove+277+417+click+1
+K&PTRIS|14|2:keydown+space,3:keyup+space,4:keydown+Right,5:keyup+Right,6:keydown+x,7:keyup+x
+helico|14|3:mousemove+400+330+click+1,5:keydown+Right,7:keyup+Right,7:keydown+space,8:keyup+space,9:keydown+space,10:keyup+space
+space|14|3:keydown+space,4:keyup+space,5:keydown+Up,6:keyup+Up,7:keydown+space,8:keyup+space,9:keydown+Left,10:keyup+Left
+faces|14|3:keydown+Shift_L,4:keyup+Shift_L,6:keydown+Shift_L,7:keyup+Shift_L
+eggies2|14|4:keydown+Shift_L,5:keyup+Shift_L,7:keydown+Right,9:keyup+Right
+laser|14|3:keydown+space,4:keyup+space,6:keydown+Left,7:keyup+Left,8:keydown+space,9:keyup+space
+klkaPD|14|2:keydown+Left,4:keyup+Left,5:keydown+Shift_L,6:keyup+Shift_L,7:keydown+Shift_L,8:keyup+Shift_L
+Pop|14|3:keydown+space,4:keyup+space,6:keydown+Right,8:keyup+Right
+sushi|14|3:mousemove+400+317+click+1

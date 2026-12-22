@@ -134,6 +134,10 @@ class SubApp {
   restart() {
     if (!this.rt) return;
     this.finished = false;
+    // nach stop() (EndSubApplication) ist der eigene Ton freigegeben
+    if (this.rt.audio?.disposed && this.rt.audio !== this.parent.audio) {
+      this.rt.audio = this.parent.createChildAudio?.(this.game) ?? this.parent.audio;
+    }
     this.rt.ended = false;
     this.rt.endOfAppDone = false;
     this.rt.resetPlayers?.();
@@ -178,7 +182,14 @@ class SubApp {
   stop() {
     if (!this.rt) return;
     if (!this.finished) telemetry.note('subapp-end', { file: this.name, game: this.game?.name, ticks: this.rt.tickCount, frame: this.rt.frameIndex, colors: this.colors() });
-    try { this.rt.audio?.stopAll?.(); } catch { /* noop */ }
+    // eigener Ton (createChildAudio): ganz freigeben, sonst bleiben seine
+    // window-Listener (Gesten) und der statechange-Listener am geteilten
+    // AudioContext nach jedem Framewechsel stehen
+    const audio = this.rt.audio;
+    try {
+      if (audio && audio !== this.parent.audio && audio.dispose) audio.dispose();
+      else audio?.stopAll?.();
+    } catch { /* noop */ }
     this.rt.running = false;
     this.rt.ended = true;
     this.finished = true;

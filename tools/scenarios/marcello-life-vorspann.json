@@ -1,0 +1,20 @@
+{
+ "dir": "tgf-MarcelloLife",
+ "comment": "MMF 1.x, Frame 1: Vorspanntext „A / Moco / Entertainment / Production“ (AdLib BT 64 px, rot) ist sichtbar. Die Schriftbank enthält 16-Bit-LOGFONTs; der Parser las die Höhe als i32 (65472 statt -64) und ein unsinniges Gewicht, der Text war unsichtbar.",
+ "frame": 1,
+ "duration": 1.5,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 0.6,
+   "assert": "(() => { const f = __knp.runtime.game.fontBank; const ok = [...f.values()].every((l) => l.height < 0 && l.height > -200 && l.weight >= 100 && l.weight <= 900); return ok; })()"
+  },
+  {
+   "t": 0.7,
+   "assert": "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '').startsWith(\"A\")); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height), H = t.height + 0; const d = g.getImageData(x0, y0, t.width, H).data, row = new Array(H).fill(0); for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) row[(k >> 2) / t.width | 0]++; const lines = []; for (let y = 0; y < H; y++) if (row[y] > 0) { const l = lines[lines.length - 1]; if (l && y - l[1] <= 2) l[1] = y; else lines.push([y, y]); } return lines.length >= 3 && lines.reduce((n, l) => n + l[1] - l[0] + 1, 0) > 120; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

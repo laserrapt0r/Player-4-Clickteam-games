@@ -2,11 +2,16 @@
 //
 // Vorlage aus den Spieldaten (src/format/menu.js). Angezeigt wird sie wie
 // im Original, wenn der App-Kopf "Menüleiste" setzt und nicht "Menü nicht
-// anzeigen" (Fusion/MMF 1.x: Flags 0x100/0x80; TGF/CnC: dasselbe Wort bei
-// 0x100 im Dateikopf, am Korpus erschlossen: SP Mario 0x8480 ohne, Soccer
-// 0x9901 mit Leiste). Tastenkürzel (ACCEL) gelten nur bei angezeigter
-// Leiste und nicht in Eingabefeldern (input.js reicht deren Tasten nicht
-// weiter).
+// anzeigen" (Fusion/MMF 1.x: Flags 0x100/0x80; TGF/CnC und Klik & Play:
+// dasselbe Wort bei 0x100 im Dateikopf, header.menuFlagsWord – am Original
+// unter Wine: SP Mario 0x8480 und xmas 0x8482 ohne, SP Master Mind 0x8560
+// und Komando Kent X2 0x8301 mit Leiste; K&P: BAR 0x0164 mit, Cdplay
+// 0x0064 ohne, prowler 0x03E4 "nicht anzeigen"). Ohne gespeicherte Vorlage
+// liefern die Leser das Standardmenü der Laufzeit (menu.js
+// defaultMenuData). In Bild-/Animationsframes von Klik & Play fehlt die
+// Leiste (begone: Frame 1 ohne, Frame 2 mit) – frameChanged().
+// Tastenkürzel (ACCEL) gelten nur bei angezeigter Leiste und nicht in
+// Eingabefeldern (input.js reicht deren Tasten nicht weiter).
 //
 // Auswahl eines Eintrags (Klick oder Kürzel) wird bis zum nächsten Tick
 // gepuffert und löst dann "Menü gewählt" (MenuSelected, Parameter = id) aus.
@@ -59,6 +64,16 @@ export class MenuState {
   setChecked(id, on) { const s = this.state(id); if (s && s.checked !== on) { s.checked = on; this.version++; } }
   setDisabled(id, off) { const s = this.state(id); if (s && s.disabled !== off) { s.disabled = off; this.version++; } }
   setVisible(on) { on = !!on && !!this.menu; if (this.visible !== on) { this.visible = on; this.version++; } }
+
+  // Framewechsel: Bild- und Animationsframes von Klik & Play (knpKind 2/3)
+  // laufen ohne Menüleiste und ohne deren Kürzel
+  frameChanged(frame) {
+    const media = frame?.knpKind === 2 || frame?.knpKind === 3;
+    if (media === !!this.mediaFrame) return;
+    this.mediaFrame = media;
+    if (media) { this.wasVisible = this.visible; this.wasDisplayable = this.displayable; this.displayable = false; this.setVisible(false); }
+    else { this.displayable = !!this.wasDisplayable; this.setVisible(this.wasVisible); }
+  }
 
   // Klick in der Leiste bzw. Kürzel; gesperrte Einträge tun nichts (Windows)
   select(id) {

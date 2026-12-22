@@ -100,7 +100,10 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   sortiert wenn eingestellt), Datei-/Ordner-/Laufwerkslisten aus dem
   virtuellen Dateisystem (`[ordner]`, `[..]`, `[-c-]`), Listendatei laden/
   speichern, „Doppelklick“/„Auswahl geändert“ nur bei Benutzeraktion.
-  Combo: Klappliste. Eingabefeld: Text, „geändert“, Fokus, Groß-/
+  Combo: Klappliste oder – Typ „einfach“ (ucp) – Textzeile mit ständig
+  offener Liste im Objektrechteck; die Flag-Bits der Combo beginnen mit den
+  drei Typen (einfach, Dropdown, Dropdown-Liste), dann Rollbalken, Sortieren,
+  „beim Start verborgen“ (anders als bei der Listbox). Eingabefeld: Text, „geändert“, Fokus, Groß-/
   Kleinschreibung, Passwort, mehrzeilig, Datei laden/speichern (auch über
   Dateiauswahl bzw. Download), Auswahl ersetzen, Ausschneiden/Kopieren/
   Einfügen, Rückgängig, Position (16-Bit-Aktionen 24–26); Tasten im
@@ -197,7 +200,11 @@ abspielen/anhalten (cotncc).
 
 Leiste oben: Spielen (ausgewählter Frame), Pause/Weiter, Neustart, Ton an/aus,
 Skalierung (ganzzahlig / Fenster füllen / Originalgröße), Vollbild (Esc
-beendet), Tastenbelegung (⌨), Seitenleiste und Protokoll ein/aus, Sprache „DE / EN“. Einstellungen bleiben im Browser
+beendet), Tastenbelegung (⌨), Seitenleiste und Protokoll ein/aus, Sprache „DE / EN“.
+Drei Gründe halten das Spiel unabhängig voneinander an (`pause` in `app.js`):
+der Pause-Knopf, die offene Tastenbelegung und ein verdeckter Tab; es läuft
+erst weiter, wenn keiner mehr gilt. Spielen/Neustart schließen die
+Tastenbelegung. Einstellungen bleiben im Browser
 gespeichert. In schmalen Fenstern zeigen die Knöpfe nur ihr Symbol (Name im
 Tooltip), damit die Leiste einzeilig bleibt (⌨ schon unter 1500 px).
 
@@ -223,8 +230,8 @@ ohne Wirkung (Skip/SkipMonitor), mit `Never`, verneinte Eingaben, Gruppen,
 die inaktiv starten und im Frame nie aktiviert werden. Spielernamen nur bei
 mehr als einem Spieler. `formatControls(game, frame)` liefert die Zeilen in
 der Oberflächensprache. Solange die Einblendung offen ist, pausiert das Spiel
-und `input.enabled` ist aus (Esc, der Knopf oder ein Klick daneben
-schließt sie). Test: `test/controls-info.test.mjs`.
+und `input.enabled` ist aus (Esc, der Knopf, ein Klick daneben oder ein
+(Neu-)Start schließt sie). Test: `test/controls-info.test.mjs`.
 
 ### Sprache (de/en)
 
@@ -265,19 +272,72 @@ Das Canvas hat die Fenstergröße des Spiels. Kleinere Frames werden zentriert
 (Windows-Schriften -> passende Web-Schriften), Counter/Score/Lives zeigen
 Ziffernbilder, Balken oder Animation wie im Original.
 
-Textzeilen werden wie eine Windows-Textzelle gesetzt (`textCell` in
-`render.js`): Grundlinie = Zeilenoberkante + Ascent, bei metrisch
-kompatiblen Ersatzschriften (Liberation für Arial/Times/Courier) Zeilenhöhe =
-Ascent + Descent, sonst die Nennhöhe, geteilt im Verhältnis der gezeichneten
-Schrift. Nie `textBaseline = 'top'` verwenden: Firefox legt „top“ für manche
-Schriften (Arial Black: ~1,4 em) weit über die Glyphen, Titel rutschten
-dadurch halb aus ihrer Box. Textobjekte werden auf ihre Box beschnitten,
-aber zeilenweise: Zeilen, deren Mitte in der Box liegt (mindestens die
-erste), bleiben samt Unterlängen ganz; weitere Zeilen bleiben verborgen.
-Ersatzschriften werden bei Bedarf horizontal gestaucht.
+**Text** folgt den Regeln des Originals, gemessen unter Wine mit den echten
+Kernschriften (`tools/wine`, `drawTextBox`/`textCell`/`wrapLines` in
+`render.js`; Test `test/original.test.mjs`):
+
+- Umbruch an der Boxbreite; Umbruchstellen sind Leerzeichen und zusätzlich
+  die Stelle **nach** „-“ und „/“. Ein zu breites Wort wird nicht getrennt.
+- Vertikal wird **nicht** beschnitten: Zeilen, die nicht in die Box passen,
+  laufen darunter weiter. Horizontal wird an der Box beschnitten, bei
+  zentriertem Text beidseitig.
+- Der Text steht oben in der Box (mittig/unten nur mit dem jeweiligen Flag).
+- Zeilenhöhe = Windows-`tmHeight`, Grundlinie = Zeilenoberkante + `tmAscent`,
+  ohne External Leading. Für die Kernschriften (Arial, Times New Roman,
+  Courier New, Comic Sans MS, Verdana, Georgia, Trebuchet MS, Impact, Arial
+  Black) liegen die Werte als Tabelle bei (`src/runtime/fontmetrics.js`,
+  erzeugt von `tools/fontmetrics.py` aus den VDMX-Tabellen der Schriften: je
+  Schnitt und Pixelgröße eigene Werte, z. B. Arial 16 px = 18, Arial fett
+  16 px = 19, Comic Sans 29 px = 40, Arial Black 16 px = 23). Browser-Metriken
+  taugen dafür nicht: Chrome und Firefox runden und wählen die Tabellen
+  verschieden, VDMX kennt keiner. Für andere installierte Schriften gelten
+  Ascent/Descent der Schrift aus dem Browser. Nie `textBaseline = 'top'`
+  verwenden: Firefox legt „top“ für manche Schriften (Arial Black: ~1,4 em)
+  weit über die Glyphen.
+- Font-Handle ohne Eintrag in der Schriftbank (65535, in vielen umgewandelten
+  Klik-&-Play-Spielen): das Original zeichnet die fette Windows-Systemschrift
+  (Zelle 13 + 3 px). Nachgebildet mit Verdana fett 14 px (gleiche Breite und
+  Höhe wie am Original gemessen); steht Verdana nicht bereit, wird der Ersatz
+  auf dieselbe Breite gestreckt.
+- **Entscheidung zu Ersatzschriften:** Ist die verlangte Schrift verfügbar –
+  installiert (`fontInstalled`: Breitenvergleich gegen zwei generische
+  Familien) oder mit metrisch gleichem Ersatz (Liberation für Arial/Times/
+  Courier/Arial Narrow) –, gelten exakt die Regeln oben, ohne Stauchen. Ist
+  sie es nicht (keine Kernschrift, nicht installiert; auch Comic Sans/Impact/
+  Verdana auf Rechnern ohne sie), bleibt das horizontale Stauchen: gesetzt
+  wird mit so vielen Zeilen, wie die Box für die Originalschrift vorsieht
+  (Boxhöhe / Zeilenhöhe, ein Viertel Zeile Toleranz), bei Bedarf bis auf ein
+  Drittel der Breite gestaucht. Das nähert das Bild an, das der Autor mit
+  seiner Schrift gesehen hat; die Zeilenhöhe kommt auch dann aus der Tabelle,
+  wenn die Schrift eine Kernschrift ist. Hinweis zum Vergleich: Wine ersetzt
+  fehlende Schriften durch eine Arial-ähnliche, dort ist das Original also
+  selbst nicht maßgeblich.
+
+**Frage-Objekt** (`askQuestion`/`drawQuestion` in `runtime.js`): Ein im
+Frame liegendes Frage-Objekt stellt sich beim Framestart selbst, wenn es
+„sichtbar beim Start“ ist (newFlags Bit 3; AWESOME-O Frame 1), sonst erst
+durch die Aktion „Frage stellen“ (Tic-Tac-Cartman). Für TGF/Click-&-Create-
+Dateien gilt das noch nicht, weil deren Parser das Flag nicht liest (Memories
+of Bagman hat es gelöscht). Kasten wie im Original (gemessen an
+Tic-Tac-Cartman, AWESOME-O, South Park Ultra; tq/ta = Zeilenhöhe von Frage
+und Antworten): Fragezeile 3/2·tq mit Rille darunter, Knöpfe 3/2·ta hoch und
+ein Viertel davon auseinander, mindestens 64 (+ 8) breit, Seitenrand
+2 × Abstand + 6; Breite = Fragetext + Fragezeilenhöhe + 14 bzw. was die Knöpfe
+brauchen; linke obere Ecke = Position der Aktion bzw. des Objekts.
+
+**Maus auf Objekt** („Klick auf Objekt“, „Mauszeiger über Objekt“) ist
+pixelgenau wie im Original (Cartman Goes Hunting): es zählt die feine
+Kollisionsmaske des aktuellen Bildes; Objekte mit Box-Kollision und Objekte
+ohne Bild (Texte, Zähler, Steuerelemente) behalten ihr Rechteck. Verborgene
+Objekte bemerken die Maus wie sichtbare (Mini-View blendet seine Menüsymbole
+per „Maus über Objekt“ ein und mit der Verneinung wieder aus). Tests und
+Treiber klicken über `EventInterpreter.clickPoint(inst)` bzw. `cx`/`cy` aus
+`__knp.objects()` auf einen deckenden Pixel.
 
 Test-Hook: `index.html?game=<url>&autoplay=1&frame=N[&scale=int|fill|1][&seed=N][&lang=de|en]` lädt
-Zip/EXE/MFA per fetch und startet optional sofort (Frame 1-basiert);
+Zip/EXE/MFA per fetch – auf demselben Weg wie eine in der Oberfläche gewählte
+Datei (Spielsuche, Lade-Warteschlange) – und startet optional sofort (Frame
+1-basiert);
 `&with=a|b` lädt Nachbardateien mit, `&pick=main|Text` wählt bei mehreren
 Spielen das oberste bzw. das passende.
 `window.__knp` (`src/runtime/telemetry.js`) liefert Frame, Instanzen, gefangene
@@ -353,6 +413,10 @@ node test/apps.test.mjs [/k]             # Menüleiste, Unteranwendung, Programm
                                           # MCI-Status, Ini Plus (sf2, ucp, nepro, pdo, wavedit, scombat)
 node test/controls-info.test.mjs [/k]    # Tastenbelegung aus den Spieldaten (Sonic 3D, South Pong,
                                           # Kenny's Quest, Tic-Tac-Cartman, PacMan, mcad, tote Zeilen)
+node test/original.test.mjs [/k]         # am Original (Wine) gemessene Regeln: Zeilenhöhen der
+                                          # Kernschriften, Umbruch, Systemschrift, MMF-1.x-LOGFONT,
+                                          # Frage-Objekt (Selbststart, Kastenmaße), pixelgenauer
+                                          # Klick, Combo-Box-Typen
 node test/oldformat.test.mjs [/k] [--parse-only] [--seconds S] [filter…]
                                           # TGF/CnC/MMF1-Kandidaten unter tgf/, relive/, silkys/,
                                           # knp/, kgames/ klassifizieren, parsen, jeden Frame anspielen
@@ -383,7 +447,9 @@ sein (beides auch headless, `__knp` = Telemetrie). `"clock": "ticks"`:
 Zeiten in Spielzeit, Tasten gehen tick-genau über
 `RuntimeCore.scheduleInput` – Browser und headless laufen dann gleich,
 unabhängig von der Wanduhr (mousy, hansolor). Gleiches Format für `test/headless.mjs --script`
-und `tools/browser-sweep.sh --scenario /app/tools/scenarios`.
+und `tools/browser-sweep.sh --scenario /app/tools/scenarios`. Hat ein Spiel
+mehrere Szenarien, laufen alle (das erste unter `<spiel>/`, weitere unter
+`<spiel>--<szenariodatei>/`).
 
 ### Browser-Sweep
 
@@ -416,6 +482,59 @@ KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c
 KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c --scenario /app/tools/scenarios
 ```
 
+### Vergleich mit dem Original (Wine)
+
+`tools/wine/` startet die Originale (32-Bit-EXE) unter Wine im Container und
+stellt sie dem Player gegenüber. Einmalig `docker build --build-arg
+WINE_BASE=<wine-image> -t knp-wine tools/wine` (Basis: ein Debian-/Ubuntu-Image
+mit Wine i386 und Xvfb, dazu kommen xdotool/ImageMagick); Läufe
+ohne Netz, als Nutzer, mit CPU-/Speichergrenze, ohne Ton, Windows-Kernschriften
+des Hosts nur lesend eingehängt.
+
+```
+tools/wine/original.sh [--shots "1 8"] [--actions datei] [--client BxH|--offset X,Y] <spielordner> <exe> <aus>
+                                            # Fensterbilder tNN.png (Sekunden ab Fenster) + info.txt
+tools/wine/stapel.sh jobs.tsv <orig>        # viele Spiele (slug, Ordnername, Spielordner, exe), 2 parallel
+tools/browser-sweep.sh --corpus /c --scenario /out/scen   # Player dazu: je Spiel ein Szenario
+                                            # {"dir": …, "steps": [], "duration": 9, "seed": 1} -> t01/t08
+tools/wine/vergleich.py <orig> <player> <aus> [--texte <ordner>] [--zeiten 1,8]
+                                            # vergleich.tsv, paare/*.png, abzug-NN.png
+node tools/wine/texte.mjs <spiel> [frame]   # Textobjekte eines Frames (Box, Schrift, Ausrichtung)
+tools/wine/textboxen.py <orig.png> <player.png> <texte.tsv> <aus.png> [--nur Arial] [--bei x,y]
+                                            # Textboxen nebeneinander + Tintenkasten relativ zur Box
+```
+
+Zeitleiste für `--actions` (Tasten/Klicks per xdotool, zusätzliche Aufnahmen):
+siehe Kopf von `tools/wine/im-container.sh`. Eigenheiten von Wine, die keine
+Player-Fehler sind: mit Menüleiste ist der Client-Bereich 1 px zu niedrig
+(479 statt 480), fehlende Schriften ersetzt Wine wie Windows durch eine
+Arial-ähnliche. CnC/TGF-Programme ohne beiliegende `CNCS32.dll`/`Cncs232.dll`
+starten erst, wenn man die DLL aus einem Nachbarordner dazulegt.
+
+#### 16-Bit-Originale (Klik & Play)
+
+`tools/wine/knp16/` startet die originalen K&P-Spiele (`.gam` mit `KNPG.DLL`
+und `knps.dll`, 16 Bit) unter Wine. Einmalig `docker build --build-arg
+WINE_BASE=<wine-image> -t knp-wine16 tools/wine/knp16`. Wine führt den `timeSetEvent`-Callback der
+K&P-Laufzeit nicht aus, solange der Hauptthread den Win16Mutex hält – das
+Spiel bliebe nach dem ersten Bild stehen; `patch_knps.py` erzeugt deshalb je
+Lauf im Container eine Kopie von `knps.dll`, die beim Lesen des Zeitzählers
+`PeekMessage` aufruft (die Spielgeschwindigkeit stimmt damit: 50 Schritte/s).
+Eine `.gam` ohne eigene EXE läuft mit einer Kopie von `begone.exe`.
+
+```
+tools/wine/knp16/knp16.sh start <aus> GAMES="helico space" [SHOTS="3 8"]   # Startbilder + titel.txt
+tools/wine/knp16/knp16.sh zeitleiste <aus> GAMES=helico N=20 DT=1 [KEYS=…] [CROP=…] [RS=40%]
+tools/wine/knp16/knp16.sh wechsel <aus> GAMES=begone DUR=14 [CROP=400x300+200+150]
+                                            # Zeitpunkte, an denen sich der Ausschnitt ändert
+tools/wine/knp16/knp16.sh eingabe <aus> SPEC=tools/wine/knp16/eingabe-beispiel.txt
+                                            # je Zeile spiel|sekunden|tasten (xdotool)
+```
+
+Zeiten zählen ab Erscheinen des Fensters, Bildschirm 800x600 (Spielfeld
+640x480 liegt bei +80+60, mit Rahmen/Menü etwas tiefer). Höchstens ein
+Container gleichzeitig, wenn Zeiten gemessen werden.
+
 ### UI-/Eingabe-Check
 
 ```
@@ -423,7 +542,9 @@ tools/ui-check.sh          # prüft dist/knp-player.html per file://
 tools/ui-check.sh --dev    # prüft index.html über HTTP
 ```
 
-Lädt Spiele per Datei-Eingabe, Zip mit zwei Spielen (Auswahlliste) und
+Lädt Spiele per Datei-Eingabe (auch eine selbstentpackende EXE mit genau
+einem Spiel, tgf/tgfcnc/htflip.exe, und ein Archiv ohne Spiel: Meldung in der
+Oberflächensprache), Zip mit zwei Spielen (Auswahlliste) und
 Ordner (auch den TGF-Installer-Ordner tgf/mcad: Lage der HTML-Steuerelemente
 in allen Skalierungen, verschoben und im Vollbild, Tippen ins Eingabefeld), klickt per CDP auf Objektmitten bei mehreren Fenstergrößen,
 Skalierungen, im Vollbild, bei zentriertem und bei gescrolltem Frame und
@@ -436,7 +557,8 @@ Spiel anzuhalten, und bleibt nach Neuladen; die Leiste bleibt bei 720–1280 px
 einzeilig (darunter nie mehr Reihen auf Englisch als auf Deutsch), nichts wird
 abgeschnitten. Tastenbelegung: Knopf öffnet/schließt (auch Esc), Sonic 3D
 Frame 1 zeigt „S (Feuer 2)“ -> „nächster Bildschirm“, Tasten erreichen das
-Spiel bei offener Einblendung nicht, danach wieder; Sammlung: Spieleliste und
+Spiel bei offener Einblendung nicht, danach wieder; Neustart schließt sie,
+Pause des Nutzers und Pause der Einblendung heben sich nicht auf; Sammlung: Spieleliste und
 darunter „Frames von …“, auch bei langen Listen in niedrigen Fenstern.
 Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
 
