@@ -737,22 +737,6 @@ export function placementParent(word, keyOf) {
   return { parentType: 2, parentHandle: keyOf(word) };
 }
 
-// Games built with the last Games Factory runtime of the corpus (stand-alone
-// .exe of 279552 bytes before its extension overlay: The Pyro Guy v2,
-// Legends of the Darkstone, Crazy Guys Editor) run without a menu bar on
-// the original under Wine although their header sets "menu bar" (0x100)
-// and not "menu hidden" (0x80) and they store the standard menu: no bar at
-// 1/8/12 s, and F8 ("hide the menu", which toggles the bar in Super Pong,
-// same flags 0x8705 + 0x08) does nothing. The data file does not name the
-// runtime; in the corpus exactly these three files set both header flag
-// bits 0x04 and 0x08 (none of the 86 other TGF/CnC files does), so that
-// pair stands in for the runtime. A correlate, not a proven cause: the
-// stand-alone check ("game has been modified") rejects patched flags and
-// swapped runtimes, so the bits could not be tested one by one.
-function noMenuRuntime(family, flagsWord) {
-  return family === 'tgf' && (flagsWord & 0x0c) === 0x0c;
-}
-
 // ------------------------------------------------------------------- main
 
 const levelKey = (level, index) => ((level + 1) << 16) | (index & 0x7fff);
@@ -821,8 +805,10 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     extensions: readExtensionList(seg(4)),
     // Win32-Menüvorlage (menu.js); ohne gespeicherte Vorlage zeigt die
     // Laufzeit ihr Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt
-    menuData: noMenuRuntime(family, dv.getUint16(0x100, true)) ? null
-      : seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
+    // (offen: The Pyro Guy v2 und Legends of the Darkstone laufen im Original
+    // unter Wine trotz dieses Bits ohne Leiste; die Regel dahinter ist
+    // unbekannt, deshalb gibt es dafür keine Ausnahme)
+    menuData: seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
     warnings: [],
   };
 

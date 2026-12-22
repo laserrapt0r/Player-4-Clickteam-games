@@ -182,11 +182,10 @@ if (!filters.length) {
     for (let i = 0; i < 300 && rt.running && !rt.ended; i++) rt.tick();
     return rt.frameIndex === 1 ? '' : `nach 6 s in Frame ${rt.frameIndex + 1}`;
   });
-  // The Pyro Guy (0x870D) und Legends of the Darkstone (0x8F0E): im Original
-  // keine Menüleiste, F8 blendet auch keine ein; SuddenDeath (0x8F11) mit
+  // Kopf-Flag 0x100: Menüleiste (SuddenDeath, 0x8F11). The Pyro Guy und
+  // Legends of the Darkstone zeigen im Original unter Wine trotz des Flags
+  // keine; die Regel ist offen, der Player macht dafür keine Ausnahme.
   const menuOf = (g) => (g.menuData ? 'Menü' : 'kein Menü');
-  await rule('TGF ohne Menüleiste (Pyro Guy)', 'tgf/tgfcnc/pyro', (g) => (g.menuData ? 'Menü vorhanden' : ''));
-  await rule('TGF ohne Menüleiste (Darkstone)', 'tgf/tgfcnc/lotd', (g) => (g.menuData ? 'Menü vorhanden' : ''));
   await rule('TGF mit Menüleiste (SuddenDeath)', 'tgf/tgfcnc/sdeath', (g) => (menuOf(g) === 'Menü' ? '' : 'kein Menü'));
   // Lazer Lounge (MMF 1.x, Flags 0xA100, kein Menü-Chunk): Standardmenü
   await rule('MMF 1.x Standardmenü', 'tgf/tgfcnc/ll.exe', (g) => {
