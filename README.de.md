@@ -2,7 +2,7 @@
 
 Deutsch · **[English](README.md)**
 
-**▶ Direkt im Browser spielen: [https://laserrapt0r.github.io/player-for-klik-n-play-games/](https://laserrapt0r.github.io/player-for-klik-n-play-games/)**
+**▶ Direkt im Browser spielen: [https://laserrapt0r.github.io/Player-4-Clickteam-games/](https://laserrapt0r.github.io/Player-4-Clickteam-games/)**
 
 Ein **inoffizieller** Player für alte Clickteam-Spiele – *Klik & Play*,
 *The Games Factory*, *Click & Create*, *Multimedia Fusion 1.x* und
@@ -18,7 +18,7 @@ HTML-Datei.
 
 ## Benutzung
 
-1. Player öffnen: die [gehostete Version](https://laserrapt0r.github.io/player-for-klik-n-play-games/) oder
+1. Player öffnen: die [gehostete Version](https://laserrapt0r.github.io/Player-4-Clickteam-games/) oder
    `dist/knp-player.html` aus einem Release – Doppelklick genügt, läuft auch
    offline über `file://`.
 2. Ein Spiel auf das Fenster ziehen oder „Datei wählen“ / „Ordner wählen“:
