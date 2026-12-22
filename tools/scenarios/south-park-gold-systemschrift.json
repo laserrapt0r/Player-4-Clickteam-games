@@ -1,0 +1,23 @@
+{
+ "dir": "South Park Gold",
+ "comment": "Frame 1: vier zentrierte Texte in Systemschrift mit festem Umbruch in 63 px breiten Boxen. Mit den Breiten der Windows-Schrift „System“ passt „Damien's“ (62 px) in die Box: zwei Zeilen direkt untereinander, 16 px Abstand, keine Leerzeile. (Die Leerzeile nach einem zu breiten Wort vor festem Umbruch – unter Wine mit dessen breiterer Ersatzschrift zu sehen – prüft test/original.test.mjs.)",
+ "frame": 1,
+ "duration": 3,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 1.0,
+   "assert": "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '').replace(/\\r?\\n/g, '|') === \"Damien's|Wrath\"); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height), H = 34; const d = g.getImageData(x0, y0, t.width, H).data, row = new Array(H).fill(0); let minX = 1e9, maxX = -1; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) { const px = k >> 2; row[px / t.width | 0]++; minX = Math.min(minX, px % t.width); maxX = Math.max(maxX, px % t.width); } const lines = []; for (let y = 0; y < H; y++) if (row[y] > 0) { const l = lines[lines.length - 1]; if (l && y - l[1] <= 2) l[1] = y; else lines.push([y, y]); } return lines.length === 2 && lines[1][0] - lines[0][0] >= 14 && lines[1][0] - lines[0][0] <= 18 && lines[1][1] < 34; })()"
+  },
+  {
+   "t": 1.2,
+   "assert": "(() => { const c = document.querySelector('#stage'), g = c.getContext('2d'), r = c.getBoundingClientRect(); const inst = __knp.runtime.frameState.instances.find((i) => (i.item?.properties?.text?.paragraphs?.[0]?.value || '').replace(/\\r?\\n/g, '|') === \"Turkey|Terror\"); if (!inst) return false; const t = inst.item.properties.text, col = t.paragraphs[0].color, p = __knp.frameToClient(inst.x, inst.y); const x0 = Math.round((p.x - r.left) * c.width / r.width), y0 = Math.round((p.y - r.top) * c.height / r.height), H = 34; const d = g.getImageData(x0, y0, t.width, H).data, row = new Array(H).fill(0); let minX = 1e9, maxX = -1; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - col.r) + Math.abs(d[k + 1] - col.g) + Math.abs(d[k + 2] - col.b) < 60) { const px = k >> 2; row[px / t.width | 0]++; minX = Math.min(minX, px % t.width); maxX = Math.max(maxX, px % t.width); } const lines = []; for (let y = 0; y < H; y++) if (row[y] > 0) { const l = lines[lines.length - 1]; if (l && y - l[1] <= 2) l[1] = y; else lines.push([y, y]); } return lines.length === 2 && lines[1][1] < 34; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   0
+  ]
+ }
+}

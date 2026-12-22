@@ -508,7 +508,13 @@ export class MidiPlayer {
       const len = Math.floor(this.ctx.sampleRate * 0.5);
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      // own generator: the game's (seedable) Math.random must not advance by
+      // an amount that depends on the audio sample rate
+      let s = 0x2545f491;
+      for (let i = 0; i < len; i++) {
+        s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+        data[i] = (s >>> 0) / 0x80000000 - 1;
+      }
       this.noiseBuf = buf;
     }
     return this.noiseBuf;

@@ -37,6 +37,7 @@ export class Path extends MovementPlayer {
     this.reversed = false;
     this.paused = false;
     this.goToIndex = null;
+    this.turning = false;
     this._pausePending = null;
     this.doneX = 0;
     this.doneY = 0;
@@ -149,8 +150,18 @@ export class Path extends MovementPlayer {
           parent.setPosition(parent.x - this.endX, parent.y - this.endY);
         }
         if (!this.reversed && this.reverseAtEnd) {
+          // Turning round at the end of the path (measured from the blits
+          // of the original under Wine, Kenny Kong Racing frame 1, four
+          // one-step paths with pause 10-40, "reverse" + "loop"): "path
+          // finished" fires here too (its Hide keeps the object hidden on
+          // the way back), and the object turns without waiting - a pause
+          // belongs to the node its step starts from, so a round trip
+          // holds it once (at the start), not twice.
+          this.rt.events?.notifyPathFinished?.(this.instance);
           this.reversed = true;
+          this.turning = true;
           this.setStep(this.stepIndex);
+          this.turning = false;
         } else if (this.loop) {
           this.setStep(0);
         } else {
@@ -180,7 +191,7 @@ export class Path extends MovementPlayer {
     }
     this.sinus = sinus;
     this.cosinus = cosinus;
-    if (step.pause && !this.paused) {
+    if (step.pause && !this.paused && !this.turning) {
       this.paused = true;
       this.stop();
       // pause in 1/50 s (the runtime counts pause * 20 ms)

@@ -1,0 +1,23 @@
+{
+ "match": "Kenny Kong Racing",
+ "comment": "Fusion, Frame 1: fünf Figuren laufen auf einem Ein-Abschnitt-Pfad (Tempo 50, Pause 0-40, 'Umkehren' + 'Schleife') nach rechts; Ereignisse: 'Pfad beendet' -> verbergen, 'Knoten erreicht' -> zeigen. Original unter Wine (Blit-Protokoll, 60 Ticks/s): jede Figur kommt nur von links ins Bild, der Rückweg bleibt verborgen; Satan (980 px, Pause 40) erscheint bei Tick 86 und wieder bei Tick 447/448 = Hin- und Rückweg + EINE Pause. Vorher lief der Rückweg sichtbar und die Pause zählte doppelt (Wiedereintritt 48 Ticks später).",
+ "frame": 1,
+ "clock": "ticks",
+ "duration": 8,
+ "steps": [
+  {
+   "t": 4.0,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.item?.name === \"Satan\")?.visible === false"
+  },
+  {
+   "t": 7.6,
+   "assert": "(() => { const s = __knp.runtime.frameState.instances.find((i) => i.item?.name === \"Satan\"); return s?.visible === true && s.x > -60 && s.x < 120; })()"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

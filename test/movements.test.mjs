@@ -300,6 +300,37 @@ function ballArena(events) {
     `taped ${tapedAt7}/${tapedAt8} bounce ${bounceY.toFixed(2)} paused ${pausedAt2}/${pausedAt7}/${pausedAt8}`);
 }
 
+// --- (c3) path with "reverse at end": one pause per round trip, "path finished"
+// at the far end (original under Wine, Kenny Kong Racing frame 1: a 788 px
+// step at speed 50 with pause 10 comes round every 265 ticks at 60/s =
+// 2 * 126 ticks + one pause of 12 ticks, hidden on the way back by the
+// "path finished" event)
+{
+  let finished = 0;
+  let nodes = 0;
+  const rt = makeRt({ notifyPathFinished: () => { finished++; }, notifyNodeReached: () => { nodes++; } });
+  rt.frameRate = 60;
+  const obj = makeActive(rt, 0, 0, 16, 16, {
+    type: 5, player: 1, movingAtStart: 1, directionAtStart: 0,
+    data: { minimumSpeed: 0, maximumSpeed: 100, loop: 1, repositionAtEnd: 0, reverseAtEnd: 1,
+      steps: [{ flags: 0, speed: 50, direction: 0, destinationX: 788, destinationY: 0,
+        cosinus: 1, sinus: 0, length: 788, pause: 10, name: null }] },
+  });
+  const leave = []; // ticks at which the object leaves the start node
+  let finishedAtFirstTurn = -1;
+  let prev = obj.x;
+  for (let t = 1; t <= 600; t++) {
+    tick(rt);
+    if (prev === 0 && obj.x > 0) leave.push(t);
+    if (finishedAtFirstTurn < 0 && obj.x < prev) finishedAtFirstTurn = finished;
+    prev = obj.x;
+  }
+  const period = leave[1] - leave[0];
+  const ok = leave.length >= 2 && Math.abs(period - 265) <= 1 && finishedAtFirstTurn === 1 && nodes >= 1;
+  report('(c3) reversing path: one pause per round trip, path finished at the far end', ok,
+    `period=${period} ticks (original 265) finished@turn=${finishedAtFirstTurn} nodes=${nodes}`);
+}
+
 // --- (d) platform gravity + landing + jump -----------------------------------
 
 function platformScene(events) {

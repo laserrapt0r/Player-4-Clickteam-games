@@ -311,9 +311,20 @@ Kernschriften (`tools/wine`, `drawTextBox`/`textCell`/`wrapLines` in
   weit über die Glyphen.
 - Font-Handle ohne Eintrag in der Schriftbank (65535, in vielen umgewandelten
   Klik-&-Play-Spielen): das Original zeichnet die fette Windows-Systemschrift
-  (Zelle 13 + 3 px). Nachgebildet mit Verdana fett 14 px (gleiche Breite und
-  Höhe wie am Original gemessen); steht Verdana nicht bereit, wird der Ersatz
-  auf dieselbe Breite gestreckt.
+  (Zelle 13 + 3 px). Breiten aus `SYSTEM_FONT_WIDTHS` (Wines Nachbau
+  `vgasys.fon` der Windows-Schrift; „Click on Kenny To Take Care Of“ =
+  203 px), gezeichnet mit Arial fett 13 px, bei abweichendem Ersatz auf diese
+  Breite gestreckt. Die Einzelbreiten sind nicht an echtem Windows gemessen.
+  Ein Wine ohne das Paket `fonts-wine` ersetzt die Systemschrift durch eine
+  gestreckte Arial fett (252 px) und taugt dafür nicht als Referenz; die
+  Dockerfiles unter `tools/wine` installieren das Paket deshalb.
+- Zeichenbreiten für Umbruch und Zeilenlage: GDI-Breiten aller Schnitte der
+  Kernschriften für 4–300 px (`tools/fontmetrics.py`), darüber linear
+  gerundet; gegen `GetCharWidth32` unter Wine (Interpreter 35) geprüft, 40
+  Einzelzeichen von rund 2 Millionen weichen ab.
+- Ein Wort, das breiter ist als die Box, direkt vor einem festen Umbruch:
+  danach folgt eine Leerzeile (South Park Gold Frame 1, vier Stellen; dort
+  auch der zweite Beleg für den beidseitigen horizontalen Beschnitt).
 - **Entscheidung zu Ersatzschriften:** Ist die verlangte Schrift verfügbar –
   installiert (`fontInstalled`: Breitenvergleich gegen zwei generische
   Familien) oder mit metrisch gleichem Ersatz (Liberation für Arial/Times/
@@ -570,6 +581,30 @@ Zeiten zählen ab Erscheinen des Fensters, Bildschirm 800x600 (Spielfeld
 640x480 liegt bei +80+60, mit Rahmen/Menü etwas tiefer). Höchstens ein
 Container gleichzeitig, wenn Zeiten gemessen werden.
 
+#### Ton des Originals
+
+`tools/wine/ton/` misst, was das Original wann abspielt: Wine läuft im
+Container mit einer PulseAudio-Null-Senke (kein Tongerät, auf dem Rechner ist
+nichts zu hören). Einmalig je Basis-Image bauen, dann messen:
+
+```
+docker build --build-arg WINE_BASE=knp-wine   -t knp-ton   tools/wine/ton
+docker build --build-arg WINE_BASE=knp-wine16 -t knp-ton16 tools/wine/ton
+tools/wine/ton/ton.sh [--dauer S] [--actions datei] <spielordner> <exe> <aus>
+tools/wine/ton/ton.sh --knp16 [...] <ordner> <stamm> <aus>
+node tools/wine/ton/player.mjs <spiel> <szenario.json> [--wine]   # Player-Protokoll bzw. Zeitleiste
+```
+
+Ausgabe: `ereignisse.tsv` (Start/Stopp je Sample mit Zeit, Abtastrate, Bits,
+Lautstärke, Laufzeit; MCI-Befehle der Musik) und `einsaetze.tsv` (hörbare
+Abschnitte des Mitschnitts); die Aufnahme selbst wird gelöscht
+(`KNP_TON_WAV=1` behält sie). Der Player schreibt dasselbe als
+`__knp.audio.protokoll` (auch in `report.json` des Sweeps). Grenzen:
+Samplenamen sind nur über Format und Länge zuzuordnen; Musikklang, -schleife
+und -ende sind nicht messbar, weil Wine keinen MIDI-Synthesizer hat. Ein
+Musik- oder Samplestart kann das Original unter Wine 0,4–1,1 s anhalten –
+Zeiten über solche Stellen hinweg abschnittsweise ausrichten.
+
 ### UI-/Eingabe-Check
 
 ```
@@ -596,6 +631,110 @@ Spiel bei offener Einblendung nicht, danach wieder; Neustart schließt sie,
 Pause des Nutzers und Pause der Einblendung heben sich nicht auf; Sammlung: Spieleliste und
 darunter „Frames von …“, auch bei langen Listen in niedrigen Fenstern.
 Ausgabe/Screenshots in `KNP_UI_OUT` (Standard `/tmp/knp-ui-check`).
+
+### Firefox
+
+Dieselben Prüfungen laufen mit dem Schalter `--firefox` in einem echten
+Firefox (headless), ferngesteuert über WebDriver BiDi:
+
+```
+tools/ui-check.sh --firefox                 # dist/knp-player.html per file://
+tools/browser-sweep.sh --firefox …          # alle Sweep-Optionen, z. B.
+KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --firefox --corpus /c --scenario /app/tools/scenarios
+```
+
+Firefox und `geckodriver` laufen in einem Container
+(`tools/firefox/container.sh`): ohne Netz (`--network none`), ohne Tongerät,
+als Nutzer, mit `--cpus 2 --memory 2g --memory-swap 2g --shm-size 1g`. Der
+Node-Container mit dem Treiber (und beim Sweep dem Testserver) hängt sich in
+denselben Netz-Namensraum; beide sprechen nur über `127.0.0.1` miteinander,
+auf dem Host wird kein Port geöffnet. Das Firefox des Hosts und seine Profile
+werden nicht benutzt (Profil in `/tmp` des Containers).
+
+Image: jedes mit `firefox` und `geckodriver` im `PATH`, Standard
+`selenium/standalone-firefox:latest` (`docker pull`), anderes per
+`FIREFOX_IMAGE=…`; ein eigener Bau ist nicht nötig, weil nur diese beiden
+Programme gestartet werden (`--entrypoint`). Die Schriften des Hosts
+(`KNP_FONTS`, Standard `/usr/share/fonts`, dazu `/etc/fonts`) werden nur
+lesend eingehängt, damit Firefox dieselben Schriften findet wie der Chrome
+des Hosts; `KNP_FONTS=none` nimmt die des Images. Weitere Umgebung:
+`WEBDRIVER_PORT` (4444), `FIREFOX_CPUS`, `FIREFOX_MEMORY`.
+
+Aufbau: `tools/ui-check.mjs` und `tools/browser-sweep.mjs` rufen den Browser
+nur über eine kleine Treiber-Schicht auf (Seite laden, Skript auswerten,
+Tasten, Maus, Datei hochladen, Bildschirmfoto, Fenstergröße, Konsolenfehler);
+für Chrome steckt dahinter das DevTools-Protokoll wie bisher, für Firefox
+`tools/firefox/bidi.mjs` (Sitzung über HTTP, alles Weitere über den
+BiDi-WebSocket; keine npm-Pakete). Den WebSocket spricht `bidi.mjs` selbst
+(kleiner Client auf `node:net`), nicht über das eingebaute `WebSocket` von
+Node: dem gehen in Node 22 nach 4096 gesendeten Nachrichten je Prozess die
+Masken aus, Firefox trennt dann die Verbindung (Code 1006) und jede neue aus
+demselben Prozess – ein Sweep sendet so viele Befehle in wenigen Minuten.
+Tasten und Mausklicks sind in Firefox
+echte Eingaben (`input.performActions`): Firefox bildet `code`/`key` selbst,
+die Tastentabelle des UI-Checks (87 Tasten -> VK-Code, in beiden Browsern)
+prüft das.
+
+Grenzen des Firefox-Laufs:
+
+- Einen Ordner kann WebDriver nicht in eine Datei-Eingabe legen. Die
+  Ordner-Prüfungen des UI-Checks geben deshalb die Dateien des Ordners einzeln
+  hinein (ohne `webkitRelativePath`); Ordner per Ziehen und der
+  Ordner-Dialog selbst sind nicht abgedeckt.
+- CapsLock, NumLock und Rollen gibt es in WebDriver nicht.
+- Kein `--dev` beim UI-Check (index.html über HTTP prüft der Sweep), kein
+  Absturz-Ereignis (ein abgestürzter Tab erscheint als `hung`).
+- Ein Spiel zur Zeit (`--jobs` wird auf 1 gesetzt), jedes in einem neuen Tab
+  im Vordergrund mit eigenem Container-Kontext (`localStorage` getrennt). Ein
+  Tab im Hintergrund bekäme keine Animationsbilder, und ein zweites Fenster
+  hilft nicht: Headless-Firefox setzt nur ein Fenster zusammen, die
+  Canvas-Bilder einer Seite in einem weiteren stauen sich in deren
+  Inhaltsprozess (rund 100 MB je Sekunde, bis die Speichergrenze ihn beendet).
+  Ein voller Szenario-Lauf dauert so etwa doppelt so lang wie in Chrome mit
+  `--jobs 2`.
+- Antwortet Firefox nicht mehr (Verbindung weg, Zeitüberschreitung beim
+  Öffnen eines Tabs), beginnt der Sweep eine neue Sitzung und macht mit dem
+  nächsten Spiel weiter; das betroffene Spiel steht als `hung` oder
+  `harness-error` im Bericht.
+- Szenarien nach Wanduhr können anders ausgehen als in Chrome (Laden dauert
+  im Container mit 2 CPUs länger), solche mit `"clock": "ticks"` nicht –
+  solange nichts außerhalb der Spiellogik Zufallszahlen aus `Math.random`
+  zieht (der Abtastrate nach: Firefox ohne Tongerät 44100 Hz, Chrome auf dem
+  Host meist 48000 Hz).
+- Ton: ohne Tongerät läuft der `AudioContext` trotzdem (Zeit läuft, Sounds
+  werden dekodiert und gestartet); gehört wird nichts.
+
+#### Bildvergleich Chrome gegen Firefox
+
+```
+KNP_SWEEP_OUT=/tmp/knp-cr tools/browser-sweep.sh --seed 1 --freeze 100,250 [--corpus /c] [spiel…]
+KNP_SWEEP_OUT=/tmp/knp-ff tools/browser-sweep.sh --firefox --seed 1 --freeze 100,250 [--corpus /c] [spiel…]
+tools/firefox-vergleich.sh /tmp/knp-cr /tmp/knp-ff /tmp/knp-vergleich [--schwelle 32] [--nachbar 1] [--paare 60] [--muster canvas]
+```
+
+`--freeze N[,M…]` hält das Spiel selbst bei diesen Ticks seit Start an (ohne
+Eingaben; mit `--scenario` laufen die Tasten von `"clock": "ticks"`-Szenarien
+tick-genau mit) und speichert je ein Bild der Seite (`tick-NNNN.png`: Canvas
+samt Menüleiste und HTML-Steuerelementen, Fenster in beiden Browsern
+1280x800) und des Canvas allein (`tick-NNNN-canvas.png`). Mit `--seed` ist
+der Spielzustand an einem Tick in beiden Browsern derselbe; was dann noch
+abweicht, ist Darstellung. `tools/firefox-vergleich.sh` vergleicht
+gleichnamige Bilder Pixel für Pixel (`vergleich.tsv`, nach Anteil
+abweichender Pixel sortiert; `paare/`: A | B | Abweichung in Rot). Ein Pixel
+zählt nur, wenn auch im Umkreis von `--nachbar` Pixeln (Standard 1) des
+anderen Bildes keines passt: anders geglättete Schriftkanten (Chrome glättet
+farbig, Firefox headless in Graustufen) fallen so heraus, verschobener, anders
+umbrochener oder abgeschnittener Text nicht.
+
+Was nach dem Vergleich bleibt und nicht am Player liegt: Schriftkanten und
+Hinting (einzelne Pixel, Text bis 1 px höher oder tiefer), die Lage eines
+Fensters mit ungerader Breite (halbe Pixel runden die Browser verschieden),
+und die Bildlaufleisten der Listen und Eingabefelder: die Windows-Leisten
+entstehen über `::-webkit-scrollbar`, das Firefox nicht kennt – dort
+erscheinen die Leisten des Systems (unter Linux meist aufliegend, ohne die
+16 px Platz). Was am Player lag, steht im Kommentar an der Stelle
+(`widgets.js`: Kantenfarben statt `inset`/`outset`, feste Zeilenhöhe in
+`cssFont`).
 
 ## Referenzen
 

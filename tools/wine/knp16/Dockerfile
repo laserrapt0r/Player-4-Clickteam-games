@@ -8,7 +8,7 @@ FROM ${WINE_BASE}
 USER root
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      xdotool x11-apps x11-utils x11-xserver-utils imagemagick \
+      xdotool x11-apps x11-utils x11-xserver-utils imagemagick fonts-wine \
  && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/tpl && chown 1000:1000 /opt/tpl
 USER 1000:1000

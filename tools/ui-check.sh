@@ -4,9 +4,12 @@
 #
 #   tools/ui-check.sh            # prüft dist/knp-player.html per file://
 #   tools/ui-check.sh --dev      # prüft index.html über einen kleinen HTTP-Server
+#   tools/ui-check.sh --firefox  # dieselben Prüfungen in Firefox (Container,
+#                                # tools/firefox/container.sh), dist per file://
 #
 # Umgebung: KNP_KORPUS, KNP_UI_OUT (Standard /tmp/knp-ui-check), CHROME_PORT
-# (9355), HTTP_PORT (8795, nur --dev), NODE_IMAGE.
+# (9355), HTTP_PORT (8795, nur --dev), NODE_IMAGE; für --firefox außerdem
+# FIREFOX_IMAGE, WEBDRIVER_PORT, KNP_FONTS (siehe tools/firefox/container.sh).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/docker.sh"
 
@@ -37,7 +40,34 @@ printf 'nur Text\n' > "$TMPD/liesmich.txt"
 zip -qA "$SFX" 2>/dev/null || true
 rm -rf "$TMPD"
 
-if [[ "${1:-}" == "--dev" ]]; then
+DEV=0
+FIREFOX=0
+for a in "$@"; do
+  case "$a" in
+    --dev) DEV=1 ;;
+    --firefox) FIREFOX=1 ;;
+    *) echo "unbekanntes Argument: $a" >&2; exit 2 ;;
+  esac
+done
+
+if ((FIREFOX)); then
+  # Firefox und Node im Container, gemeinsamer Netz-Namensraum ohne Außennetz;
+  # Projekt unter /app, Korpus unter /k, Testdateien unter /out
+  ((DEV)) && { echo "--dev gibt es mit --firefox nicht (index.html über HTTP prüft tools/browser-sweep.sh --firefox)" >&2; exit 2; }
+  [[ -f "$PROJ/dist/knp-player.html" ]] || "$PROJ/tools/build.sh"
+  source "$PROJ/tools/firefox/container.sh"
+  trap firefox_stop EXIT INT TERM
+  firefox_start -v "$PROJ":/app:ro -v "$KORPUS":/k:ro -v "$OUT":/out:ro
+  "${DOCKER_CMD[@]}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    --cpus 2 --memory 1g --memory-swap 1g --network "container:$FF_NAME" \
+    -v "$PROJ":/app:ro -v "$KORPUS":/k:ro -v "$OUT":/out -w /app "$NODE_IMAGE" \
+    node tools/ui-check.mjs --firefox --webdriver-port "$WEBDRIVER_PORT" \
+    --url file:///app/dist/knp-player.html --corpus /k/sp/SPGames_knp \
+    --zip /out/zwei-spiele.zip --sfx-empty /out/ohne-spiel.exe --out /out
+  exit
+fi
+
+if ((DEV)); then
   URL="http://127.0.0.1:$HTTP_PORT/index.html"
   python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$PROJ" >/dev/null 2>&1 &
   HTTP_PID=$!

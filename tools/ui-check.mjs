@@ -1,5 +1,8 @@
-// UI/Eingabe-Check gegen einen laufenden Headless-Chrome (CDP), gestartet
-// von tools/ui-check.sh. Prüft:
+// UI/Eingabe-Check gegen einen laufenden Headless-Chrome (CDP) oder – mit
+// --firefox – gegen Firefox (WebDriver BiDi, tools/firefox/bidi.mjs), gestartet
+// von tools/ui-check.sh. Alle Prüfungen gehen über dieselbe kleine
+// Treiber-Schicht (`drv`: Seite laden, Skript auswerten, Tasten, Maus, Datei
+// hochladen, Bildschirmfoto). Prüft:
 //   - Start der Seite (auch dist/knp-player.html per file://)
 //   - Laden: einzelne EXE, Zip mit mehreren Spielen (Auswahl), Ordner,
 //     selbstentpackende EXE mit genau einem Spiel (über die Datei-Eingabe,
@@ -25,9 +28,10 @@
 //     offener AudioContext) – sonst zeichnen alte Runtimes mit und es flackert
 // Ausgabe: Zeilen "OK"/"FEHLER" + Screenshots in --out; Exit-Code 1 bei Fehlern.
 
-import { writeFile } from 'node:fs/promises';
+import { writeFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
-const opt = { chromePort: 9355, url: '', corpus: '', zip: '', sfxEmpty: '', out: '/out' };
+const opt = { chromePort: 9355, url: '', corpus: '', zip: '', sfxEmpty: '', out: '/out', firefox: false, webdriverPort: 4444 };
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i], v = process.argv[i + 1];
   if (a === '--chrome-port') { opt.chromePort = +v; i++; }
@@ -36,7 +40,10 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (a === '--zip') { opt.zip = v; i++; }       // host path of the test zip
   else if (a === '--sfx-empty') { opt.sfxEmpty = v; i++; } // host path: self-extractor without a game
   else if (a === '--out') { opt.out = v; i++; }
+  else if (a === '--firefox') opt.firefox = true;
+  else if (a === '--webdriver-port') { opt.webdriverPort = +v; i++; }
 }
+const browserName = opt.firefox ? 'Firefox' : 'Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 const ok = (cond, msg) => {
@@ -75,13 +82,96 @@ class CDP {
   }
 }
 
-let cdp, sid;
-const send = (m, p) => cdp.send(m, p, sid);
-async function evalJs(expression) {
-  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-  return r.result.value;
+// ------------------------------------------------------------- Treiber
+// Chrome: ein Target über CDP. Tasten als { key, code, vk[, text] }.
+async function chromeDriver() {
+  const v = await (await fetch(`http://127.0.0.1:${opt.chromePort}/json/version`)).json();
+  const cdp = new CDP(v.webSocketDebuggerUrl);
+  await cdp.open();
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const send = (m, p) => cdp.send(m, p, sid);
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('DOM.enable');
+  const keyParams = (k) => ({ key: k.key, code: k.code, ...(k.vk ? { windowsVirtualKeyCode: k.vk } : {}) });
+  return {
+    exceptions: cdp.events,
+    navigate: (url) => send('Page.navigate', { url }),
+    reload: () => send('Page.reload', {}),
+    preload: (source) => send('Page.addScriptToEvaluateOnNewDocument', { source }),
+    async eval(expression) {
+      const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+      return r.result.value;
+    },
+    async click(x, y, button = 'left') {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
+      await sleep(30);
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
+    },
+    keyDown: (k) => send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...keyParams(k), ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) }),
+    keyUp: (k) => send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyParams(k) }),
+    async screenshot() {
+      const r = await send('Page.captureScreenshot', { format: 'png' });
+      return Buffer.from(r.data, 'base64');
+    },
+    async setFiles(selector, files) {
+      const { root } = await send('DOM.getDocument', { depth: 0 });
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      await send('DOM.setFileInputFiles', { nodeId, files });
+    },
+    viewport: (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }),
+    async locale(locale) {
+      const { userAgent } = await cdp.send('Browser.getVersion');
+      await send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: `${locale},${locale.split('-')[0]}` });
+      await send('Emulation.setLocaleOverride', { locale: '' }).catch(() => {});
+      await send('Emulation.setLocaleOverride', { locale }).catch((e) => console.log(`  (setLocaleOverride: ${e.message})`));
+    },
+    close: () => cdp.send('Target.closeTarget', { targetId }),
+  };
 }
+
+// Firefox: das Startfenster über WebDriver BiDi. Einen Ordner kann BiDi nicht
+// in eine Datei-Eingabe legen: seine Dateien gehen einzeln hinein (ohne
+// webkitRelativePath, also wie eine Mehrfachauswahl).
+async function firefoxDriver() {
+  const { Firefox } = await import('./firefox/bidi.mjs');
+  const ff = await new Firefox({ port: opt.webdriverPort }).start();
+  console.log(`  (${ff.version})`);
+  const page = await ff.firstPage();
+  const exceptions = [];
+  page.on.exception = (t) => exceptions.push(t.replace(/\n\s*/g, ' '));
+  const walk = async (dir) => {
+    const out = [];
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) out.push(...await walk(join(dir, e.name))); else out.push(join(dir, e.name));
+    }
+    return out;
+  };
+  return {
+    exceptions,
+    navigate: (url) => page.navigate(url),
+    reload: () => page.reload(),
+    preload: (source) => page.preload(source),
+    eval: (expression) => page.eval(expression),
+    click: (x, y, button) => page.click(x, y, button, 30),
+    keyDown: (k) => page.keyDown(k),
+    keyUp: (k) => page.keyUp(k),
+    screenshot: () => page.screenshot(),
+    async setFiles(selector, files) {
+      const multiple = await page.eval(`!!document.querySelector(${JSON.stringify(selector)})?.webkitdirectory`);
+      await page.setFiles(selector, multiple ? (await Promise.all(files.map(walk))).flat() : files);
+    },
+    viewport: (w, h) => page.viewport(w, h),
+    locale: (locale) => ff.bidi.send('emulation.setLocaleOverride', { locale, contexts: [page.context] }),
+    close: () => ff.stop(),
+  };
+}
+
+let drv;
+const evalJs = (expression) => drv.eval(expression);
 async function waitFor(expr, ms = 15000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -90,25 +180,22 @@ async function waitFor(expr, ms = 15000) {
   }
   return false;
 }
-async function click(x, y, button = 'left') {
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
-  await sleep(30);
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
-}
+const click = (x, y, button = 'left') => drv.click(x, y, button);
 async function screenshot(name) {
-  const r = await send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(`${opt.out}/${name}.png`, Buffer.from(r.data, 'base64'));
+  await writeFile(`${opt.out}/${name}.png`, await drv.screenshot());
 }
-async function setFiles(selector, files) {
-  const { root } = await send('DOM.getDocument', { depth: 0 });
-  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  await send('DOM.setFileInputFiles', { nodeId, files });
-}
+const setFiles = (selector, files) => drv.setFiles(selector, files);
 async function viewport(w, h) {
-  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await drv.viewport(w, h);
   await sleep(250);
 }
+// Tasten: { key, code, vk[, text] } (text: Zeichen, das die Taste eintippt)
+const K = {
+  Alt: { key: 'Alt', code: 'AltLeft', vk: 18 }, Left: { key: 'ArrowLeft', code: 'ArrowLeft', vk: 37 },
+  F2: { key: 'F2', code: 'F2', vk: 113 }, Num8: { key: '8', code: 'Numpad8', vk: 104 },
+  S: { key: 's', code: 'KeyS', vk: 83 }, Esc: { key: 'Escape', code: 'Escape', vk: 27 },
+  A: { key: 'a', code: 'KeyA', vk: 65, text: 'a' },
+};
 // counts pending requestAnimationFrame callbacks (= live rAF chains) and
 // open AudioContexts; installed before the page scripts run
 const LOOP_PROBE = `(() => {
@@ -182,19 +269,14 @@ async function widgetAlignment(label) {
 // Interface language (src/i18n.js): automatic from the browser languages
 // (en-US -> English, de-DE -> German), manual choice applies at once without
 // disturbing the running game and survives a reload, no header wrap.
-async function browserLocale(locale) {
-  const { userAgent } = await cdp.send('Browser.getVersion');
-  await send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: `${locale},${locale.split('-')[0]}` });
-  await send('Emulation.setLocaleOverride', { locale: '' }).catch(() => {});
-  await send('Emulation.setLocaleOverride', { locale }).catch((e) => console.log(`  (setLocaleOverride: ${e.message})`));
-}
+const browserLocale = (locale) => drv.locale(locale);
 const langState = `({ lang: __knp.ui.getLang(), html: document.documentElement.lang, nav: [...navigator.languages].join(','),
   log: document.querySelector('#btn-log').textContent, drop: document.querySelector('#dropzone b').textContent,
   scale: document.querySelector('#sel-scale option').textContent, side: document.querySelector('#btn-side').title,
   sel: document.querySelector('#sel-lang').value, title: document.title })`;
 async function freshPage() {
   await evalJs('try { localStorage.removeItem("knp-player-lang"); } catch {}').catch(() => {});
-  await send('Page.navigate', { url: opt.url });
+  await drv.navigate(opt.url);
   await sleep(300);
   return waitFor('typeof window.__knp === "object" && !!__knp.ui && !!__knp.ui.getLang');
 }
@@ -232,7 +314,7 @@ async function languageChecks(game) {
   ok(after.same && after.running && after.frame === before.frame && after.ticks > before.ticks,
     `Spiel läuft beim Sprachwechsel ungestört weiter (gleiche Runtime, Frame ${after.frame + 1}, Ticks ${before.ticks} -> ${after.ticks})`);
   ok(/Player 4 Clickteam games/.test(now.title), `Seitentitel mit Spielname: „${now.title}“`);
-  await send('Page.reload', {});
+  await drv.reload();
   await sleep(300);
   await waitFor('typeof window.__knp === "object" && !!__knp.ui && !!__knp.ui.getLang');
   const kept = await evalJs(langState);
@@ -267,20 +349,13 @@ async function languageChecks(game) {
 }
 
 async function main() {
-  const v = await (await fetch(`http://127.0.0.1:${opt.chromePort}/json/version`)).json();
-  cdp = new CDP(v.webSocketDebuggerUrl);
-  await cdp.open();
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  ({ sessionId: sid } = await cdp.send('Target.attachToTarget', { targetId, flatten: true }));
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('DOM.enable');
+  drv = await (opt.firefox ? firefoxDriver() : chromeDriver());
   await viewport(1280, 900);
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: LOOP_PROBE });
+  await drv.preload(LOOP_PROBE);
 
   // 1. page start
-  await send('Page.navigate', { url: opt.url });
-  ok(await waitFor('typeof window.__knp === "object" && !!__knp.ui'), `Seite startet: ${opt.url}`);
+  await drv.navigate(opt.url);
+  ok(await waitFor('typeof window.__knp === "object" && !!__knp.ui'), `Seite startet in ${browserName}: ${opt.url}`);
 
   // 2. single EXE via file input
   const pong = `${opt.corpus}/South Pong/pong.exe`;
@@ -359,17 +434,39 @@ async function main() {
   // 6. keyboard
   await evalJs('__knp.ui.restart()');
   await waitFor(running);
-  const key = async (type, k) => send('Input.dispatchKeyEvent', { type, ...k });
-  await key('rawKeyDown', { key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18 });
-  await key('rawKeyDown', { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
-  await key('rawKeyDown', { key: 'F2', code: 'F2', windowsVirtualKeyCode: 113 });
-  await key('rawKeyDown', { key: '8', code: 'Numpad8', windowsVirtualKeyCode: 104 });
+  for (const k of [K.Alt, K.Left, K.F2, K.Num8]) await drv.keyDown(k);
   const downs = await evalJs('[...__knp.runtime.input.down].sort((a, b) => a - b).join(",")');
   ok(downs === '18,37,104,113,164', `Tastencodes Alt/Links/F2/Num8 -> VK ${downs}`);
   await evalJs('window.dispatchEvent(new Event("blur"))');
   ok((await evalJs('__knp.runtime.input.down.size')) === 0, 'Fokusverlust lässt alle Tasten los');
-  for (const k of ['Alt', 'ArrowLeft', 'F2']) await key('keyUp', { key: k, code: k === 'Alt' ? 'AltLeft' : k });
-  await key('keyUp', { key: '8', code: 'Numpad8' });
+  for (const k of [K.Alt, K.Left, K.F2, K.Num8]) await drv.keyUp({ ...k, vk: 0 });
+  // every key a game can ask for arrives with its Windows code and is let
+  // go again; none of them makes the browser do something of its own (F5
+  // reload, F1 help, Tab focus, "/" and "'" quick find, Backspace back)
+  {
+    const table = [];
+    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') table.push({ key: ch.toLowerCase(), code: `Key${ch}`, vk: ch.charCodeAt(0) });
+    for (let i = 0; i < 10; i++) table.push({ key: String(i), code: `Digit${i}`, vk: 48 + i }, { key: String(i), code: `Numpad${i}`, vk: 96 + i });
+    for (let i = 1; i <= 10; i++) table.push({ key: `F${i}`, code: `F${i}`, vk: 111 + i });
+    for (const [key, code, vk] of [['ArrowUp', 'ArrowUp', 38], ['ArrowDown', 'ArrowDown', 40], ['ArrowRight', 'ArrowRight', 39],
+      ['Enter', 'Enter', 13], [' ', 'Space', 32], ['Tab', 'Tab', 9], ['Backspace', 'Backspace', 8], ['Shift', 'ShiftLeft', 16],
+      ['Control', 'ControlLeft', 17], ['Insert', 'Insert', 45], ['Delete', 'Delete', 46], ['Home', 'Home', 36], ['End', 'End', 35],
+      ['PageUp', 'PageUp', 33], ['PageDown', 'PageDown', 34], ['*', 'NumpadMultiply', 106], ['+', 'NumpadAdd', 107],
+      ['-', 'NumpadSubtract', 109], ['.', 'NumpadDecimal', 110], ['/', 'NumpadDivide', 111], [';', 'Semicolon', 186],
+      ['=', 'Equal', 187], [',', 'Comma', 188], ['-', 'Minus', 189], ['.', 'Period', 190], ['/', 'Slash', 191], ['`', 'Backquote', 192],
+      ['[', 'BracketLeft', 219], ['\\', 'Backslash', 220], [']', 'BracketRight', 221], ["'", 'Quote', 222]]) table.push({ key, code, vk });
+    await evalJs('window.__rtKeys = __knp.runtime; document.querySelector("#stage").focus()');
+    const wrong = [];
+    for (const k of table) {
+      await drv.keyDown(k);
+      const got = await evalJs('[...__knp.runtime.input.down].join(",")');
+      await drv.keyUp(k);
+      const left = await evalJs('__knp.runtime.input.down.size');
+      if (!got.split(',').includes(String(k.vk)) || left) wrong.push(`${k.code}: ${got || 'nichts'}${left ? ' (bleibt gedrückt)' : ''}`);
+    }
+    const page = await evalJs('({ same: __knp.runtime === window.__rtKeys, focus: document.activeElement?.id || document.activeElement?.tagName, find: !!document.querySelector(":focus-visible:not(#stage)") })');
+    ok(!wrong.length && page.same, `Tastentabelle: ${table.length - wrong.length}/${table.length} Tasten kommen mit ihrem VK-Code an und werden losgelassen, Seite bleibt (Fokus ${page.focus})${wrong.length ? ` — ${wrong.slice(0, 8).join('; ')}` : ''}`);
+  }
   const keys = await evalJs('JSON.stringify(__knp.runtime.players[0].keys)');
   ok(/"up":38,"down":40,"left":37,"right":39/.test(keys), `Spieler-1-Steuerung aus den Spieldaten: ${keys}`);
   ok((await evalJs('window.scrollY + document.scrollingElement.scrollTop')) === 0, 'Seite scrollt nicht');
@@ -472,7 +569,7 @@ async function main() {
     await screenshot('04-vollbild');
     await evalJs('document.exitFullscreen()');
   } else {
-    console.log('(Vollbild im Headless-Chrome nicht verfügbar)');
+    console.log(`(Vollbild im Headless-${browserName} nicht verfügbar)`);
   }
 
   // 11. extension controls (TGF installer folder tgf/mcad, frame 3 "Save":
@@ -497,9 +594,9 @@ async function main() {
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(edit.x, edit.y);
     await sleep(100);
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a', unmodifiedText: 'a' });
+    await drv.keyDown(K.A);
     const typed = await evalJs(`({ v: document.activeElement.value, down: __knp.runtime.input.down.has(65), pressed: __knp.runtime.input.pressed.has(65) })`);
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+    await drv.keyUp(K.A);
     ok(/a/i.test(typed.v || '') && !typed.down && !typed.pressed, `Tippen ins Eingabefeld: Text „${typed.v}“, Taste nicht im Spiel (${typed.down || typed.pressed ? 'durchgeschlagen' : 'ok'})`);
     const b = await evalJs('(() => { const b = document.querySelector("#btn-full").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()');
     await click(b.x, b.y);
@@ -531,14 +628,14 @@ async function main() {
     ok(o1.open && o1.on && o1.paused, `Knopf „Tastenbelegung“ öffnet die Einblendung (Spiel pausiert: ${o1.paused})`);
     ok(/^S \((fire|Feuer) 2\)$/.test(o1.first || '') && /next screen|nächster Bildschirm/.test(o1.fx || '') && o1.frameRows === 1 && o1.game,
       `Inhalt Sonic 3D, erster Bildschirm: „${o1.first}“ -> „${o1.fx}“ (${o1.frameRows} Zeile), Abschnitt „ganzes Spiel“ vorhanden`);
-    await key('rawKeyDown', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
-    await key('rawKeyDown', { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await drv.keyDown(K.S);
+    await drv.keyDown(K.Left);
     const blocked = await evalJs('({ down: __knp.runtime.input.down.size, pressed: __knp.runtime.input.pressed.size, frame: __knp.frameIndex })');
-    await key('keyUp', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
-    await key('keyUp', { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await drv.keyUp(K.S);
+    await drv.keyUp(K.Left);
     ok(blocked.down === 0 && blocked.pressed === 0 && blocked.frame === 0, `Tasten bei offener Einblendung erreichen das Spiel nicht (gehalten ${blocked.down}, gedrückt ${blocked.pressed})`);
-    await key('rawKeyDown', { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await key('keyUp', { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await drv.keyDown(K.Esc);
+    await drv.keyUp(K.Esc);
     await sleep(150);
     const o2 = await evalJs(ov);
     const t2 = await evalJs('__knp.ticks'); await sleep(300);
@@ -570,9 +667,9 @@ async function main() {
     await btn('#btn-pause');
     ok(!(await evalJs('__knp.ui.isPaused()')) && await ticking(), 'Pause-Knopf setzt fort');
     // now S reaches the game again: fire 2 -> next screen
-    await key('rawKeyDown', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await drv.keyDown(K.S);
     await sleep(120);
-    await key('keyUp', { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await drv.keyUp(K.S);
     ok(await waitFor('__knp.frameIndex === 1', 3000), `nach dem Schließen wirkt S wieder (Frame ${(await evalJs('__knp.frameIndex')) + 1})`);
     // the open overlay follows a frame change and narrow windows
     await evalJs('__knp.ui.setControlsOpen(true)');
@@ -593,8 +690,8 @@ async function main() {
 
   await languageChecks(pong);
 
-  ok(cdp.events.length === 0, `keine JS-Ausnahmen${cdp.events.length ? `: ${cdp.events.slice(0, 3).join(' | ')}` : ''}`);
-  await cdp.send('Target.closeTarget', { targetId });
+  ok(drv.exceptions.length === 0, `keine JS-Ausnahmen${drv.exceptions.length ? `: ${drv.exceptions.slice(0, 3).join(' | ')}` : ''}`);
+  await drv.close();
   console.log(failures ? `${failures} Fehler` : 'alles OK');
   process.exit(failures ? 1 : 0);
 }

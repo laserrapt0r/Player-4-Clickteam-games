@@ -233,7 +233,7 @@ function createSimpleCombo(inst, s, rt) {
   el.style.color = cssColor(s.fontColor, '#000');
   const back = !s.flags.SystemColor && s.backColor ? cssColor(s.backColor, '#fff') : '#fff';
   const txt = document.createElement('div');
-  Object.assign(txt.style, { flex: 'none', height: `${s.boxHeight}px`, boxSizing: 'border-box', border: '2px inset #c0c0c0', background: back, whiteSpace: 'pre', overflow: 'hidden', padding: '1px 2px' });
+  Object.assign(txt.style, { flex: 'none', height: `${s.boxHeight}px`, boxSizing: 'border-box', border: '2px solid', borderColor: '#808080 #fff #fff #808080', background: back, whiteSpace: 'pre', overflow: 'hidden', padding: '1px 2px' });
   const list = document.createElement('div');
   list.className = 'knp-list';
   Object.assign(list.style, { flex: '1 1 0', minHeight: '0', boxSizing: 'border-box', background: back, overflowY: s.flags.VerticalScrollbar ? 'scroll' : 'hidden' });

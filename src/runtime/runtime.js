@@ -9,7 +9,7 @@
 import { FrameState } from './framestate.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { renderRuntime, computeView, fontSpec, textCell, coreFontCell, gdiCharWidths, gdiTextWidth } from './render.js';
+import { renderRuntime, computeView, fontSpec, textCell, coreFontCell, gdiCharWidths, gdiTextWidth, systemCharWidths } from './render.js';
 import { OBJ } from './instance.js';
 import { telemetry } from './telemetry.js';
 import { EventInterpreter } from './events/interpreter.js';
@@ -763,8 +763,9 @@ export class Runtime extends RuntimeCore {
     const cell = textCell(this.ctx, spec);
     const stretch = cell.stretch || 1;
     // widths as GDI measures them where the table has the face (render.js)
-    const gdi = cell.exact && !spec.system && stretch === 1
-      ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
+    // and the system font's own table
+    const gdi = spec.system ? systemCharWidths()
+      : cell.exact && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
     if (gdi) return gdiTextWidth(gdi, String(text), (ch) => Math.round(this.ctx.measureText(ch).width));
     return this.ctx.measureText(String(text)).width * stretch;
   }

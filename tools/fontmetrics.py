@@ -20,10 +20,19 @@ gebrochen – Zeilenumbrüche und die Lage zentrierter Zeilen weichen sonst ab.
 Die Breiten kommen aus FreeType mit vollem Hinting (Pillow, mode "1" =
 FT_LOAD_TARGET_MONO, das nimmt auch hdmx); gegen GetCharWidth32 unter Wine
 mit demselben Interpreter (FREETYPE_PROPERTIES=truetype:interpreter-version=35)
-geprüft: gleich für alle Paare unten. Künstlich fette Schnitte (Impact,
-Arial Black) sind je Zeichen 1 px breiter. Nur die Schrift/Größen-Paare, die
-im Testkorpus vorkommen (GROESSEN); alles andere misst weiter der Browser.
+geprüft (alle Schnitte, 4–300 px). Künstlich fette Schnitte (Impact, Arial
+Black) sind je Zeichen 1 px breiter, künstlich schräge so breit wie der
+aufrechte Schnitt. Die Tabelle deckt jede Pixelgröße VON..BIS ab – auch die
+ohne hdmx-Eintrag, dort entscheiden die TrueType-Instruktionen.
 Braucht python3 mit Pillow.
+
+Dazu die Zeichenbreiten der Windows-Systemschrift „System“ (vgasys.fon,
+Bitmapschrift 16 px, fett; SYSTEM_FONT_WIDTHS). Quelle: die Breitentabelle
+(dfCharTable) von Wines vgasys.fon, dem metrisch gleichen Nachbau der
+Windows-Schrift (Kopf wie Windows: Höhe 16, Ascent 13, Internal Leading 3,
+mittlere Breite 7; A–Z + a–z = 429 px, daraus die Dialogeinheit 8 wie unter
+Windows). Die Zahlen stehen unten fest; `fon_breiten(pfad)` liest sie neu
+aus einer .fon.
 """
 import struct
 import sys
@@ -128,21 +137,10 @@ print('};')
 
 # ------------------------------------------------------------- GDI-Breiten
 
-# Pixelgrößen je Familie und Schnitt (0 normal, 1 fett, 2 kursiv, 3 fett-kursiv),
-# die in den Text- und Zählerobjekten des Testkorpus vorkommen
-GROESSEN = {
-    'arial': {0: [7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 23, 24, 27, 29, 30, 32, 33, 35, 37, 43, 48, 60, 64, 72, 80, 87, 96, 133, 200, 267],
-              1: [11, 12, 13, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 27, 29, 32, 33, 35, 37, 40, 43, 48, 50, 60, 64, 80, 96],
-              2: [11, 13, 16, 19, 21, 24, 27], 3: [11, 13, 15, 16, 19, 21, 23, 24, 27, 29, 32, 35, 37, 48, 64, 67, 93, 96, 120]},
-    'arial black': {0: [13, 15, 16, 17, 19, 21, 24, 27, 29, 32, 33, 35, 37, 48, 96], 1: [12, 15, 16, 21, 24, 27, 35, 37, 48], 2: [13, 19, 24], 3: [19, 27, 64, 96, 133]},
-    'comic sans ms': {0: [11, 12, 13, 15, 16, 17, 19, 21, 24, 27, 29, 31, 32, 33, 35, 37, 48, 64, 96, 267], 1: [12, 15, 16, 19, 24, 32, 33, 35, 37, 48, 64], 3: [16, 19, 24, 27, 32]},
-    'courier new': {0: [11, 13, 15, 20, 21, 23, 27, 33, 72], 1: [9, 11, 13, 16, 19, 21, 24, 27, 28, 29, 32, 33, 48, 128], 2: [17], 3: [16, 27, 35, 48, 64, 96]},
-    'impact': {0: [13, 16, 17, 20, 21, 27, 48, 64, 133], 1: [19, 27, 64], 2: [23, 47, 48], 3: [27, 40, 96]},
-    'times new roman': {0: [11, 13, 15, 16, 17, 19, 20, 21, 24, 27, 29, 32, 33, 35, 37, 48, 60, 64, 96],
-                        1: [13, 15, 16, 19, 20, 21, 23, 24, 27, 29, 32, 33, 35, 37, 40, 48, 64, 96], 3: [13, 16, 19, 21, 24, 27, 29, 37, 48, 64, 96]},
-    'trebuchet ms': {0: [16]},
-    'verdana': {0: [13, 16, 21, 24, 27, 48], 1: [13, 19], 2: [19]},
-}
+# Pixelgrößen der Breitentabelle: lückenlos VON..BIS für jede Schriftdatei.
+# Darüber rechnet der Player linear (floor(Vorschub * px / upm + 0.5)); das
+# weicht von GDI dort nur noch bei einzelnen Zeichen um 1–2 px ab.
+VON, BIS = 4, 300
 # Zeichen der Tabelle: Windows-1252 32..126 und 161..255 (Index 0..189)
 ZEICHEN = [bytes([c]).decode('cp1252') for c in list(range(32, 127)) + list(range(161, 256))]
 
@@ -215,15 +213,13 @@ def breiten_packen(lin, upm, px, breiten):
 def breiten():
     from PIL import ImageFont
     aus = []
-    for fam, schnitte in GROESSEN.items():
-        dateien = FAMILIEN[fam]
-        tabs = []   # je Schriftdatei [Vorschübe, {px: Folge}, {px: Folge mit künstlichem Fett}]
+    for fam, dateien in FAMILIEN.items():
+        tabs = []   # je Schriftdatei [Vorschübe, [Folge je px VON..BIS]]
         idx = {}
         zuordnung = [None] * 4
         for st in range(4):
-            if st not in schnitte:
-                continue
-            # fehlender Schnitt: GDI nimmt den nächsten und macht ihn künstlich fett/schräg
+            # fehlender Schnitt: GDI nimmt den nächsten und macht ihn künstlich
+            # schräg (Breiten bleiben) bzw. fett (je Zeichen 1 px mehr)
             datei = dateien[st] if st < len(dateien) else None
             fett = False
             if datei is None:
@@ -233,35 +229,68 @@ def breiten():
             if datei not in idx:
                 idx[datei] = len(tabs)
                 upm = struct.unpack('>H', tabellen(open(ORDNER + datei, 'rb').read())['head'][18:20])[0]
-                tabs.append([linear(datei), {}, {}, upm])
-            t = tabs[idx[datei]]
+                lin = linear(datei)
+                folgen = []
+                for px in range(VON, BIS + 1):
+                    f = ImageFont.truetype(ORDNER + datei, px, layout_engine=ImageFont.Layout.BASIC)
+                    folgen.append(breiten_packen(lin, upm, px, [round(f.getlength(z, mode='1')) for z in ZEICHEN]))
+                tabs.append([lin, folgen])
             zuordnung[st] = idx[datei] * 2 + (1 if fett else 0)
-            for px in schnitte[st]:
-                f = ImageFont.truetype(ORDNER + datei, px, layout_engine=ImageFont.Layout.BASIC)
-                w = [round(f.getlength(z, mode='1')) + (1 if fett else 0) for z in ZEICHEN]
-                t[2 if fett else 1][px] = breiten_packen(t[0], t[3], px, w)
         aus.append((fam, zuordnung, tabs))
     return aus
 
 
 print()
-print('// Zeichenbreiten wie GDI (gehintete, ganzzahlige Vorschübe) für die im')
-print('// Testkorpus vorkommenden Schrift/Größen-Paare, Zeichen Windows-1252')
+print('// Zeichenbreiten wie GDI (gehintete, ganzzahlige Vorschübe) aller Schnitte')
+print(f'// für jede Pixelgröße von CORE_FONT_WIDTHS_FROM bis {BIS}, Zeichen Windows-1252')
 print('// 32..126 und 161..255. s: je Schnitt [normal, fett, kursiv, fett-kursiv]')
-print('// Tabelle * 2 + (1 = künstlich fett); t: je Schriftdatei [Vorschübe in')
-print('// 1/upm (zwei Base64-Ziffern je Zeichen), {px: Folge}, {px: Folge künstlich')
-print('// fett}]. Folge = Abweichung von floor(Vorschub * px / upm + 0.5): erste')
-print('// Ziffer gemeinsamer Versatz + 32; dann je Ziffer v < 63: v / 3 Zeichen')
+print('// Tabelle * 2 + (1 = künstlich fett: je Zeichen 1 px mehr); t: je Schriftdatei')
+print('// [Vorschübe in 1/upm (zwei Base64-Ziffern je Zeichen), Folgen der Pixelgrößen')
+print('// durch Komma getrennt]. Folge = Abweichung von floor(Vorschub * px / upm + 0.5):')
+print('// erste Ziffer gemeinsamer Versatz + 32; dann je Ziffer v < 63: v / 3 Zeichen')
 print('// überspringen, v % 3 = 0: -1, 1: +1, 2: nur Lücke; 63: nächste Ziffer - 32.')
+print(f'export const CORE_FONT_WIDTHS_FROM = {VON};')
 print('export const CORE_FONT_WIDTHS = {')
 for fam, zuordnung, tabs in breiten():
-    print(f"  '{fam}': {{ s: {zuordnung!r}".replace('None', 'null') + ', t: [')
-    for lin, norm, fett, _ in tabs:
+    print(f"  '{fam}': {{ s: {zuordnung!r}, t: [")
+    for lin, folgen in tabs:
         adv = ''.join(B64[a >> 6] + B64[a & 63] for a in lin)
         assert max(lin) < 4096
-
-        def obj(d):
-            return '{ ' + ', '.join(f"{px}: '{s}'" for px, s in sorted(d.items())) + ' }' if d else '{}'
-        print(f"    ['{adv}',\n      {obj(norm)},\n      {obj(fett)}],")
+        print(f"    ['{adv}',\n      '{','.join(folgen)}'],")
     print('  ] },')
 print('};')
+
+# ------------------------------------------------------------ Systemschrift
+
+# Breiten der Zeichen ZEICHEN in der Schrift „System“ (16 px), je Zeichen
+# eine Ziffer zur Basis 36
+SYSTEM_BREITEN = '44688b94446844448888888888448888e8a9a98aa4798caa9aa98a8e9a9444585887884884474c888858488a888545548888485a5784a8584458745457bbb8888888d999994444aaaaaaa8aaaaaa98888888c7888844448888888688888888'
+
+
+def fon_breiten(pfad):
+    """Breiten der ZEICHEN aus dem ersten Font einer .fon (NE-Datei, FNT 2.0/3.0)"""
+    b = open(pfad, 'rb').read()
+    ne = struct.unpack('<I', b[0x3c:0x40])[0]
+    rt = ne + struct.unpack('<H', b[ne + 0x24:ne + 0x26])[0]
+    shift = struct.unpack('<H', b[rt:rt + 2])[0]
+    p = rt + 2
+    while True:
+        tid, cnt = struct.unpack('<HH', b[p:p + 4])
+        assert tid, 'kein Font in der Datei'
+        p += 8
+        if tid == 0x8008:
+            off = struct.unpack('<H', b[p:p + 2])[0] << shift
+            break
+        p += 12 * cnt
+    f = b[off:]
+    ver = struct.unpack('<H', f[:2])[0]
+    first, last = f[95], f[96]
+    tab, schritt = (118, 4) if ver == 0x200 else (148, 6)
+    w = {first + i: struct.unpack('<H', f[tab + schritt * i:tab + schritt * i + 2])[0] for i in range(last - first + 1)}
+    return ''.join('0123456789abcdefghijklmnopqrstuvwxyz'[w[c]] for c in list(range(32, 127)) + list(range(161, 256)))
+
+
+print()
+print('// Zeichenbreiten der Windows-Systemschrift „System“ (Bitmapschrift, Zelle')
+print('// 13 + 3 px, fett), Zeichen wie oben; je Zeichen eine Ziffer zur Basis 36.')
+print(f"export const SYSTEM_FONT_WIDTHS = '{SYSTEM_BREITEN}';")

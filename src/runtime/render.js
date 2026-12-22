@@ -10,7 +10,7 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
-import { CORE_FONT_DATA, CORE_FONT_WIDTHS } from './fontmetrics.js';
+import { CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
 
 const imageCache = new WeakMap(); // game -> Map<handle, HTMLCanvasElement>
 
@@ -156,15 +156,24 @@ export function logFont(game, handle) {
 }
 
 // A font handle without an entry in the font bank (65535 in many converted
-// Klik & Play games): the original draws the Windows "System" font, the
-// bold, wide 16 px bitmap face (cell 13 + 3 px), whatever the object says.
-// Measured on the original under Wine: its text is as wide and as high as
-// Verdana Bold at 14 px ("Click on Kenny To Take Care Of" = 246 px); other
-// stand-ins are stretched to that width (textCell: `stretch`).
+// Klik & Play games): the original draws the Windows stock font "System",
+// the bold 16 px bitmap face (cell 13 + 3 px), whatever the object says.
+// Its character widths are a table (SYSTEM_FONT_WIDTHS, from vgasys.fon;
+// "Click on Kenny To Take Care Of" = 203 px); they decide line breaks and
+// word positions. Drawn with Arial Bold at 13 px, the closest outline face
+// (same cell, the same text 202 px wide); other stand-ins are stretched to
+// the table width (textCell: `stretch`). (A Wine without its bitmap fonts
+// substitutes Arial Bold stretched to an average width of 7 px - that text
+// is a fifth wider than on Windows and no reference.)
 const SYSTEM_FONT = {
-  css: 'bold 14px Verdana, "DejaVu Sans", Tahoma, "Liberation Sans", Arial, sans-serif',
-  size: 14, ascent: 13, descent: 3, probe: 'Click on Kenny To Take Care Of', probeWidth: 246,
+  css: 'bold 13px Arial, "Liberation Sans", Helvetica, "DejaVu Sans", sans-serif',
+  size: 13, ascent: 13, descent: 3, probe: 'Click on Kenny To Take Care Of',
 };
+let systemWidths = null;
+export function systemCharWidths() {
+  if (!systemWidths) systemWidths = Int16Array.from(SYSTEM_FONT_WIDTHS, (c) => parseInt(c, 36));
+  return systemWidths;
+}
 const isSystemFace = (face) => /^system$/i.test(String(face || '').trim());
 
 // LOGFONT -> { css, size, lineHeight, underline, face, bold, italic, system }.
@@ -240,33 +249,38 @@ export function coreFontCell(face, size, bold = false, italic = false) {
 
 // Character widths as GDI gives them: whole pixels per character, hinted
 // (the device widths of the font's hdmx table or what its instructions
-// produce), synthetic bold one pixel wider. Browsers measure unhinted,
-// fractional advances; a line of Times New Roman at 13 px is several pixels
-// off, enough to move a word to the next line. Data: fontmetrics.js, for the
-// face/style/size pairs found in the test corpus (checked against
-// GetCharWidth32 under Wine with the classic TrueType interpreter).
+// produce), synthetic bold one pixel wider, synthetic italic as wide as the
+// upright face. Browsers measure unhinted, fractional advances; a line of
+// Times New Roman at 13 px is several pixels off, enough to move a word to
+// the next line. Data: fontmetrics.js, every style of the core faces at
+// every pixel size from CORE_FONT_WIDTHS_FROM to 300 (checked against
+// GetCharWidth32 under Wine with the classic TrueType interpreter, all
+// sizes). Above the table the rounded linear advance is used; measured, GDI
+// differs from it there by 1-2 px for single characters only.
 // Returns an Int16Array indexed by gdiCharIndex(), or null (no table: the
 // browser measures). "Courier" is a bitmap face on Windows, not Courier New.
 const gdiCache = new Map();
+const gdiSizes = new WeakMap(); // table of a font file -> sequence per pixel size
 export function gdiCharWidths(face, size, bold = false, italic = false) {
   const f = String(face || '').trim().toLowerCase();
   const fam = f === 'courier' ? f : (CORE_ALIAS[f] || f);
   const d = CORE_FONT_WIDTHS[fam];
   const px = Math.round(size);
   const ref = d ? d.s[(bold ? 1 : 0) + (italic ? 2 : 0)] : null;
-  if (ref == null) return null;
-  const tab = d.t[ref >> 1];
-  const seq = tab[1 + (ref & 1)][px];
-  if (seq == null) return null;
+  if (ref == null || !(px >= CORE_FONT_WIDTHS_FROM)) return null;
   const key = `${fam}|${ref}|${px}`;
   let w = gdiCache.get(key);
   if (w) return w;
+  const tab = d.t[ref >> 1];
+  let sizes = gdiSizes.get(tab);
+  if (!sizes) gdiSizes.set(tab, sizes = tab[1].split(','));
+  const seq = sizes[px - CORE_FONT_WIDTHS_FROM] || 'g'; // beyond the table: linear ('g' = offset 0)
   const adv = tab[0];
   const upm = CORE_FONT_DATA[fam]?.upm || 2048;
   const n = adv.length / 2;
   w = new Int16Array(n);
   const digit = (i) => VDMX_DIGITS.indexOf(seq[i]);
-  const base = digit(0) - 32;
+  const base = digit(0) - 32 + (ref & 1);
   for (let i = 0; i < n; i++) {
     const units = VDMX_DIGITS.indexOf(adv[2 * i]) * 64 + VDMX_DIGITS.indexOf(adv[2 * i + 1]);
     w[i] = Math.floor(units * px / upm + 0.5) + base;
@@ -277,6 +291,7 @@ export function gdiCharWidths(face, size, bold = false, italic = false) {
     c += Math.floor(v / 3);
     if (v % 3 !== 2) w[c++] += v % 3 ? 1 : -1;
   }
+  if (gdiCache.size > 300) gdiCache.clear();
   gdiCache.set(key, w);
   return w;
 }
@@ -361,8 +376,8 @@ function measureCell(ctx, spec) {
   if (spec.system) {
     ctx.font = spec.css;
     const w = ctx.measureText(SYSTEM_FONT.probe).width;
-    let stretch = w > 0 ? SYSTEM_FONT.probeWidth / w : 1;
-    if (Math.abs(stretch - 1) < 0.02) stretch = 1; // Verdana itself
+    let stretch = w > 0 ? gdiTextWidth(systemCharWidths(), SYSTEM_FONT.probe) / w : 1;
+    if (Math.abs(stretch - 1) < 0.03) stretch = 1; // Arial Bold or a metric compatible face
     return { lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, base: SYSTEM_FONT.ascent, descent: SYSTEM_FONT.descent, exact: true, stretch };
   }
   const exact = !isSubstituteFont(spec.face) || fontInstalled(ctx, spec.face);
@@ -383,10 +398,16 @@ function measureCell(ctx, spec) {
 // do not fit a 542 px box when a space follows); the last word of a
 // paragraph counts without trailing spaces. A single word wider than the
 // box is not split, it stays on its own line (and is cut off at the box
-// edges). `width(s)`: text width in px.
+// edges). The box ends such a line by itself, so an explicit line break
+// right after it starts one more line: an empty line follows (South Park
+// Gold frame 1, 63 px boxes: "Damien's" 71 px | "" | "Wrath" and "Scuzzle-"
+// 68 px | "" | "Kong", but "Turkey" 54 px | "Terror"). `width(s)`: text
+// width in px.
 export function wrapLines(width, text, maxWidth) {
   const out = [];
-  for (const raw of String(text).split(/\r\n|\r|\n/)) {
+  const raws = String(text).split(/\r\n|\r|\n/);
+  for (let r = 0; r < raws.length; r++) {
+    const raw = raws[r];
     if (!(maxWidth > 0) || width(raw) <= maxWidth) { out.push(raw); continue; }
     let line = '';
     const words = raw.split(/(?<=[ \-/])/);
@@ -396,7 +417,9 @@ export function wrapLines(width, text, maxWidth) {
       if (!line || width(i === words.length - 1 ? test.trimEnd() : test) <= maxWidth) line = test;
       else { out.push(line.trimEnd()); line = word; }
     }
-    out.push(line.trimEnd());
+    line = line.trimEnd();
+    out.push(line);
+    if (r < raws.length - 1 && width(line) > maxWidth) out.push('');
   }
   return out;
 }
@@ -461,7 +484,9 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
   // GDI widths where the table has the face (and the face, or a metric
   // compatible one, is what gets drawn): they decide the line breaks and
   // where centred and right aligned lines start
-  const gdi = cell.exact && !spec.system && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
+  // (System font: its own table, whatever face stands in for the glyphs)
+  const gdi = spec.system ? systemCharWidths()
+    : cell.exact && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
   const other = (ch) => Math.round(ctx.measureText(ch).width);
   const width = gdi ? (s) => gdiTextWidth(gdi, s, other) : (s) => ctx.measureText(s).width * stretch;
   const substitute = clip && !cell.exact;
@@ -513,7 +538,15 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
       for (let pass = f.Relief ? 0 : 1; pass < 2; pass++) {
         const prev = ctx.fillStyle;
         if (!pass) ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        for (const seg of row.segs) ctx.fillText(seg.t, lx + seg.dx + 1 - pass, ly + 1 - pass);
+        for (const seg of row.segs) {
+          const sx = lx + seg.dx + 1 - pass;
+          if (stretch === 1) { ctx.fillText(seg.t, sx, ly + 1 - pass); continue; }
+          ctx.save(); // stand-in of another width: each word stretched into its place
+          ctx.translate(sx, 0);
+          ctx.scale(stretch, 1);
+          ctx.fillText(seg.t, 0, ly + 1 - pass);
+          ctx.restore();
+        }
         ctx.fillStyle = prev;
       }
       if (spec.underline && line) ctx.fillRect(lx, ly + Math.max(1, Math.round(spec.size / 10)), row.width, Math.max(1, Math.round(spec.size / 14)));

@@ -15,7 +15,11 @@
 // their state without DOM.
 
 import { t, onLangChange } from '../i18n.js';
+import { coreFontCell } from './render.js';
 
+// 3D edges with explicit colours (Windows: shadow #808080, highlight #fff):
+// the shades of the CSS keywords inset/outset are up to the browser (Chrome
+// and Firefox draw them differently).
 const CSS = `
 .knp-widgets { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none;
   overflow: hidden; font: 11px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; z-index: 2; }
@@ -31,7 +35,7 @@ const CSS = `
 .knp-btn .box { width: 11px; height: 11px; flex: none; margin-right: 4px; background: #fff;
   border: 1px solid; border-color: #808080 #fff #fff #808080; font-size: 9px; line-height: 9px; text-align: center; }
 .knp-btn.radio .box { border-radius: 50%; }
-.knp-list, .knp-edit, .knp-combo-list { pointer-events: auto; border: 2px inset #c0c0c0; background: #fff; }
+.knp-list, .knp-edit, .knp-combo-list { pointer-events: auto; border: 2px solid; border-color: #808080 #fff #fff #808080; background: #fff; }
 .knp-list { overflow-y: auto; overflow-x: hidden; outline: none; user-select: none; }
 .knp-list.noborder, .knp-edit.noborder { border: 0; }
 .knp-sb::-webkit-scrollbar { width: 16px; height: 16px; }
@@ -47,13 +51,13 @@ const CSS = `
 .knp-item { white-space: pre; overflow: hidden; text-overflow: clip; padding: 0 2px; cursor: default; }
 .knp-item.sel { background: #000080; color: #fff; }
 .knp-edit { padding: 1px 2px; resize: none; outline: none; margin: 0; font: inherit; }
-.knp-combo { pointer-events: auto; display: flex; border: 2px inset #c0c0c0; background: #fff; outline: none; user-select: none; }
+.knp-combo { pointer-events: auto; display: flex; border: 2px solid; border-color: #808080 #fff #fff #808080; background: #fff; outline: none; user-select: none; }
 .knp-combo .txt { flex: 1; white-space: pre; overflow: hidden; padding: 1px 2px; }
 .knp-combo .arrow { width: 16px; flex: none; background: #c0c0c0; border: 1px solid; border-color: #fff #000 #000 #fff;
   display: flex; align-items: center; justify-content: center; font-size: 8px; }
 .knp-combo-list { overflow-y: auto; z-index: 3; user-select: none; }
 .knp-msgbox { pointer-events: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 180px;
-  max-width: 92%; background: #c0c0c0; border: 2px outset #fff; box-shadow: 1px 1px 0 #000; z-index: 10; }
+  max-width: 92%; background: #c0c0c0; border: 2px solid; border-color: #fff #808080 #808080 #fff; box-shadow: 1px 1px 0 #000; z-index: 10; }
 .knp-msgbox .title { background: #000080; color: #fff; font-weight: bold; padding: 2px 4px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
 .knp-msgbox .body { display: flex; gap: 12px; align-items: flex-start; padding: 12px 12px 8px; }
@@ -74,7 +78,7 @@ const CSS = `
   font: 12px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; }
 .knp-menubar .top { padding: 2px 7px; line-height: 15px; cursor: default; white-space: pre; }
 .knp-menubar .top.open, .knp-menubar .top:hover { background: #000080; color: #fff; }
-.knp-menu { position: absolute; z-index: 11; min-width: 120px; background: #c0c0c0; color: #000; border: 2px outset #fff;
+.knp-menu { position: absolute; z-index: 11; min-width: 120px; background: #c0c0c0; color: #000; border: 2px solid; border-color: #fff #808080 #808080 #fff;
   box-shadow: 1px 1px 0 #000; padding: 2px 0; font: 12px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; }
 .knp-menu .knp-mi { display: flex; gap: 18px; padding: 2px 16px 2px 20px; white-space: pre; cursor: default; position: relative; }
 .knp-menu .knp-mi .acc { margin-left: auto; }
@@ -114,13 +118,20 @@ function addStyle() {
 export const cssColor = (c, fallback) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b | 0})` : fallback);
 
 // CSS font of a LOGFONT read by the extensions (height < 0: character
-// height in pixels, > 0: cell height)
+// height in pixels, > 0: cell height). With the line height: "normal" is
+// what the browser makes of the face's ascent and descent, and they round
+// differently (8 px Arial in an edit box: 9 px per line in Chrome, 10 in
+// Firefox). Windows takes the cell of the face (System: 16 px); for a face
+// nothing is known about the nominal cell as in render.js.
 export function cssFont(f) {
   if (!f) return '';
   const size = Math.abs(f.height || 0) || 13;
   const face = String(f.faceName || '').replace(/["\\]/g, '');
   const sys = !face || /^system$/i.test(face);
-  return `${f.italic ? 'italic ' : ''}${(f.weight >= 600 || sys) ? 'bold ' : ''}${sys ? 13 : size}px `
+  const bold = f.weight >= 600 || sys;
+  const cell = sys ? null : coreFontCell(face, size, bold, !!f.italic);
+  const line = sys ? 16 : cell ? cell.ascent + cell.descent : Math.ceil(size * 1.15);
+  return `${f.italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${sys ? 13 : size}px/${line}px `
     + `${face && !sys ? `"${face}", ` : ''}"MS Sans Serif", Tahoma, Arial, sans-serif`;
 }
 

@@ -21,6 +21,7 @@ import { actionName, conditionName, expressionName } from '../src/format/loaders
 import { decodeWav, isWav } from '../src/runtime/wav.js';
 import { parseSMF, MidiPlayer } from '../src/runtime/midi.js';
 import { Audio, resolveBankItem, loopCount } from '../src/runtime/audio.js';
+import { telemetry } from '../src/runtime/telemetry.js';
 import { ACTIONS } from '../src/runtime/events/actions.js';
 import { CONDITIONS } from '../src/runtime/events/conditions.js';
 import { EXPRESSIONS } from '../src/runtime/events/expressions.js';
@@ -193,6 +194,41 @@ function unitTests() {
   assert.equal(a.sampleBus.gain.value, 1);
 
   console.log('ok: audio semantics (channels, priority, loops, pause, frame change, suspended context)');
+  protokollTest(sounds, smf);
+}
+
+// Ablaufprotokoll (Gegenseite zu tools/wine/ton): Start mit Kanal, Schleifen,
+// Lautstärke, Abtastrate; Ersetzen, Neustart, Verwerfen, natürliches Ende,
+// Stopp am Frame-Wechsel, Musik.
+function protokollTest(sounds, smf) {
+  let now = 0;
+  telemetry.reset();
+  const a = new Audio({ sounds, music: [{ handle: 1, name: 'm1', data: smf }], header: { flags: {}, newFlags: {} } },
+    { clock: () => now, createContext: () => null });
+  const P = () => telemetry.audio.protokoll;
+  a.playSample({ handle: 0, flags: 0, name: 's1' }, { loops: 3 });
+  assert.deepEqual(P().at(-1), { t: 0, art: 'start', name: 's1', kanal: 1, schleifen: 3, lautst: 100, pan: 0, hz: 8000, bits: 8, spuren: 1, dauer: 1000 });
+  now = 0.25;
+  a.playSample({ handle: 0, flags: 0, name: 's1' });
+  assert.deepEqual(P().slice(-2).map((e) => [e.t, e.art, e.grund ?? e.schleifen]), [[250, 'stopp', 'neustart'], [250, 'start', 1]]);
+  now = 0.5;
+  a.playSample({ handle: 1, flags: 0, name: 's2' });
+  assert.deepEqual(P().slice(-2).map((e) => [e.art, e.name, e.grund ?? '']), [['stopp', 's1', 'ersetzt'], ['start', 's2', '']]);
+  assert.equal(P().at(-2).pos, 250, 'Stopp nennt die gespielte Zeit');
+  now = 3;
+  a.playSample({ handle: 2, flags: 1, name: 's3' });
+  assert.deepEqual(P().slice(-2).map((e) => [e.art, e.name, e.bei ?? e.ununterbrechbar]), [['ende', 's2', 2500], ['start', 's3', true]]);
+  a.playSample({ handle: 0, flags: 0, name: 's1' });
+  assert.deepEqual([P().at(-1).art, P().at(-1).grund, P().at(-1).laeuft], ['verworfen', 'ununterbrechbar', 's3']);
+  a.setSampleVolume({ handle: 2, name: 's3' }, 40);
+  assert.deepEqual([P().at(-1).art, P().at(-1).kanal, P().at(-1).wert], ['lautst', 1, 40]);
+  a.playMusic({ handle: 0, name: 'm1' }, 2);
+  assert.deepEqual([P().at(-1).art, P().at(-1).name, P().at(-1).schleifen, P().at(-1).dauer], ['musik-start', 'm1', 2, 2000]);
+  now = 4;
+  a.frameChanged();
+  assert.deepEqual(P().slice(-3).map((e) => [e.art, e.grund ?? '']), [['frame', ''], ['stopp', 'frame'], ['musik-stopp', 'frame']]);
+  assert.equal(P().at(-1).pos, 1000);
+  console.log('ok: Ablaufprotokoll (Start, Neustart, Ersetzen, Ende, Verwerfen, Frame-Wechsel, Musik)');
 }
 
 // ------------------------------------------------------------ corpus

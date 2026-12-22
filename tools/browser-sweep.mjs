@@ -2,7 +2,9 @@
 //
 // Serves the project + corpus over a tiny static HTTP server, drives a
 // headless Chrome (already running, remote debugging) via the DevTools
-// Protocol, loads every game with index.html?game=…&autoplay=1, feeds
+// Protocol – or, with --firefox, Firefox via WebDriver BiDi
+// (tools/firefox/bidi.mjs; same page operations: load, evaluate, keys,
+// mouse, screenshot) –, loads every game with index.html?game=…&autoplay=1, feeds
 // realistic mouse/keyboard input for ~20 s, takes screenshots and collects
 // console errors + window.__knp telemetry. Writes <out>/<game>/report.json,
 // screenshots and an aggregated <out>/summary.txt.
@@ -21,6 +23,15 @@
 //                     format as in test/headless.mjs; see tools/scenarios/)
 //   --stills N        contact-sheet mode: save a still of each of the first
 //                     N frames (still-NN.png) instead of playing
+//   --freeze N[,M…]   comparison mode (Chrome vs. Firefox, tools/firefox-vergleich.mjs):
+//                     no input except tick-scripted scenario keys; the game
+//                     stops at these ticks since start and a picture of the
+//                     page (tick-NNNN.png, with HTML controls) and of the
+//                     canvas alone (tick-NNNN-canvas.png) is saved. Use with
+//                     --seed: the same pictures in every browser
+//   --seed N          Math.random seed for games without a scenario seed
+//   --firefox         drive Firefox (geckodriver on --webdriver-port, default
+//                     4444) instead of Chrome
 //   --summary-only    only rebuild summary.txt from existing reports
 //   --list            list detected games and exit
 //   other args        case-insensitive substrings selecting game folders
@@ -49,6 +60,10 @@ const opt = {
   list: false,
   scenarioDir: null,
   filters: [],
+  firefox: false,
+  webdriverPort: 4444,
+  freeze: null,
+  seed: null,
 };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -65,6 +80,10 @@ for (let i = 0; i < argv.length; i++) {
     case '--stills': opt.stills = Math.max(1, +next()); break;
     case '--list': opt.list = true; break;
     case '--scenario': opt.scenarioDir = resolve(next()); break;
+    case '--firefox': opt.firefox = true; break;
+    case '--webdriver-port': opt.webdriverPort = +next(); break;
+    case '--freeze': opt.freeze = next().split(',').map(Number).filter((n) => n > 0).sort((a, b) => a - b); break;
+    case '--seed': opt.seed = +next(); break;
     default: opt.filters.push(a.toLowerCase());
   }
 }
@@ -167,14 +186,94 @@ class CDP {
   close() { try { this.ws.close(); } catch { /* noop */ } }
 }
 
+// Chrome: every page is a target in its own browser context (own
+// localStorage); protocol events go to page.on.* handlers
+class ChromeBrowser {
+  constructor(cdp) { this.cdp = cdp; this.name = 'Chrome'; }
+
+  async newPage() {
+    const { browserContextId } = await this.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
+    const { targetId } = await this.cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const page = new Page(this.cdp, sessionId);
+    Object.assign(page, { targetId, browserContextId });
+    this.cdp.listeners.set(sessionId, (method, p) => {
+      if (method === 'Runtime.consoleAPICalled') {
+        if (p.type === 'error' || p.type === 'assert') page.on.consoleError?.(p.args.map((a) => a.value ?? a.description ?? a.type).join(' '));
+        else if (p.type === 'warning') page.on.warning?.();
+      } else if (method === 'Runtime.exceptionThrown') {
+        const d = p.exceptionDetails;
+        page.on.exception?.(d.exception?.description || d.text || '');
+      } else if (method === 'Log.entryAdded') {
+        if (p.entry.level === 'error') page.on.logError?.(`${p.entry.text} ${p.entry.url || ''}`);
+      } else if (method === 'Inspector.targetCrashed') {
+        page.crashed = true;
+      }
+    });
+    return page;
+  }
+
+  close() { this.cdp.close(); }
+}
+
+// Firefox: every page is a tab in its own user context (container), one at
+// a time (see newPage in firefox/bidi.mjs); keys by name as in KEYS
+class FirefoxBrowser {
+  constructor(ff) { this.ff = ff; this.name = ff.version; }
+
+  // Firefox answers no more (stalled, connection lost): one new session for
+  // all workers, the pages of the old one are gone
+  restart(reason) {
+    this.restarting ??= (async () => {
+      console.log(`  Firefox antwortet nicht (${reason}) – neue Sitzung`);
+      await this.ff.stop();
+      await this.ff.start();
+    })().finally(() => { this.restarting = null; });
+    return this.restarting;
+  }
+
+  async newPage() {
+    if (this.restarting) await this.restarting.catch(() => {});
+    let page;
+    try {
+      page = await this.ff.newPage({ isolated: true });
+    } catch (e) {
+      await this.restart(e.message);
+      page = await this.ff.newPage({ isolated: true });
+    }
+    const key = page.key.bind(page);
+    page.crashed = false;
+    page.init = () => page.viewport(1280, 900);
+    page.key = async (name, holdMs = 90) => {
+      if (!(await key(KEYS[name], holdMs))) throw new Error(`Taste ${name} gibt es in WebDriver nicht`);
+    };
+    page.keyUntil = async (name, holdMs, until) => {
+      if (!(await page.keyDown(KEYS[name]))) throw new Error(`Taste ${name} gibt es in WebDriver nicht`);
+      const end = Date.now() + holdMs;
+      while (Date.now() < end) {
+        if (await page.eval(`!!(${until})`).catch(() => false)) break;
+        await sleep(15);
+      }
+      await page.keyUp(KEYS[name]);
+    };
+    return page;
+  }
+
+  async close() { await this.ff.stop(); }
+}
+
 async function connectBrowser() {
+  if (opt.firefox) {
+    const { Firefox } = await import('./firefox/bidi.mjs');
+    return new FirefoxBrowser(await new Firefox({ port: opt.webdriverPort }).start());
+  }
   let lastErr;
   for (let i = 0; i < 40; i++) {
     try {
       const v = await (await fetch(`http://127.0.0.1:${opt.chromePort}/json/version`)).json();
       const cdp = new CDP(v.webSocketDebuggerUrl);
       await cdp.open();
-      return cdp;
+      return new ChromeBrowser(cdp);
     } catch (e) { lastErr = e; await sleep(250); }
   }
   throw new Error(`Chrome auf Port ${opt.chromePort} nicht erreichbar: ${lastErr?.message}`);
@@ -232,9 +331,34 @@ class Page {
   constructor(cdp, sessionId) {
     this.cdp = cdp;
     this.sid = sessionId;
+    this.on = {}; // consoleError(text), warning(), exception(text), logError(text)
+    this.crashed = false;
   }
 
   send(method, params, timeoutMs) { return this.cdp.send(method, params, this.sid, timeoutMs); }
+
+  init() {
+    return Promise.all([this.send('Runtime.enable'), this.send('Log.enable'), this.send('Page.enable'),
+      this.send('Inspector.enable')]);
+  }
+
+  navigate(url) { return this.send('Page.navigate', { url }); }
+
+  viewport(width, height) {
+    return this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  }
+
+  // PNG of the viewport or of clip { x, y, width, height } (CSS px)
+  async screenshot(clip = null) {
+    const shot = await this.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }, 8000);
+    return Buffer.from(shot.data, 'base64');
+  }
+
+  async close() {
+    this.cdp.listeners.delete(this.sid);
+    await this.cdp.send('Target.closeTarget', { targetId: this.targetId }, undefined, 5000).catch(() => {});
+    await this.cdp.send('Target.disposeBrowserContext', { browserContextId: this.browserContextId }, undefined, 5000).catch(() => {});
+  }
 
   async eval(expression, timeoutMs = 4000) {
     const r = await this.send('Runtime.evaluate',
@@ -397,51 +521,32 @@ async function runGame(browser, game) {
     console: { errors: [], warnings: 0, exceptions: [], logErrors: [] },
     frames: [], shots: [], inputs: 0, telemetry: null, ticksPerSecond: null,
   };
-  const { browserContextId } = await browser.send('Target.createBrowserContext', { disposeOnDetach: true });
-  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
-  const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
-  const page = new Page(browser, sessionId);
-  let crashed = false;
-  browser.listeners.set(sessionId, (method, p) => {
-    if (method === 'Runtime.consoleAPICalled') {
-      if (p.type === 'error' || p.type === 'assert') {
-        const text = p.args.map((a) => a.value ?? a.description ?? a.type).join(' ').slice(0, 400);
-        if (report.console.errors.length < 100) report.console.errors.push(text);
-      } else if (p.type === 'warning') report.console.warnings++;
-    } else if (method === 'Runtime.exceptionThrown') {
-      const d = p.exceptionDetails;
-      const text = (d.exception?.description || d.text || '').split('\n').slice(0, 4).join('\n');
-      if (report.console.exceptions.length < 100) report.console.exceptions.push(text);
-    } else if (method === 'Log.entryAdded') {
-      if (p.entry.level === 'error' && report.console.logErrors.length < 50) {
-        report.console.logErrors.push(`${p.entry.text} ${p.entry.url || ''}`.slice(0, 300));
-      }
-    } else if (method === 'Inspector.targetCrashed') {
-      crashed = true;
-    }
-  });
+  const page = await browser.newPage();
+  page.on.consoleError = (text) => { if (report.console.errors.length < 100) report.console.errors.push(text.slice(0, 400)); };
+  page.on.warning = () => { report.console.warnings++; };
+  page.on.exception = (text) => { if (report.console.exceptions.length < 100) report.console.exceptions.push(text.split('\n').slice(0, 4).join('\n')); };
+  page.on.logError = (text) => { if (report.console.logErrors.length < 50) report.console.logErrors.push(text.slice(0, 300)); };
 
   try {
-    await Promise.all([
-      page.send('Runtime.enable'), page.send('Log.enable'), page.send('Page.enable'),
-      page.send('Inspector.enable'),
-    ]);
+    await page.init();
+    if (opt.freeze) await page.viewport(1280, 800); // same layout in every browser
     const gameUrl = `/corpus/${[game.dir, ...game.file.split('/')].map(encodeURIComponent).join('/')}`;
+    const seed = game.scenario?.seed ?? opt.seed ?? undefined;
     const frameArg = (game.scenario?.frame ? `&frame=${game.scenario.frame}` : '')
-      + (game.scenario?.seed !== undefined ? `&seed=${game.scenario.seed}` : '')
+      + (seed !== undefined ? `&seed=${seed}` : '')
       + (game.scenario?.lang ? `&lang=${game.scenario.lang}` : '');
     const withArg = (game.with?.length ? `&with=${encodeURIComponent(game.with.join('|'))}` : '')
       + (game.pick ? `&pick=${encodeURIComponent(game.pick)}` : '');
     report.url = `http://127.0.0.1:${opt.httpPort}/index.html?game=${encodeURIComponent(gameUrl)}${withArg}&autoplay=1${frameArg}`;
     if (game.scenario) report.scenarioDef = game.scenario;
     const t0 = Date.now();
-    await page.send('Page.navigate', { url: report.url });
+    await page.navigate(report.url);
 
     // wait for parse + runtime start
     let snap = null;
     for (;;) {
       await sleep(250);
-      if (crashed) throw new Error('Renderer abgestürzt beim Laden');
+      if (page.crashed) throw new Error('Renderer abgestürzt beim Laden');
       snap = await page.eval('window.__knp ? { l: __knp.loaded, e: __knp.loadError, f: __knp.frameIndex } : null', 10000)
         .catch(() => null);
       if (snap?.e) { report.status = 'load-error'; report.loadError = snap.e; break; }
@@ -460,23 +565,91 @@ async function runGame(browser, game) {
         await writeFile(join(outDir, name), Buffer.from(url.split(',')[1], 'base64'));
         report.stills.push(name);
       }
-    } else if (report.status === 'ok') await playGame(page, report, outDir, () => crashed);
+    } else if (report.status === 'ok' && opt.freeze) await freezeGame(page, report, outDir);
+    else if (report.status === 'ok') await playGame(page, report, outDir, () => page.crashed);
   } catch (e) {
     report.status = report.status === 'ok' ? 'harness-error' : report.status;
     report.harnessError = e.message;
   }
+  const crashed = page.crashed;
   if (crashed) report.status = 'crashed';
 
   // final telemetry (may fail when hung)
   if (!report.telemetry && report.status !== 'hung' && !crashed) {
     report.telemetry = await page.eval('__knp.snapshot()', 5000).catch(() => null);
   }
-  browser.listeners.delete(sessionId);
-  await browser.send('Target.closeTarget', { targetId }, undefined, 5000).catch(() => {});
-  await browser.send('Target.disposeBrowserContext', { browserContextId }, undefined, 5000).catch(() => {});
+  await page.close();
   report.flags = computeFlags(report);
   await writeFile(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
   return report;
+}
+
+// Comparison mode (--freeze): the runtime stops by itself at fixed ticks
+// since its start (hook on safeTick, installed from here), keys of a
+// "clock": "ticks" scenario go through scheduleInput. With a seed the game
+// state at such a tick does not depend on the wall clock or the browser, so
+// the pictures of two browsers can be compared pixel by pixel.
+async function freezeGame(page, report, outDir) {
+  const sc = report.scenarioDef;
+  delete report.scenarioDef;
+  const t0 = Date.now();
+  while (!(await page.eval('!!(window.__knp?.runtime?.running)').catch(() => false))) {
+    if (Date.now() - t0 > 20000) throw new Error('Runtime läuft nicht');
+    await sleep(20);
+  }
+  const list = [];
+  if (sc?.clock === 'ticks') {
+    const rate = await page.eval('__knp.runtime.frameRate').catch(() => 50);
+    for (const st of sc.steps) {
+      const vk = st.key ? KEYS[st.key]?.vk : undefined;
+      if (vk === undefined) continue;
+      list.push({ tick: Math.ceil(st.t * rate - 1e-9), vk, down: true },
+        { tick: Math.ceil((st.t + (st.hold ?? 0.09)) * rate - 1e-9), vk, down: false });
+    }
+  }
+  report.freeze = { hookedAt: null, viewport: null, shots: [] };
+  report.freeze.hookedAt = await page.eval(`(() => { const rt = __knp.runtime;
+    window.__freeze = { at: ${opt.freeze[0]}, hit: false };
+    const tick = rt.safeTick;
+    rt.safeTick = function () {
+      if ((this.globalTicks ?? 0) >= window.__freeze.at) { window.__freeze.hit = true; return undefined; }
+      return tick.call(this);
+    };
+    ${list.length ? `rt.scheduleInput(${JSON.stringify(list)});` : ''}
+    return rt.globalTicks ?? 0; })()`);
+  report.freeze.viewport = await page.eval('[innerWidth, innerHeight, devicePixelRatio]').catch(() => null);
+  for (const at of opt.freeze) {
+    await page.eval(`window.__freeze.at = ${at}; window.__freeze.hit = false`);
+    const tw = Date.now();
+    let st = null;
+    for (;;) {
+      st = await page.eval('({ hit: __freeze.hit, t: __knp.runtime?.globalTicks ?? 0, r: !!__knp.runtime?.running, f: __knp.frameIndex })', 5000).catch(() => null);
+      if (st?.hit || (st && !st.r) || Date.now() - tw > 20000 + at * 40) break;
+      await sleep(50);
+    }
+    // two animation frames: the stopped state is drawn and composited
+    await page.eval('new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(1))))', 5000).catch(() => {});
+    const name = `tick-${String(at).padStart(4, '0')}`;
+    const shot = { at, ticks: st?.t ?? null, hit: !!st?.hit, frame: st?.f ?? null, files: [] };
+    try {
+      const rect = await page.eval(`(() => { const r = document.querySelector('#stage').getBoundingClientRect();
+        const m = document.querySelector('.knp-menubar')?.getBoundingClientRect();
+        const top = m && m.height ? Math.min(r.top, m.top) : r.top;
+        return { x: r.left, y: top, width: r.width, height: r.bottom - top }; })()`, 3000);
+      await writeFile(join(outDir, `${name}.png`), await page.screenshot(rect));
+      shot.files.push(`${name}.png`);
+      const url = await page.eval('document.querySelector("#stage").toDataURL("image/png")', 8000);
+      await writeFile(join(outDir, `${name}-canvas.png`), Buffer.from(url.split(',')[1], 'base64'));
+      shot.files.push(`${name}-canvas.png`);
+      shot.rect = rect;
+      // text objects on the screen (for reading the differences)
+      shot.widgets = await page.eval(`[...document.querySelectorAll('.knp-widgets [data-object], .knp-menubar, .knp-msgbox')].filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.object || e.className, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })`, 3000).catch(() => null);
+    } catch (e) { shot.error = e.message; }
+    report.freeze.shots.push(shot);
+    report.frames.push({ atMs: Date.now() - t0, index: st?.f ?? -1, name: null, instances: null, after: `tick ${at}` });
+    if (!st?.hit) break;
+  }
+  report.telemetry = await page.eval('__knp.snapshot()', 5000).catch(() => null);
 }
 
 async function playGame(page, report, outDir, isCrashed) {
@@ -673,7 +846,7 @@ async function playGame(page, report, outDir, isCrashed) {
         reloading = true;
         const url = report.url.replace(/&frame=\d+/, '') + (st.reload.frame ? `&frame=${st.reload.frame}` : '');
         lastInput = `reload${st.reload.frame ? ` frame ${st.reload.frame}` : ''}`;
-        await page.send('Page.navigate', { url });
+        await page.navigate(url);
         const tr = Date.now();
         for (;;) {
           await sleep(250);
@@ -772,9 +945,7 @@ async function screenshot(page, report, outDir, sec) {
       const m = document.querySelector('.knp-menubar')?.getBoundingClientRect();
       const top = m && m.height ? Math.min(r.top, m.top) : r.top;
       return { x: r.left, y: top, width: r.width, height: r.bottom - top }; })()`, 3000);
-    const clip = rect && rect.width > 0 ? { ...rect, scale: 1 } : undefined;
-    const shot = await page.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) }, 8000);
-    await writeFile(join(outDir, name), Buffer.from(shot.data, 'base64'));
+    await writeFile(join(outDir, name), await page.screenshot(rect && rect.width > 0 ? rect : null));
   } catch (e) {
     entry.error = e.message;
   }
@@ -1089,7 +1260,11 @@ async function main() {
 
   const server = await startServer();
   const browser = await connectBrowser();
-  console.log(`${games.length} Spiele, ${opt.jobs} parallel, je ${opt.duration} s`);
+  if (opt.firefox && opt.jobs > 1) {
+    console.log('Firefox: ein Spiel zur Zeit (--jobs 1), nur der Tab im Vordergrund wird gezeichnet');
+    opt.jobs = 1;
+  }
+  console.log(`${browser.name}: ${games.length} Spiele, ${opt.jobs} parallel, je ${opt.duration} s`);
   const queue = [...games];
   let finished = 0;
   const worker = async () => {
@@ -1121,7 +1296,7 @@ async function main() {
     }
   };
   await Promise.all(Array.from({ length: opt.jobs }, worker));
-  browser.close();
+  await browser.close();
   server.close();
   await buildSummary();
   console.log(`summary: ${join(opt.out, 'summary.txt')}`);

@@ -7,9 +7,12 @@
 #   tools/browser-sweep.sh breakout "kenny's"  # Auswahl (Teilstrings der Ordnernamen)
 #   tools/browser-sweep.sh --duration 10 --jobs 3 pong
 #   tools/browser-sweep.sh --summary-only      # nur summary.txt neu bauen
+#   tools/browser-sweep.sh --firefox …         # dasselbe in Firefox (Container,
+#                                              # tools/firefox/container.sh)
 #
 # Umgebung: KNP_KORPUS (Korpus-Wurzel), KNP_SWEEP_OUT (Ausgabe, Standard
-# /tmp/knp-sweep), CHROME_PORT (9333), HTTP_PORT (8765), NODE_IMAGE.
+# /tmp/knp-sweep), CHROME_PORT (9333), HTTP_PORT (8765), NODE_IMAGE; für
+# --firefox außerdem FIREFOX_IMAGE, WEBDRIVER_PORT, KNP_FONTS.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/docker.sh"
 
@@ -21,9 +24,10 @@ HTTP_PORT="${HTTP_PORT:-8765}"
 NODE_IMAGE="${NODE_IMAGE:-node:22-alpine}"
 mkdir -p "$OUT"
 
+NODE_NET=host
 run_node() {
   "${DOCKER_CMD[@]}" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-    --cpus 4 --memory 3g --memory-swap 3g --network host \
+    --cpus 4 --memory 3g --memory-swap 3g --network "$NODE_NET" \
     -v "$PROJ":/app:ro -v "$KORPUS":/k:ro -v "$OUT":/out ${KNP_EXTRA_MOUNT:+-v "$KNP_EXTRA_MOUNT"} -w /app \
     "$NODE_IMAGE" node tools/browser-sweep.mjs \
     --chrome-port "$CHROME_PORT" --http-port "$HTTP_PORT" \
@@ -32,6 +36,19 @@ run_node() {
 
 for a in "$@"; do
   if [[ "$a" == "--summary-only" || "$a" == "--list" ]]; then run_node "$@"; exit; fi
+done
+
+for a in "$@"; do
+  if [[ "$a" == "--firefox" ]]; then
+    # Firefox im Container ohne Außennetz; Node (Treiber + Testserver) im
+    # selben Netz-Namensraum, die Seite kommt von 127.0.0.1:$HTTP_PORT
+    source "$PROJ/tools/firefox/container.sh"
+    trap firefox_stop EXIT INT TERM
+    firefox_start
+    NODE_NET="container:$FF_NAME"
+    run_node --webdriver-port "$WEBDRIVER_PORT" "$@"
+    exit
+  fi
 done
 
 PROFILE="$(mktemp -d "${TMPDIR:-/tmp}/knp-chrome.XXXXXX")"

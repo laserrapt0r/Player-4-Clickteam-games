@@ -26,6 +26,11 @@ import { t } from '../i18n.js';
 // Handles: actions/conditions store 0-based handles, the EXE sound/music
 // banks number their items from 1. The parameter also carries the item name,
 // which is used to verify (and, if needed, find) the item.
+//
+// Ablaufprotokoll (`__knp.audio.protokoll`, auch in `__knp.snapshot()`): je
+// Start/Stopp/Pause/Änderung ein Eintrag { t (ms der Audio-Uhr), art, name,
+// kanal (1-basiert wie in den Aktionen), ... } – die Gegenseite zu
+// tools/wine/ton (Messung am Original).
 
 export const NCHANNELS = 32;
 const INFINITE = Infinity;
@@ -37,6 +42,8 @@ export function loopCount(n) {
   n = Math.trunc(Number(n) || 0);
   return n <= 0 ? INFINITE : n;
 }
+
+const PROTOKOLL_MAX = 2000;
 
 function refHandle(ref) { return typeof ref === 'object' && ref !== null ? ref.handle : ref; }
 function refName(ref) { return typeof ref === 'object' && ref !== null ? (ref.name || '') : ''; }
@@ -209,6 +216,17 @@ export class Audio {
     if (this.ownsContext) this.ctx = null;
   }
 
+  // Eintrag ins Ablaufprotokoll (siehe Dateikopf)
+  note(art, data) {
+    const list = (telemetry.audio.protokoll ||= []);
+    if (list.length >= PROTOKOLL_MAX) list.shift();
+    list.push({ t: Math.round(this.clock() * 1000), art, ...data });
+  }
+
+  noteVoice(art, v, data) {
+    this.note(art, { name: v.item.name || String(v.handle), kanal: v.channel + 1, ...data });
+  }
+
   reportOnce(key, fn) {
     if (this.reported.has(key)) return;
     this.reported.add(key);
@@ -327,7 +345,12 @@ export class Audio {
 
   reap() {
     for (const ch of this.channels) {
-      if (ch.voice && ch.voice.ended()) this.dematerialize(ch.voice), ch.voice = null;
+      if (ch.voice && ch.voice.ended()) {
+        // `bei`: rechnerisches Ende (bemerkt wird es erst bei der nächsten Abfrage)
+        this.noteVoice('ende', ch.voice, { bei: Math.round((ch.voice.base + (ch.voice.total - ch.voice.pos) / ch.voice.rate) * 1000) });
+        this.dematerialize(ch.voice);
+        ch.voice = null;
+      }
     }
   }
 
@@ -342,7 +365,10 @@ export class Audio {
     if (tick !== undefined) {
       if (this.tickKey !== tick) { this.tickKey = tick; this.tickStarted = new Set(); }
       if (this.tickStarted.has(item.handle)
-          && this.channels.some((c) => c.voice && c.voice.handle === item.handle)) return;
+          && this.channels.some((c) => c.voice && c.voice.handle === item.handle)) {
+        this.note('verworfen', { name: item.name || String(item.handle), grund: 'tick' });
+        return;
+      }
       this.tickStarted.add(item.handle);
     }
     const sound = this.decode(item);
@@ -356,7 +382,7 @@ export class Audio {
     if (ch < 0) {
       ch = this.channels.findIndex((c) => !c.voice && !c.locked);
       if (ch < 0) ch = this.channels.findIndex((c) => !c.locked && c.voice && !c.voice.uninterruptible);
-      if (ch < 0) return;
+      if (ch < 0) { this.note('verworfen', { name: item.name || String(item.handle), grund: 'kein-kanal' }); return; }
       // an automatically chosen channel starts at full (main) volume / main pan
       this.channels[ch].volume = 100;
       this.channels[ch].pan = this.mainPan;
@@ -364,17 +390,25 @@ export class Audio {
     if (ch >= NCHANNELS) return;
     const slot = this.channels[ch];
     if (slot.voice) {
-      if (slot.voice.uninterruptible) return;
-      this.stopVoice(slot.voice);
+      if (slot.voice.uninterruptible) {
+        this.note('verworfen', { name: item.name || String(item.handle), grund: 'ununterbrechbar', laeuft: slot.voice.item.name });
+        return;
+      }
+      this.stopVoice(slot.voice, slot.voice.handle === item.handle ? 'neustart' : 'ersetzt');
     }
     // a sample plays only once: restart it if it runs elsewhere
-    for (const c of this.channels) if (c.voice && c.voice.handle === item.handle) this.stopVoice(c.voice);
+    for (const c of this.channels) if (c.voice && c.voice.handle === item.handle) this.stopVoice(c.voice, 'neustart');
 
     const v = new Voice(this, item.handle, item, sound, loopCount(loops), prio);
     v.channel = ch;
     slot.voice = v;
     if (this.held) { v.paused = true; v.heldPause = true; }
     telemetry.audioEvent('sample', item.name || String(item.handle));
+    this.noteVoice('start', v, {
+      schleifen: v.loops === INFINITE ? 0 : v.loops, lautst: slot.volume, pan: slot.pan,
+      hz: sound.sampleRate || 0, bits: item.format?.bitsPerSample || 0, spuren: item.format?.channels || 0,
+      dauer: Math.round(v.duration * 1000), ...(prio ? { ununterbrechbar: true } : {}),
+    });
     this.materialize(v);
   }
 
@@ -430,10 +464,13 @@ export class Audio {
     try { v.out.disconnect(); } catch { /* noop */ }
   }
 
-  stopVoice(v) {
+  stopVoice(v, grund = 'aktion') {
     this.dematerialize(v);
     const slot = this.channels[v.channel];
-    if (slot && slot.voice === v) slot.voice = null;
+    if (slot && slot.voice === v) {
+      slot.voice = null;
+      this.noteVoice('stopp', v, { grund, pos: Math.round(v.position() * 1000) });
+    }
   }
 
   voicesOf(ref) {
@@ -443,8 +480,9 @@ export class Audio {
     return this.channels.map((c) => c.voice).filter((v) => v && v.handle === item.handle);
   }
 
-  stopAllSamples() {
-    for (const ch of this.channels) if (ch.voice) this.stopVoice(ch.voice);
+  stopAllSamples(grund = 'aktion') {
+    this.reap();
+    for (const ch of this.channels) if (ch.voice) this.stopVoice(ch.voice, grund);
   }
 
   stopSample(ref) { for (const v of this.voicesOf(ref)) this.stopVoice(v); }
@@ -455,6 +493,7 @@ export class Audio {
     if (v.paused) { v.heldPause = false; return; } // game pause during UI pause wins
     v.rebase();
     v.paused = true;
+    this.noteVoice('pause', v, { pos: Math.round(v.pos * 1000) });
     this.dematerialize(v);
   }
 
@@ -463,6 +502,7 @@ export class Audio {
     if (this.held) { v.heldPause = true; return; }
     v.paused = false;
     v.base = this.clock();
+    this.noteVoice('weiter', v);
     this.materialize(v);
   }
 
@@ -483,6 +523,7 @@ export class Audio {
     const ch = this.channels[Math.trunc(n)];
     if (!ch) return;
     ch.volume = Math.max(0, Math.min(100, Number(vol) || 0));
+    this.note('lautst', { kanal: Math.trunc(n) + 1, wert: ch.volume, ...(ch.voice ? { name: ch.voice.item.name } : {}) });
     if (ch.voice?.gain) ch.voice.gain.gain.value = ch.volume / 100;
   }
 
@@ -510,6 +551,7 @@ export class Audio {
     const rate = v.sound?.sampleRate ? Math.max(0.01, (Number(hz) || 0) / v.sound.sampleRate) : 1;
     v.rebase();
     v.rate = rate;
+    this.noteVoice('frequenz', v, { hz: Math.round((v.sound?.sampleRate || 0) * rate) });
     if (v.node) v.node.playbackRate.value = rate;
     if (v.node && v.loops > 1 && v.total !== INFINITE) { this.dematerialize(v); this.materialize(v); }
   }
@@ -523,6 +565,7 @@ export class Audio {
 
   setMainVolume(vol) {
     this.mainVolume = Math.max(0, Math.min(100, Number(vol) || 0));
+    this.note('hauptlautst', { wert: this.mainVolume });
     this.applyBusGains();
   }
 
@@ -597,7 +640,7 @@ export class Audio {
     if (!item) return;
     const song = this.song(item);
     if (!song) return;
-    this.stopMusic();
+    this.stopMusic('ersetzt');
     this.ensureContext();
     this.music = {
       handle: item.handle, item, song, loops: loopCount(loops),
@@ -605,6 +648,10 @@ export class Audio {
     };
     if (this.held) { this.music.paused = true; this.music.heldPause = true; }
     telemetry.audioEvent('music', item.name || String(item.handle));
+    this.note('musik-start', {
+      name: item.name || String(item.handle), schleifen: this.music.loops === INFINITE ? 0 : this.music.loops,
+      dauer: Math.round(song.duration * 1000),
+    });
     this.materializeMusic();
   }
 
@@ -618,6 +665,7 @@ export class Audio {
     if (this.musicPosition(m) >= m.duration * m.loops) {
       this.dematerializeMusic();
       this.music = null;
+      this.note('musik-ende', { name: m.item.name || String(m.handle) });
       this.musicEnds.set(m.handle, (this.musicEnds.get(m.handle) || 0) + 1);
     }
   }
@@ -645,7 +693,9 @@ export class Audio {
     if (m && m.player) { try { m.player.stop(); } catch { /* noop */ } m.player = null; }
   }
 
-  stopMusic() {
+  stopMusic(grund = 'aktion') {
+    const m = this.music;
+    if (m) this.note('musik-stopp', { name: m.item.name || String(m.handle), grund, pos: Math.round(this.musicPosition(m) * 1000) });
     this.dematerializeMusic();
     this.music = null;
   }
@@ -656,6 +706,7 @@ export class Audio {
     if (!m) return;
     m.pos = this.musicPosition(m);
     m.paused = true;
+    this.note('musik-pause', { name: m.item.name || String(m.handle), pos: Math.round(m.pos * 1000) });
     this.dematerializeMusic();
   }
 
@@ -665,6 +716,7 @@ export class Audio {
     if (this.held) { m.heldPause = true; return; }
     m.paused = false;
     m.base = this.clock();
+    this.note('musik-weiter', { name: m.item.name || String(m.handle) });
     this.materializeMusic();
   }
 
@@ -737,17 +789,18 @@ export class Audio {
     if (m && m.heldPause) { m.heldPause = false; this.resumeMusic(); }
   }
 
-  setSamplesOn(on) { this.samplesOn = !!on; if (!on) this.stopAllSamples(); }
-  setMusicOn(on) { this.musicOn = !!on; if (!on) this.stopMusic(); }
+  setSamplesOn(on) { this.samplesOn = !!on; if (!on) this.stopAllSamples('aus'); }
+  setMusicOn(on) { this.musicOn = !!on; if (!on) this.stopMusic('aus'); }
 
   // Called by the runtime when a new frame starts.
   frameChanged() {
     this.tickKey = undefined;
-    if (!this.samplesOverFrames) this.stopAll();
+    this.note('frame', {});
+    if (!this.samplesOverFrames) this.stopAll('frame');
   }
 
-  stopAll() {
-    this.stopAllSamples();
-    this.stopMusic();
+  stopAll(grund = 'aktion') {
+    this.stopAllSamples(grund);
+    this.stopMusic(grund);
   }
 }

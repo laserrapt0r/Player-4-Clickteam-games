@@ -17,7 +17,8 @@
 # Einmalig: Image bauen (sudo -n docker build -t knp-wine tools/wine); das
 # Wine-Präfix legt dieses Skript beim ersten Aufruf unter KNP_WINE_PREFIX an
 # (Standard ~/.cache/knp-wine-prefix, ~450 MB) und kopiert es je Lauf.
-# Laufzeit: ohne Netz, als Nutzer, 3 CPUs, 3 GB ohne Swap, ohne Ton
+# Laufzeit: ohne Netz, als Nutzer, 3 CPUs, 3 GB ohne Swap (KNP_WINE_CPUS,
+# KNP_WINE_MEM, z. B. 2 und 2g), ohne Ton
 # (Audiotreiber im Präfix abgeschaltet). Die Windows-Kernschriften des Hosts
 # (KNP_MSFONTS, Standard /usr/share/fonts/truetype/msttcorefonts) werden nur
 # lesend eingehängt, damit Arial/Times/Comic Sans/Impact wie unter Windows
@@ -43,7 +44,8 @@ FONTS="${KNP_MSFONTS:-/usr/share/fonts/truetype/msttcorefonts}"
 IMAGE="${KNP_WINE_IMAGE:-knp-wine}"
 mkdir -p "$OUT" "$PREFIX"
 
-LIMITS=(--rm --network none --cpus 3 --memory 3g --memory-swap 3g --user "$(id -u):$(id -g)")
+CPUS="${KNP_WINE_CPUS:-3}"; MEM="${KNP_WINE_MEM:-3g}"
+LIMITS=(--rm --network none --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM" --user "$(id -u):$(id -g)")
 FONTMOUNT=()
 [[ -d "$FONTS" ]] && FONTMOUNT=(-v "$FONTS":/usr/share/fonts/truetype/msttcorefonts:ro)
 

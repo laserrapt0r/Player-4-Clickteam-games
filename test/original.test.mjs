@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { loadGameFile, attachExternalFiles, runHeadless, FakeInput, FakeAudio } from './headless.mjs';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
-import { coreFontCell, wrapLines, fontSpec, isSubstituteFont, gdiCharWidths, gdiTextWidth } from '../src/runtime/render.js';
+import { coreFontCell, wrapLines, fontSpec, isSubstituteFont, gdiCharWidths, gdiTextWidth, systemCharWidths } from '../src/runtime/render.js';
 
 const root = process.argv[2] || '/k';
 const SP = join(root, 'sp/SPGames_knp');
@@ -77,8 +77,27 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   // synthetisch schräg: Breiten des aufrechten Schnitts; Alias wie die Zeilenmaße
   assert.equal(w('Comic Sans MS', 16, true, true), w('Comic Sans MS', 16, true, false));
   assert.equal(w('Times', 27, true, true), w('Times New Roman', 27, true, true));
-  // keine Tabelle: Größe/Schrift nicht im Korpus, Bitmap-Schrift „Courier“ -> der Browser misst
-  assert.equal(gdiCharWidths('Arial', 14), null);
+  // Jede Pixelgröße 4–300 aller Schnitte liegt vor, auch ohne hdmx-Eintrag der Schrift
+  // (GetCharWidth32 unter Wine: Summe der Zeichen 32..126 und einzelne Zeichen)
+  const sum = (face, px, bold, italic) => gdiCharWidths(face, px, bold, italic).subarray(0, 95).reduce((a, b) => a + b, 0);
+  const sums = [
+    ['Arial', 14, false, false, 693], ['Arial', 14, true, false, 736], ['Arial', 10, false, true, 511], ['Arial', 22, true, true, 1137],
+    ['Times New Roman', 14, false, false, 672], ['Times New Roman', 18, true, false, 903], ['Times New Roman', 25, false, true, 1195],
+    ['Courier New', 14, false, false, 767], ['Courier New', 40, true, true, 2280], ['Comic Sans MS', 14, false, false, 742],
+    ['Comic Sans MS', 26, true, false, 1442], ['Verdana', 14, true, false, 918], ['Verdana', 26, false, true, 1522],
+    ['Georgia', 12, false, false, 674], ['Georgia', 31, true, true, 1851], ['Trebuchet MS', 14, false, false, 669],
+    ['Trebuchet MS', 45, true, false, 2315], ['Impact', 14, false, false, 607], ['Impact', 31, true, true, 1433],
+    ['Arial Black', 14, false, false, 816], ['Arial', 8, false, false, 386], ['Arial', 72, false, false, 3602], ['Times New Roman', 150, true, false, 7624],
+    ['Georgia', 300, false, true, 15811],
+  ];
+  for (const [face, px, bold, italic, want] of sums) assert.equal(sum(face, px, bold, italic), want, `GDI-Breiten ${face} ${px}${bold ? ' fett' : ''}${italic ? ' kursiv' : ''}`);
+  for (const face of ['Arial', 'Arial Black', 'Times New Roman', 'Courier New', 'Comic Sans MS', 'Verdana', 'Georgia', 'Trebuchet MS', 'Impact']) {
+    for (let px = 4; px <= 300; px++) for (let st = 0; st < 4; st++) assert.ok(gdiCharWidths(face, px, !!(st & 1), !!(st & 2)), `${face} ${px} Schnitt ${st}`);
+  }
+  // über 300 px: linear aus den Font-Einheiten gerundet (GDI weicht dort nur bei einzelnen Zeichen ab)
+  assert.equal(gdiCharWidths('Arial', 400)[33], Math.floor(1366 * 400 / 2048 + 0.5), 'A linear');
+  // keine Tabelle: unter 4 px, Bitmap-Schrift „Courier“, keine Kernschrift -> der Browser misst
+  assert.equal(gdiCharWidths('Arial', 3), null);
   assert.equal(gdiCharWidths('Courier', 13), null);
   assert.equal(gdiCharWidths('Chisel', 33), null);
   // Zeichen außerhalb der Tabelle (Windows-1252 32..126, 161..255) gehen an die Rückfrage
@@ -129,14 +148,51 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   // 3D South Park Platformer Frame 2 („PLATFORMER“ 347 px in 344 px, Arial 50 px fett)
   assert.equal(gdi('Arial', 50, true)('PLATFORMER'), 347);
   assert.deepEqual(wrapLines(gdi('Arial', 50, true), 'PLATFORMER', 344), ['PLATFORMER']);
-  console.log('ok   Umbruch nach Leerzeichen, "-" und "/", Wort samt Leerzeichen (Megakid X, South Pong, Dodgeball, Deputy/Mega Cartman, faces, helico)');
+  // Ein Wort breiter als die Box direkt vor einem festen Umbruch: Leerzeile danach.
+  // South Park Gold Frame 1 unter Wine (vier zentrierte Texte in 63 px breiten Boxen; Breiten der
+  // dortigen Ersatz-Systemschrift): „Damien's“ 71 px und „Scuzzle-“ 68 px mit Leerzeile,
+  // „Turkey“ 54 px und „Space“ 50 px ohne. Die zu breiten Wörter sind dort zugleich beidseitig
+  // an der Box beschnitten (zweiter Beleg für den horizontalen Beschnitt).
+  const gold = { "Damien's": 71, Wrath: 47, Turkey: 54, Terror: 48, 'Scuzzle-': 68, Kong: 41, Space: 50, Visitors: 56, '': 0 };
+  const gw = (t) => gold[t];
+  assert.deepEqual(wrapLines(gw, "Damien's\r\nWrath", 63), ["Damien's", '', 'Wrath']);
+  assert.deepEqual(wrapLines(gw, 'Scuzzle-\r\nKong', 63), ['Scuzzle-', '', 'Kong']);
+  assert.deepEqual(wrapLines(gw, 'Turkey\r\nTerror', 63), ['Turkey', 'Terror']);
+  assert.deepEqual(wrapLines(gw, 'Space\r\nVisitors', 63), ['Space', 'Visitors']);
+  // nur vor einem festen Umbruch, nicht am Textende und nicht nach einem passenden Wort
+  assert.deepEqual(wrapLines(w, 'Donaudampfschiff', 50), ['Donaudampfschiff']);
+  assert.deepEqual(wrapLines(w, 'ab Donaudampfschiff\ncd', 50), ['ab', 'Donaudampfschiff', '', 'cd']);
+  assert.deepEqual(wrapLines(w, 'ab cd\nef', 50), ['ab cd', 'ef']);
+  console.log('ok   Umbruch nach Leerzeichen, "-" und "/", Wort samt Leerzeichen, Leerzeile nach zu breitem Wort (Megakid X, South Pong, Dodgeball, Deputy/Mega Cartman, faces, helico, South Park Gold)');
 }
 
-// Font-Handle ohne Eintrag (65535): Systemschrift (Zelle 16 px), nicht Arial
+// Font-Handle ohne Eintrag (65535): Systemschrift (Zelle 16 px), nicht Arial.
+// Breiten aus der Tabelle der Windows-Schrift „System“ (vgasys.fon): Ziffern 8,
+// Leerzeichen 4, „W“ 14; A–Z + a–z = 429 px (daraus die Dialogeinheit 8 von
+// Windows). South Park Shoot Frame 1: „Click to Begin, or press Q to Quit“
+// steht im Original in einer Zeile seiner 256 px breiten Box (mit Verdana fett
+// 14 px waren es im Player zwei); South Park Gold: „Damien's“ = 62 px in der
+// 63 px breiten Box.
 {
   const { game } = await loadGameFile(join(SP, 'South Park Ultra'));
   const sys = fontSpec(game, 65535);
-  assert.ok(sys.system && sys.lineHeight === 16 && /^bold 14px Verdana/.test(sys.css), JSON.stringify(sys));
+  assert.ok(sys.system && sys.lineHeight === 16 && /^bold 13px Arial/.test(sys.css), JSON.stringify(sys));
+  const st = systemCharWidths();
+  const sw = (t) => gdiTextWidth(st, t);
+  assert.equal(st.length, 190);
+  assert.deepEqual([sw(' '), sw('0'), sw('W'), sw('i'), sw('m')], [4, 8, 14, 4, 12]);
+  assert.equal(sw('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'), 429);
+  assert.equal(sw('Click on Kenny To Take Care Of'), 203);
+  const begin = 'Click to Begin, or press Q to Quit';
+  assert.equal(sw(begin), 211);
+  assert.deepEqual(wrapLines(sw, begin, 256), [begin]);
+  assert.equal(sw("Damien's"), 62);
+  assert.deepEqual(wrapLines(sw, "Damien's\r\nWrath", 63), ["Damien's", 'Wrath']);
+  {
+    const shoot = await loadGameFile(join(SP, 'South Park Shoot'));
+    const txt = [...shoot.game.frameItems.values()].find((it) => it.properties?.text?.paragraphs?.[0]?.value === begin);
+    assert.ok(txt && txt.properties.text.width === 256 && fontSpec(shoot.game, txt.properties.text.paragraphs[0].font).system, 'South Park Shoot: Systemschrift, Box 256 px');
+  }
   const some = [...game.fontBank.keys()][0];
   assert.equal(fontSpec(game, some).system, false);
   assert.equal(fontSpec(game, 65535, { face: 'Arial', size: 20 }).system, false, 'per Aktion gesetzte Schrift gilt');
