@@ -653,6 +653,22 @@ function buildItem(key, obj, def, settings = {}) {
     p.animations = readAnimations(c);
     if (t === 2 || t >= 32) p.movements = readMovement(c);
     if (t === 3 || t === 4) p.text = readText(c, width, height);
+    // text objects: a later paragraph with font 0xFFFF has no format of its
+    // own and is drawn like the first one (font, colour, alignment); its
+    // stored colour/flags are editor defaults. Original (The Games Factory
+    // 32 bit, Legends of the Darkstone frame 1): paragraph 2 "A Game by
+    // Tarin" (file: 0,0,128, left) appears dark red and centred like
+    // paragraph 1.
+    if (t === 3 && p.text?.paragraphs.length > 1) {
+      const first = p.text.paragraphs[0];
+      for (const q of p.text.paragraphs.slice(1)) {
+        if (q.font !== 0xffff || first.font === 0xffff) continue;
+        q.font = first.font;
+        q.color = { ...first.color };
+        for (const n of ['HorizontalCenter', 'RightAligned', 'VerticalCenter', 'BottomAligned']) q.flags[n] = first.flags[n];
+        q.flags.value = (q.flags.value & ~0x0f) | (first.flags.value & 0x0f);
+      }
+    }
     if (t === 5 || t === 6 || t === 7) Object.assign(p, readCounterParts(c, t, width, height));
     if (t === 9) p.subApplication = readSubApp(c, def.data, width, height);
     if (t >= 32 && c.extensionOffset) {
@@ -719,6 +735,22 @@ export function placementParent(word, keyOf) {
   if (word === 0xffff || word === undefined) return { parentType: 0, parentHandle: 0 };
   if (word === 0xfffe) return { parentType: 1, parentHandle: 0 };
   return { parentType: 2, parentHandle: keyOf(word) };
+}
+
+// Games built with the last Games Factory runtime of the corpus (stand-alone
+// .exe of 279552 bytes before its extension overlay: The Pyro Guy v2,
+// Legends of the Darkstone, Crazy Guys Editor) run without a menu bar on
+// the original under Wine although their header sets "menu bar" (0x100)
+// and not "menu hidden" (0x80) and they store the standard menu: no bar at
+// 1/8/12 s, and F8 ("hide the menu", which toggles the bar in Super Pong,
+// same flags 0x8705 + 0x08) does nothing. The data file does not name the
+// runtime; in the corpus exactly these three files set both header flag
+// bits 0x04 and 0x08 (none of the 86 other TGF/CnC files does), so that
+// pair stands in for the runtime. A correlate, not a proven cause: the
+// stand-alone check ("game has been modified") rejects patched flags and
+// swapped runtimes, so the bits could not be tested one by one.
+function noMenuRuntime(family, flagsWord) {
+  return family === 'tgf' && (flagsWord & 0x0c) === 0x0c;
 }
 
 // ------------------------------------------------------------------- main
@@ -789,7 +821,8 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     extensions: readExtensionList(seg(4)),
     // Win32-Menüvorlage (menu.js); ohne gespeicherte Vorlage zeigt die
     // Laufzeit ihr Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt
-    menuData: seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
+    menuData: noMenuRuntime(family, dv.getUint16(0x100, true)) ? null
+      : seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
     warnings: [],
   };
 
@@ -805,11 +838,15 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     }
   }
 
-  // images (8-bit ones through the game palette)
+  // images: 8-bit ones first through the game palette; those a frame with
+  // a palette of its own shows are decoded again below (framePalettes)
+  const imageRecords = new Map();
   for (const { handle, data } of bankEntries(seg(10))) {
     if (data.length < 24) continue;
+    imageRecords.set(handle, data);
     try { gd.images.set(handle, decodeTgfImage(data, handle, gamePalette)); } catch { /* skip */ }
   }
+  const levelItems = []; // per level: keys of its frame items
 
   const globals = readObjectList(seg(6), true);
   const levelSegs = segs.filter((s) => s.id === 8);
@@ -826,9 +863,11 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
       const g = globals.find((x) => x.name === o.name && x.type === o.type) || o;
       return { ...o, data: g.data, head: g.head || o.head };
     });
+    const itemKeys = [];
     objs.forEach((o, i) => {
       if (o.type === 0xff) return;
       gd.frameItems.set(levelKey(li, i), buildItem(levelKey(li, i), o, defs[i], { extensions: gd.extensions }));
+      itemKeys.push(levelKey(li, i));
     });
     // placements; backdrops get one item per placement (image/size live
     // in the placement record)
@@ -866,6 +905,7 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
           handle: key, objectType: o.type, name: o.name, flags: {}, inkEffect: 0, inkEffectValue: 0,
           transparent: true, properties: props, tgfIndex: rec.object,
         });
+        itemKeys.push(key);
       }
       instances.push({ handle: rec.instance, objectInfo: key, x: rec.x, y: rec.y, ...placementParent(rec.parent, (i) => levelKey(li, i)), layer: 0 });
     }
@@ -892,10 +932,95 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     } catch (e) {
       gd.warnings.push(`Level ${li + 1} Events: ${e.message}`);
     }
+    splitTransition(frame);
+    levelItems[gd.frames.length] = itemKeys;
     gd.frames.push(frame);
   });
   if (!gd.frames.length) throw tError('tgf: ', 'fmt.tgfNoLevels');
+  applyFramePalettes(gd, levelItems, imageRecords, gamePalette);
   return gd;
+}
+
+// Frame transitions ("fade in/out") of TGF/CnC are small programs the
+// editor stores inside the frame: event rows with group flag 0x20 or 0x40
+// (in the corpus always whole canned sets: "set position at start",
+// "destroy when outside", "all destroyed -> next frame") plus the objects
+// they move. They are not part of the frame's own events - their "next
+// frame" ends the transition, not the frame. Original (Click & Create
+// 32 bit, Twig frame 2, rows 17/18 with flags 0x1020): the title menu is
+// still there 7 s after the frame started and no curtain object is on
+// screen; played as ordinary events the 20 curtain strips cross the screen
+// and "all destroyed" leaves the frame after 1.7 s. The transitions
+// themselves are not played: the rows are set aside (frame.
+// tgfTransitionEvents) and the instances of objects only they use are not
+// created.
+const TRANSITION_GROUP = 0x60;
+function eventObjects(groups, out = new Set()) {
+  const walk = (v, depth) => {
+    if (!v || typeof v !== 'object' || depth > 8) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    if (typeof v.objectInfo === 'number' && v.objectInfo >= 0) out.add(v.objectInfo);
+    for (const k of Object.keys(v)) if (v[k] && typeof v[k] === 'object') walk(v[k], depth + 1);
+  };
+  for (const g of groups) { walk(g.conditions, 0); walk(g.actions, 0); }
+  return out;
+}
+
+function splitTransition(frame) {
+  const groups = frame.parsedEvents?.groups;
+  if (!groups?.some((g) => g.flags & TRANSITION_GROUP)) return;
+  const transition = groups.filter((g) => g.flags & TRANSITION_GROUP);
+  const own = groups.filter((g) => !(g.flags & TRANSITION_GROUP));
+  frame.parsedEvents.groups = own;
+  frame.tgfTransitionEvents = transition;
+  const used = eventObjects(own);
+  const only = new Set([...eventObjects(transition)].filter((oi) => !(oi & 0x8000) && !used.has(oi)));
+  frame.instances = frame.instances.filter((i) => !only.has(i.objectInfo));
+}
+
+// 8-bit images are colour indices into the palette of the frame that shows
+// them, not into the game palette (segment 05) - the two differ in 236
+// entries in Web Invaders, The Pyro Guy, Smiley's Adventure II, ... Originals
+// (Wine, 24-bit screen): Web Invaders frame 2 draws index 30 white and 111
+// black (frame palette; game palette: 51,0,0 and 0,0,119), The Pyro Guy
+// frame 1 the logo indices 38-44 orange (frame palette 255,127..203,0; game
+// palette blue). The image bank is shared, so each image is decoded with
+// the palette of the first frame whose objects use it; images no frame
+// uses keep the game palette.
+function samePalette(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  for (let i = 0; i < 256; i++) if (a[i].r !== b[i].r || a[i].g !== b[i].g || a[i].b !== b[i].b) return false;
+  return true;
+}
+
+function itemImages(props, out) {
+  if (!props) return out;
+  const add = (h) => { if (Number.isInteger(h) && h >= 0 && h !== 0xffff) out.add(h); };
+  add(props.image);
+  add(props.shape?.image);
+  for (const a of props.animations?.values?.() || []) {
+    for (const d of a.directions) for (const f of d?.frames || []) add(f);
+  }
+  for (const f of props.counters?.frames || []) add(f);
+  return out;
+}
+
+function applyFramePalettes(gd, levelItems, imageRecords, gamePalette) {
+  if (!gamePalette) return;
+  const claimed = new Set();
+  gd.frames.forEach((frame, fi) => {
+    const own = frame.palette && !samePalette(frame.palette, gamePalette);
+    const used = new Set();
+    for (const key of levelItems[fi] || []) itemImages(gd.frameItems.get(key)?.properties, used);
+    for (const h of used) {
+      if (claimed.has(h)) continue;
+      claimed.add(h);
+      const rec = imageRecords.get(h);
+      if (!own || !rec || BPP[rec[14]] !== 1) continue;
+      try { gd.images.set(h, decodeTgfImage(rec, h, frame.palette)); } catch { /* keep */ }
+    }
+  });
 }
 
 // Extension list segment: u16 count, then fixed 276-byte entries: u16 use

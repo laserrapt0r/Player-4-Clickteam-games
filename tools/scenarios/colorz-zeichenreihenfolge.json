@@ -1,0 +1,18 @@
+{
+ "dir": "knp-colorz",
+ "comment": "Klik & Play zeichnet Text, Frage, Punkte, Leben und Zähler hinter allen Actives, egal wo sie in der Objektliste stehen. Am Original (tools/wine/knp16): die Steine von Colorz verdecken das darüber platzierte 'GAME OVER', bis sie bei Spielende zerstört werden; ein auf die Zähler geschobenes Active (Logo, blauer Stein) verdeckt deren Ziffern; der Millennium Falke von hansolor (erstes Objekt der Liste) fliegt vor den Titeltexten; der Quit-Knopf von tictacto verdeckt auf den Punktestand geschoben dessen Ziffer. Vorher zeichnete der Player in Listenreihenfolge, 'GAME OVER' stand von Anfang an über den Steinen.",
+ "clock": "ticks",
+ "duration": 3,
+ "steps": [
+  {
+   "t": 1.0,
+   "assert": "(() => { const l = __knp.runtime.frameState.instances; const f = l.findIndex((i) => i.objectType === 2); return f > 0 && l.every((i, n) => (i.objectType === 2) === (n >= f)) && l.filter((i) => i.objectType === 3).length === 5 && l.filter((i) => i.objectType === 7).length === 2; })()"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

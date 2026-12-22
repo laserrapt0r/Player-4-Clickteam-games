@@ -535,6 +535,7 @@ export class EventInterpreter {
       this.snapshotBoxes();
       this.generateEvent('StartOfFrame');
     }
+    this.pollFlashStart();
     this.pollTimers();
     this.pollInput();
     this.applyWrap();
@@ -798,6 +799,24 @@ export class EventInterpreter {
   }
 
   // -------------------------------------------------------- poll phases
+
+  // "Flash text" on a text that was not on screen (TGF/CnC, see actions.js
+  // displayText): its first picture comes two intervals after the action
+  pollFlashStart() {
+    const list = this.flashWaiting;
+    if (!list || !list.length) return;
+    const tick = this.rt.tickCount || 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const inst = list[i];
+      if (inst.destroying !== true && inst.flashing && inst.flashShowTick != null) {
+        if (tick < inst.flashShowTick) continue;
+        inst.visible = true;
+        inst.flashStartTick = inst.flashShowTick;
+        inst.flashShowTick = null;
+      }
+      list.splice(i, 1);
+    }
+  }
 
   pollTimers() {
     for (const e of this.timerConds) {

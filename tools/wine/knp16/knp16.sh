@@ -33,9 +33,11 @@
 # Objekte in Fensterkoordinaten. Bewegt sich nur ein Objekt, ist das seine
 # Lage je Tick (so gemessen: Pfadpause und Knotenwechsel in prowler Frame 1):
 #   knp16.sh start <aus> GAMES=prowler SHOTS=5 WINEDEBUG=+timestamp,+bitblt
+# Bewegen sich mehrere Objekte, hilft eine Variante der .gam, in der die
+# übrigen aus dem Feld geschoben oder Aktionen ausgeschaltet sind (variante.mjs).
 #
 # Einmalig: sudo -n docker build -t knp-wine16 tools/wine/knp16
-# Läufe: ohne Netz, als Nutzer, 3 CPUs, 3 GB ohne Swap, ohne Ton. knps.dll
+# Läufe: ohne Netz, als Nutzer, 3 CPUs, 3 GB ohne Swap (KNP16_CPUS/KNP16_MEM), ohne Ton. knps.dll
 # wird je Lauf im Container gepatcht (patch_knps.py), nichts davon bleibt liegen.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,7 +53,13 @@ for kv in "$@"; do
     *) echo "unbekanntes Argument $kv" >&2; exit 2 ;;
   esac
 done
-"${DOCKER_CMD[@]}" run --rm --network none --cpus 3 --memory 3g --memory-swap 3g \
+# Windows-Kernschriften des Hosts nur lesend einhängen (wie original.sh):
+# ohne sie ersetzt Wine z. B. Arial Black und Impact, Umbrüche weichen ab
+FONTS="${KNP_MSFONTS:-/usr/share/fonts/truetype/msttcorefonts}"
+[[ -d "$FONTS" ]] && MOUNTS+=(-v "$FONTS":/usr/share/fonts/truetype/msttcorefonts:ro)
+
+"${DOCKER_CMD[@]}" run --rm --network none --cpus "${KNP16_CPUS:-3}" \
+  --memory "${KNP16_MEM:-3g}" --memory-swap "${KNP16_MEM:-3g}" \
   --user "$(id -u):$(id -g)" \
   -v "$(realpath "$DIR")":/g:ro -v "$(realpath "$OUT")":/out -v "$HERE":/w:ro "${MOUNTS[@]}" \
   "${ENVS[@]}" "${KNP_WINE16_IMAGE:-knp-wine16}" bash /w/im-container.sh

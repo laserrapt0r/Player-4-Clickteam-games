@@ -278,9 +278,24 @@ Kernschriften (`tools/wine`, `drawTextBox`/`textCell`/`wrapLines` in
 
 - Umbruch an der Boxbreite; Umbruchstellen sind Leerzeichen und zusätzlich
   die Stelle **nach** „-“ und „/“. Ein zu breites Wort wird nicht getrennt.
+  Mit den GDI-Breiten nachgemessen: nach „/“ in Megakid X Frame 1 und South
+  Pong Frame 2 („www.geocities.com/poopkins_99/“ | „jk_games.html“), nach „-“
+  in Dominating Dodgeball, Hilfeseite „Basic Skills“ („… in the upper-“ |
+  „right hand corner …“) und Mega Cartman Frame 2 („… for the V-“ | „chip
+  project.“).
+- Ein Wort kommt nur in die Zeile, wenn es **samt dem Leerzeichen dahinter**
+  passt; das letzte Wort eines Absatzes zählt ohne. Gemessen an der
+  Fusion-Laufzeit (Deputy Cartman Frame 2: Courier New 21 px fett, 41 Zeichen
+  = 533 px in einer 542 px breiten Box, „from“ rutscht trotzdem in die nächste
+  Zeile; Mega Cartman Frame 2) und an Klik & Play (faces Frame 1: „The
+  following game has been“ = 256 px in 257 px wird vor „been“ umbrochen;
+  helico Frame 1: „or "B" to“ | „drop bombs“).
 - Vertikal wird **nicht** beschnitten: Zeilen, die nicht in die Box passen,
-  laufen darunter weiter. Horizontal wird an der Box beschnitten, bei
-  zentriertem Text beidseitig.
+  laufen darunter weiter (Lost in Space Frame 1: drei Zeilen in einer Box für
+  zwei; South Park Boxing Frame 2: „The“ | „Basics“ in einer 32 px hohen
+  Box). Horizontal wird an der Box beschnitten, bei zentriertem Text
+  beidseitig (3D South Park Platformer Frame 2: „PLATFORMER“, 347 px, endet
+  mit der letzten Spalte seiner 344 px breiten Box).
 - Der Text steht oben in der Box (mittig/unten nur mit dem jeweiligen Flag).
 - Zeilenhöhe = Windows-`tmHeight`, Grundlinie = Zeilenoberkante + `tmAscent`,
   ohne External Leading. Für die Kernschriften (Arial, Times New Roman,
@@ -311,7 +326,11 @@ Kernschriften (`tools/wine`, `drawTextBox`/`textCell`/`wrapLines` in
   seiner Schrift gesehen hat; die Zeilenhöhe kommt auch dann aus der Tabelle,
   wenn die Schrift eine Kernschrift ist. Hinweis zum Vergleich: Wine ersetzt
   fehlende Schriften durch eine Arial-ähnliche, dort ist das Original also
-  selbst nicht maßgeblich.
+  selbst nicht maßgeblich. Das gilt auch für die 16-Bit-Läufe
+  (`tools/wine/knp16`): ohne eingehängte Windows-Kernschriften setzt Wine
+  dort Arial Black, Impact usw. mit einer Ersatzschrift – Umbruchvergleiche
+  brauchen die Schriften unter `/usr/share/fonts/truetype/msttcorefonts` im
+  Container.
 
 **Frage-Objekt** (`askQuestion`/`drawQuestion` in `runtime.js`): Ein im
 Frame liegendes Frage-Objekt stellt sich beim Framestart selbst, wenn es
@@ -497,6 +516,15 @@ Roman 16 px, 30 Zeichen: 214 statt 205 px) und bricht anders um. Die Skripte
 setzen deshalb `FREETYPE_PROPERTIES=truetype:interpreter-version=35`; damit
 liefert `GetCharWidth32` die Gerätebreiten (hdmx) der Schriften wie GDI. Ältere
 Referenzbilder ohne diese Einstellung taugen nicht für Umbruchvergleiche.
+
+Zeiten: `info.txt` nennt je Aufnahme und Aktion den Sollzeitpunkt (`t=`) und
+die echte Zeit seit Erscheinen des Fensters (`ist=`). Eine Aufnahme dauert
+0,08–0,16 s; dichte Zeitleisten hinken deshalb hinterher – immer mit `ist=`
+rechnen. Für tickgenaue Messungen (Geschwindigkeit, Tickrate) schreibt
+`KNP_WINEDEBUG=+timestamp,+bitblt` Wines Ablaufprotokoll nach
+`wine-debug.log`; die Zeile `fenster-uhr` in `info.txt` legt dessen
+Zeitstempel auf die Zeitleiste. Tasten kommen nur an, wenn der Mauszeiger im
+Spielfenster steht, und zuverlässig nur als `keydown` … 0,3–0,5 s … `keyup`.
 
 ```
 tools/wine/original.sh [--shots "1 8"] [--actions datei] [--client BxH|--offset X,Y] <spielordner> <exe> <aus>

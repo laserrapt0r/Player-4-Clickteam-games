@@ -1,0 +1,18 @@
+{
+ "match": "tgf-nepro",
+ "comment": "Net-Edit PRO (Click & Create): das mehrzeilige Eingabefeld „Main Area“ (640x454, Stil-Flags waagerechter und senkrechter Rollbalken) zeigt im Original beide Balken ständig, auch leer (16 px breit, ausgegraut, mit Eckfeld); der Text bricht nicht um. Der Inhalt ist entsprechend um Rand und Balken schmaler.",
+ "frame": 2,
+ "duration": 3,
+ "steps": [
+  {
+   "t": 1,
+   "probe": "start"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "(() => { const e = [...document.querySelectorAll('textarea.knp-edit')].find((x) => x.offsetWidth === 640); if (!e) return false; const cs = getComputedStyle(e); return cs.overflowY === 'scroll' && cs.overflowX === 'scroll' && e.wrap === 'off' && e.clientWidth === 640 - 4 - 16 && e.clientHeight === e.offsetHeight - 4 - 16; })()"
+  ]
+ }
+}

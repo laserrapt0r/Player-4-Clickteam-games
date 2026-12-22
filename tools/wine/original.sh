@@ -11,6 +11,8 @@
 # (Fenstertitel, Lage/Größe, weitere sichtbare Fenster je Aufnahme).
 # --actions: Zeitleiste mit Tasten/Klicks, Format siehe im-container.sh;
 # --client/--offset: Lage des Spielfelds im Fenster für Klicks.
+# KNP_WINEDEBUG=+timestamp,+bitblt: Wines Ablaufprotokoll nach
+# <ausgabe>/wine-debug.log (z. B. Bildaufbau je Sekunde = Tickrate zählen).
 #
 # Einmalig: Image bauen (sudo -n docker build -t knp-wine tools/wine); das
 # Wine-Präfix legt dieses Skript beim ersten Aufruf unter KNP_WINE_PREFIX an
@@ -62,5 +64,5 @@ for s in $SHOTS; do ACTIONS+="$s shot t$(printf '%02d' "$s")"$'\n'; done
 "${DOCKER_CMD[@]}" run "${LIMITS[@]}" "${FONTMOUNT[@]}" \
   -v "$PREFIX":/prefix:ro -v "$(realpath "$GAME")":/g:ro -v "$(realpath "$OUT")":/out \
   -v "$HERE/im-container.sh":/im-container.sh:ro \
-  -e EXE="$EXE" -e ACTIONS="$ACTIONS" -e SCREEN="$SCREEN" -e CLIENT="$CLIENT" -e OFFSET="$OFFSET" -e WAIT="${KNP_WINE_WAIT:-40}" \
+  -e EXE="$EXE" -e ACTIONS="$ACTIONS" -e SCREEN="$SCREEN" -e CLIENT="$CLIENT" -e OFFSET="$OFFSET" -e WAIT="${KNP_WINE_WAIT:-40}" -e WINEDEBUG="${KNP_WINEDEBUG:--all}" \
   "$IMAGE" bash /im-container.sh

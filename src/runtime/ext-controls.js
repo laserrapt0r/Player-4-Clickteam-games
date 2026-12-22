@@ -270,7 +270,12 @@ const KcList = {
     const el = document.createElement('div');
     el.className = 'knp-w knp-list';
     el.tabIndex = 0;
-    if (!s.flags.VerticalScrollbar) el.style.overflowY = 'hidden';
+    // "Vertical scrollbar" (LBS_DISABLENOSCROLL): the bar is always there,
+    // greyed while everything fits. Original (Click & Create 32 bit, Net-Edit
+    // PRO Frame Editor): the empty 201x212 list shows a 16 px bar inside its
+    // border; without the flag there is none.
+    el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
+    if (s.flags.VerticalScrollbar) el.classList.add('knp-sb');
     styleBox(el, s);
     el.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -521,7 +526,16 @@ const KcEdit = {
     el.style.background = s.flags.Transparent ? 'transparent' : (s.flags.SystemColor ? '#fff' : cssColor(s.backColor, '#fff'));
     el.style.textAlign = s.flags.AlignCenter ? 'center' : s.flags.AlignRight ? 'right' : 'left';
     if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
-    if (s.flags.Multiline) el.style.overflowY = s.flags.VerticalScrollbar ? 'auto' : 'hidden';
+    // multi-line: the bars of the style flags (WS_VSCROLL/WS_HSCROLL) are
+    // always shown, greyed while the text fits; with the horizontal bar
+    // lines do not wrap. Original (Net-Edit PRO main area and HTML Converter,
+    // both flags): empty field with both 16 px bars and the corner square.
+    if (s.flags.Multiline) {
+      el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
+      el.style.overflowX = s.flags.HorizontalScrollbar ? 'scroll' : 'hidden';
+      if (s.flags.HorizontalScrollbar) { el.wrap = 'off'; el.style.whiteSpace = 'pre'; }
+      if (s.flags.VerticalScrollbar || s.flags.HorizontalScrollbar) el.classList.add('knp-sb');
+    }
     el.addEventListener('input', () => {
       let v = el.value;
       if (s.flags.Uppercase) v = v.toUpperCase();

@@ -30,6 +30,24 @@ export class FrameState {
     this.width = frame.width;
     this.height = frame.height;
     this.startTime = 0;
+    // Klik & Play draws text, question, score, lives and counter objects
+    // behind every active object, whatever their place in the object list
+    // (measured on the original: the Millennium Falcon of "hansolor", first
+    // in the list, covers the title texts; the bricks of "colorz" hide the
+    // "GAME OVER" placed over them until they are destroyed; an active moved
+    // onto a counter or a score covers its digits). Such objects are kept in
+    // front of the actives in `instances`, among themselves in creation order.
+    this.systemBehind = rt.game?.isOld === 'knp';
+  }
+
+  // index in `instances` of the lowest object that is drawn like a sprite
+  // (= number of text/counter objects kept below them in Klik & Play)
+  spriteBase() {
+    if (!this.systemBehind) return 0;
+    const list = this.instances;
+    let i = 0;
+    while (i < list.length && list[i].objectType !== OBJ.ACTIVE) i++;
+    return i;
   }
 
   populate() {
@@ -66,6 +84,8 @@ export class FrameState {
     if (item.objectType === OBJ.SUBAPPLICATION) initSubApplication(this.rt, instance);
     if (item.objectType <= OBJ.BACKDROP) {
       this.backdrops.push(instance);
+    } else if (this.systemBehind && item.objectType !== OBJ.ACTIVE) {
+      this.instances.splice(this.spriteBase(), 0, instance);
     } else {
       this.instances.push(instance);
     }

@@ -149,6 +149,45 @@ if (!filters.length) {
     const b = g.header.borderColor;
     return b.r === 192 && b.g === 192 && b.b === 192 ? '' : JSON.stringify(b);
   });
+  // Web Invaders: 8-Bit-Bilder über die Frame-Palette (Original Frame 2:
+  // "SCORE<1>" weiß auf schwarz; über die Spielpalette 51,0,0 auf 0,0,119)
+  await rule('TGF/CnC Bilder über die Frame-Palette', 'tgf/tgfcnc/invaders', (g) => {
+    const it = itemsOf(g, 1).find((x) => x.name === 'Text: SCORE<1>');
+    const img = g.images.get(it?.properties.image);
+    if (!img?.rgba) return 'Bild fehlt';
+    const seen = new Set();
+    for (let i = 0; i < img.rgba.length; i += 4) seen.add(`${img.rgba[i]},${img.rgba[i + 1]},${img.rgba[i + 2]}`);
+    return seen.has('255,255,255') && seen.has('0,0,0') && !seen.has('0,0,119') ? '' : [...seen].slice(0, 6).join(' ');
+  });
+  // Legends of the Darkstone Frame 1: Absatz 2 mit Schrift 0xFFFF wird wie
+  // Absatz 1 gesetzt (Original: "A Game by Tarin" dunkelrot und zentriert)
+  await rule('TGF Folgeabsatz ohne eigene Schrift', 'tgf/tgfcnc/lotd', (g) => {
+    const t = itemsOf(g, 0).find((x) => x.objectType === 3 && x.properties.text.paragraphs[1]?.value === 'A Game by Tarin');
+    const [a, b] = t?.properties.text.paragraphs || [];
+    if (!b) return 'Absatz fehlt';
+    return b.font === a.font && b.color.r === 128 && b.color.b === 0 && b.flags.HorizontalCenter ? '' : JSON.stringify(b);
+  });
+  // Twig Frame 2: die Zeilen des Übergangs (Gruppen-Flag 0x20) gehören nicht
+  // zu den Ereignissen des Frames; der Titel bleibt stehen (Original: nach
+  // 7 s noch das Menü, der Player sprang nach 1,7 s weiter)
+  await rule('TGF/CnC Übergangszeilen', 'tgf/tgfcnc/twigsetup.exe', (g) => {
+    const f = g.frames[1];
+    if (f.parsedEvents.groups.some((x) => x.flags & 0x60)) return 'Übergangszeile in den Frame-Ereignissen';
+    if (f.tgfTransitionEvents?.length !== 2) return `Übergangszeilen: ${f.tgfTransitionEvents?.length}`;
+    const curtain = f.instances.filter((i) => g.frameItems.get(i.objectInfo)?.name === 'Active object 9').length;
+    if (curtain) return `${curtain} Vorhang-Objekte platziert`;
+    telemetry.reset();
+    const rt = new RuntimeCore(g, { input: new FakeInput(), audio: new FakeAudio(), log: () => {} });
+    rt.startFrame(1);
+    for (let i = 0; i < 300 && rt.running && !rt.ended; i++) rt.tick();
+    return rt.frameIndex === 1 ? '' : `nach 6 s in Frame ${rt.frameIndex + 1}`;
+  });
+  // The Pyro Guy (0x870D) und Legends of the Darkstone (0x8F0E): im Original
+  // keine Menüleiste, F8 blendet auch keine ein; SuddenDeath (0x8F11) mit
+  const menuOf = (g) => (g.menuData ? 'Menü' : 'kein Menü');
+  await rule('TGF ohne Menüleiste (Pyro Guy)', 'tgf/tgfcnc/pyro', (g) => (g.menuData ? 'Menü vorhanden' : ''));
+  await rule('TGF ohne Menüleiste (Darkstone)', 'tgf/tgfcnc/lotd', (g) => (g.menuData ? 'Menü vorhanden' : ''));
+  await rule('TGF mit Menüleiste (SuddenDeath)', 'tgf/tgfcnc/sdeath', (g) => (menuOf(g) === 'Menü' ? '' : 'kein Menü'));
   // Lazer Lounge (MMF 1.x, Flags 0xA100, kein Menü-Chunk): Standardmenü
   await rule('MMF 1.x Standardmenü', 'tgf/tgfcnc/ll.exe', (g) => {
     const top = g.menuData ? parseMenu(g.menuData).items.map((i) => i.text.replace('&', '')).join('|') : 'kein Menü';

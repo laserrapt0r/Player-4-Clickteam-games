@@ -26,8 +26,11 @@ export class EightDirections extends MovementPlayer {
     this.deceleration = this.getAccelerator(value);
   }
 
+  // The original moves with the whole part of the speed: while speeding
+  // up, South Park vs Pokémon steps by floor(1.25 n) / 8 px per tick
+  // (measured from the blits of the original under Wine).
   speedChanged() {
-    this.pixelPerMove = this.getPixels(this.speed);
+    this.pixelPerMove = this.getPixels(Math.floor(this.speed));
   }
 
   getMove() { return this.pixelPerMove * this.multiplier; }

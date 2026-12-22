@@ -177,6 +177,11 @@ TGF/CnC haben dasselbe Satzformat und Feld (ZEB, poofwars, Vamp).
     4 s folgt die Leerzeile (Absatz 8). Der Leser reicht den Absatz als
     zweiten Parameter weiter (Position, Absatz[, Blinkzeit]), wie ihn die
     späteren Produkte speichern.
+    „Text blinken“ bei „Start des Frames“ auf einen Text mit Bit 0x08 (QBRTOLD
+    Frame 1, Intervall 1 s): im Original an 0–1 s, aus 1–2 s, an 2–3 s – das
+    Blinken beginnt sichtbar. (Click & Create mitten im Frame, Wipe 'em!
+    Frame 2: die Aktion zeichnet nichts, der Text erscheint erst zwei
+    Intervalle später – `actions.js displayText`.)
 - Ausdrücke (Codes 15, 22, 23, …): i16 Vergleich, dann Token **ohne
   Größenfeld**: i8 Typ, i8 Nummer; Typ 0 (Operatoren, 0/0 = Ende) hat
   keine Nutzdaten, alle anderen Token 8 Byte: Objekte u16 Objekt + i16
@@ -195,18 +200,16 @@ TGF/CnC haben dasselbe Satzformat und Feld (ZEB, poofwars, Vamp).
   Import.
 - Zeitbedingungen „Timer größer/kleiner als“ tragen in Klik & Play das
   Immer-Bit (0x20) nicht, das „Alle …“ und die Vergleiche haben (109 Zeilen
-  mit „größer“, 14 mit „kleiner“ an erster Stelle in 26 Spielen). Der Player
-  führt solche Zeilen deshalb am Tickanfang aus, vor den übrigen Zeilen. Ob
-  das Original sie stattdessen in Listenreihenfolge auswertet, ließ sich
-  nicht messen: in helico (Frame 2, Zeile 12 gegen Zeile 2) und in den
-  Tastenzeilen „Timer > 1 s UND Feuer 2 → nächster Frame“ (tgodgy, xmen,
-  qtoad) unterscheiden sich beide Lesarten nur um einen Tick bei gleichem
-  Endzustand. Dauerhaft verschieden wäre peng Frame 1 (Zeile 3 „Animation
-  12 → Stopp“ vor Zeile 109 „Timer > 3 s → Start“): Aufnahmen im
-  0,25-s-Takt lösen die kurze Explosion nicht auf. Dort bewegen sich die
-  Pinguine im Original außerdem schon vor 3 s (bei 2 s im Spielfeld, der
-  Text steht noch), obwohl „Start des Frames → Stopp“ sie anhalten soll –
-  ungeklärt.
+  mit „größer“, 14 mit „kleiner“ an erster Stelle in 26 Spielen). Solche
+  Zeilen laufen **vor den übrigen Zeilen** des Ticks, nicht in
+  Listenreihenfolge. Am Original gemessen (peng Frame 1, Zeile 4 „Animation
+  Exploding läuft → Stopp“ steht vor Zeile 109 „Timer > … → Start“; nur ein
+  Pinguin im Feld, Zeichenrechteck je Tick): der angeklickte Pinguin steht
+  während der 19 Ticks der Explosion still – Start kam also zuerst, Stopp
+  danach. Gegenprobe mit vertauschten Aktionen (Zeile 4 → Start, Zeile 109 →
+  Stopp): er läuft während der ganzen Explosion weiter (+3/+4 px je Tick),
+  auch nachdem die Zeitzeile zu feuern begonnen hat. In beiden Fällen
+  gewinnt die Zeile ohne Zeitbedingung, obwohl sie in der Liste früher steht.
 - Positionsparameter mit Flag 1 („Richtung“) tragen in slope/angle Abstand
   und Winkel relativ zur Objektrichtung beim Editieren (x/y sind dieselbe
   Stelle kartesisch, z. B. x 4, y 0, slope 4, angle 8). Der Player nimmt wie
@@ -218,6 +221,34 @@ ein per SetPosition/SetX/SetY komplett aus dem Spielfeld gesetztes Objekt
 („geparkt“) löst kein „verlässt das Spielfeld“ aus (Faces: Euroman auf
 (−72,223) neben einer Erdbeere als Farbtausch-Marker trotz „verlässt →
 zerstören“; Kirby, War, Shaolin, Bagman parken Objekte ebenso).
+
+Zeichenreihenfolge (nur Klik & Play gemessen): Text, Punkte und Zähler –
+im Player ebenso Leben und Frage – liegen **hinter allen Actives**, egal wo
+sie in der Platzierungsliste stehen. Am Original: der Millennium Falke von
+hansolor (erster Satz der Liste) fliegt vor den Titeltexten; die Steine von
+colorz verdecken das darüber platzierte „GAME OVER“, bis das Spielende sie
+zerstört; ein auf die Zähler geschobenes Active (Logo, blauer Stein)
+verdeckt deren Ziffern, der auf den Punktestand geschobene Quit-Knopf von
+tictacto dessen Ziffer. Actives untereinander: Listenreihenfolge, erzeugte
+obenauf. Die u32-Tabelle vor den Platzierungssätzen (Satzoffsets, 0xFFFFFFFF
+= frei, in peng auch negative Werte) ist keine Zeichenreihenfolge. Code:
+`FrameState.spriteBase`.
+
+Ball-Bewegung und Erscheinen-Animation (peng Frame 1, je Tick gemessen):
+solange die Erscheinen-Animation eines im Frame platzierten Objekts läuft (63
+Ticks für 13 Bilder mit Tempo 20; der Player braucht 66), bewegt es sich nicht, danach
+läuft es los – mit „Start des Frames → Stopp“ und „Appearing läuft → Stopp“
+genauso wie ganz ohne Stopp-Aktion. Ein Stopp aus der Zeit der Animation hält
+also nicht; ein einzelner Stopp danach („Timer gleich 2 s“) hält dauerhaft.
+Die Pinguine sind deshalb schon bei 2 s im Spielfeld, obwohl „Timer > 3 s →
+Start“ erst später kommt. Per Event erzeugte Objekte und andere
+Bewegungsarten: nicht gemessen, unverändert. Code:
+`movements/ball.js heldByAppearing`.
+
+Messwerkzeug dazu: `tools/wine/knp16/variante.mjs` schreibt eine Kopie der
+`.gam`, in der einzelne Aktionen No-ops sind, Aktions-/Bedingungsnummern oder
+Zeitwerte geändert oder Objekte verschoben sind (z. B. alle Objekte bis auf
+eines aus dem Feld: dann ist das Zeichenrechteck je Tick dessen Lage).
 
 Die alten Laufzeiten begrenzen die Objektanzahl (mind. 300); Spiele
 verlassen sich darauf (Sparky the Dog: Feuerbälle schießen Feuerbälle).

@@ -401,9 +401,10 @@ export class RuntimeCore {
   // Arial 21/27 px; AWESOME-O and South Park Ultra: System font), from the
   // line heights tq/ta of question and answers: question strip 3/2 tq high
   // with a groove below it, buttons 3/2 ta high and that/4 apart, at least
-  // 64 px (+ 8) wide, side margins twice the gap + 6; the box is as wide as
-  // the question (+ strip height + 14) or the buttons need. (x, y) is the
-  // top left corner of the box.
+  // 64 px (+ 8) wide; left of the buttons 3/2 gap + 10 px, right of them one
+  // pixel less (Tic-Tac-Cartman 28/27 around 249 px buttons = 304, AWESOME-O
+  // 19/18 around 72 = 109, measured with GDI text widths); a wider question
+  // (+ strip height + 10) widens the box. (x, y) is its top left corner.
   askQuestion(inst, x, y) {
     const paragraphs = inst.item.properties?.text?.paragraphs || [];
     if (!paragraphs.length) return;
@@ -421,9 +422,10 @@ export class RuntimeCore {
     const hq = Math.floor(question.h * 3 / 2);
     const hb = Math.floor(Math.max(0, ...answerLabels.map((l) => l.h)) * 3 / 2);
     const gap = Math.max(4, hb >> 2);
-    const margin = 2 * gap + 6;
+    const left = Math.floor(3 * gap / 2) + 10;
+    const right = left - 1;
     const wb = Math.max(64, Math.ceil(Math.max(0, ...answerLabels.map((l) => l.w)))) + 8;
-    const width = Math.max(Math.ceil(question.w) + hq + 14, wb + 2 * margin);
+    const width = Math.max(Math.ceil(question.w) + hq + 10, left + wb + right);
     const height = 5 + hq + gap + answerLabels.length * (hb + gap);
     question.y = y + 3 + Math.floor((hq - question.h) / 2) - 1;
     inst.visible = true;
@@ -434,7 +436,7 @@ export class RuntimeCore {
       l.y = top + Math.floor((hb - l.h) / 2) - 2;
       return {
         ...l, id, correct: !!paragraphs[id + 1].flags?.Correct,
-        box: [x + margin + 1, top, x + width - margin, top + hb - 1],
+        box: [x + left, top, x + width - right, top + hb - 1],
       };
     });
     this.question = { inst, x, y, width, height, hq, label: question, answers, over: null };

@@ -170,11 +170,38 @@ function displayText(interp, e, flash) {
   }
   for (const inst of instances) {
     if (pos) inst.setPosition(pos.x, pos.y);
+    if (flash && inst.flashShowTick != null) continue; // still waiting for its first picture
+    const wasHidden = inst.visible === false;
     inst.visible = true;
+    inst.flashShowTick = null;
     inst.paragraphIndex = paragraph;
     inst.textOverride = undefined; // Wert = Absatztext (anaconda set_paragraph)
     // anaconda text.py FlashText: param 2 = interval, starts visible
-    if (flash) startFlash(interp, inst, interp.timeParam(e, 2), true);
+    if (flash) {
+      // interval: third parameter (position, paragraph, time); TGF/CnC
+      // store position and time only (Wipe 'em!: 200 ms, read as 0 before)
+      const timeAt = e.params.findIndex((p, i) => i >= 1 && p?.value && typeof p.value === 'object' && 'timer' in p.value);
+      const seconds = interp.timeParam(e, timeAt >= 0 ? timeAt : 2);
+      startFlash(interp, inst, seconds, true);
+      // The Games Factory / Click & Create: the action draws nothing, the
+      // first change (after one interval) hides the text and the second one
+      // shows it - a text that was not on screen before stays away for two
+      // intervals. Measured on the original (Wipe 'em! frame 2, interval
+      // 0.2 s = 10 ticks: action 2.0 s after the frame start, first picture
+      // of the text 0.40 s later, then on/off every 0.21 s under Wine).
+      // An action at the start of the frame comes before the first picture
+      // of the frame, the text is painted with it (Klik & Play, QBRTOLD
+      // frame 1, interval 1 s: on 0-1 s, off 1-2 s, on 2-3 s) - as before.
+      // Klik & Play later in the frame: not measured, unchanged.
+      const family = interp.rt.game.isOld;
+      if (wasHidden && (family === 'tgf' || family === 'cnc') && interp.rt.tickCount > 1) {
+        const fps = interp.rt.frameRate || 50;
+        const period = Math.max(1, Math.round(seconds > 0 ? seconds * fps : fps / 8)); // as render.js
+        inst.visible = false;
+        inst.flashShowTick = inst.flashStartTick + 2 * period;
+        (interp.flashWaiting ??= []).push(inst);
+      }
+    }
   }
   if (instances.length) interp.selectFor(e, instances);
 }
@@ -585,7 +612,11 @@ export const ACTIONS = {
     executeInstance(interp, e, inst) {
       const list = interp.rt.frameState.instances;
       const i = list.indexOf(inst);
-      if (i >= 0) { list.splice(i, 1); list.unshift(inst); interp.rt.frameState.version++; }
+      if (i < 0) return;
+      // Klik & Play: text and counters stay below the actives (FrameState.spriteBase)
+      list.splice(i, 1);
+      list.splice(interp.rt.frameState.spriteBase?.() ?? 0, 0, inst);
+      interp.rt.frameState.version++;
     },
   },
   SetAlterableValue: {
@@ -682,7 +713,7 @@ export const ACTIONS = {
     execute(interp, e) { displayText(interp, e, true); },
   },
   EraseText: {
-    executeInstance(interp, e, inst) { inst.visible = false; },
+    executeInstance(interp, e, inst) { inst.visible = false; inst.flashShowTick = null; },
   },
   DisplayAlterableString: {
     executeInstance(interp, e, inst) {

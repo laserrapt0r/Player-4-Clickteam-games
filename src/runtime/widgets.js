@@ -34,6 +34,16 @@ const CSS = `
 .knp-list, .knp-edit, .knp-combo-list { pointer-events: auto; border: 2px inset #c0c0c0; background: #fff; }
 .knp-list { overflow-y: auto; overflow-x: hidden; outline: none; user-select: none; }
 .knp-list.noborder, .knp-edit.noborder { border: 0; }
+.knp-sb::-webkit-scrollbar { width: 16px; height: 16px; }
+.knp-sb::-webkit-scrollbar-track { background: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%) 0 0 / 2px 2px; }
+.knp-sb::-webkit-scrollbar-thumb, .knp-sb::-webkit-scrollbar-button { background-color: #c0c0c0; border: 1px solid;
+  border-color: #fff #000 #000 #fff; box-shadow: inset -1px -1px #808080; }
+.knp-sb::-webkit-scrollbar-button { display: none; width: 16px; height: 16px; background-repeat: no-repeat; background-position: center; }
+.knp-sb::-webkit-scrollbar-button:vertical:start:decrement { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 9h8L7 5z'/%3E%3C/svg%3E"); }
+.knp-sb::-webkit-scrollbar-button:vertical:end:increment { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 5h8L7 9z'/%3E%3C/svg%3E"); }
+.knp-sb::-webkit-scrollbar-button:horizontal:start:decrement { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M9 3v8L5 7z'/%3E%3C/svg%3E"); }
+.knp-sb::-webkit-scrollbar-button:horizontal:end:increment { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M5 3v8L9 7z'/%3E%3C/svg%3E"); }
+.knp-sb::-webkit-scrollbar-corner { background: #c0c0c0; }
 .knp-item { white-space: pre; overflow: hidden; text-overflow: clip; padding: 0 2px; cursor: default; }
 .knp-item.sel { background: #000080; color: #fff; }
 .knp-edit { padding: 1px 2px; resize: none; outline: none; margin: 0; font: inherit; }

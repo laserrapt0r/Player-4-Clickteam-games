@@ -7,7 +7,7 @@
  "steps": [
   {
    "t": 1.0,
-   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.label.text === 'Menu' && q.answers.length === 2 && q.x === 259 && q.y === 227 && q.width === 108 && q.height === 95 && q.answers[0].box[2] - q.answers[0].box[0] === 71 && q.answers[0].box[3] - q.answers[0].box[1] === 23; })()"
+   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.label.text === 'Menu' && q.answers.length === 2 && q.x === 259 && q.y === 227 && q.width === 109 && q.height === 95 && q.answers[0].box[2] - q.answers[0].box[0] === 72 && q.answers[0].box[3] - q.answers[0].box[1] === 23; })()"
   },
   {
    "t": 1.5,

@@ -101,9 +101,19 @@ async function corpusGame(rel) {
     sources.push({ path: p, size: (await stat(p)).size, read: async () => new Uint8Array(await readFile(p)) });
   }
   sources = await expandInstallers(sources);
-  const src = isDir ? sources.find((s) => /\.(gam|cca)$/i.test(s.path)) : sources.find((s) => s.path === full);
-  const u8 = await src.read();
-  const kind = oldFormatKind(u8);
+  let src = isDir ? sources.find((s) => /\.(gam|cca)$/i.test(s.path)) : sources.find((s) => s.path === full);
+  let u8 = await src.read();
+  let kind = oldFormatKind(u8);
+  if (!isDir && (!kind || kind === 'knp-runtime')) {
+    // self-extractor: the game lies in the archive (peng.exe)
+    const inner = sfxEntries(u8, src.path);
+    if (inner) {
+      sources = await expandInstallers(inner);
+      src = sources.find((s) => /\.(gam|cca)$/i.test(s.path)) ?? src;
+      u8 = await src.read();
+      kind = oldFormatKind(u8);
+    }
+  }
   return loadOldGame(u8, kind, kind === 'knp' ? { banks: await knpBanksFor(src.path, sources), name: src.path } : {});
 }
 
@@ -247,6 +257,73 @@ async function detailCheck() {
     return all.length > 0 && all.every((x) => x.parameters.length === 3 && x.parameters[0].code === 30
       && Number.isInteger(x.parameters[1].value) && x.parameters[2].value?.timer !== undefined);
   });
+  // Runtime rules measured on the 16-bit original (tools/wine/knp16, one
+  // drawing rectangle per tick; variants of the .gam with single actions
+  // turned into no-ops)
+  const play = (gd, ticks, onTick) => {
+    telemetry.reset?.();
+    const input = new FakeInput();
+    const rt = new RuntimeCore(gd, { input, audio: new FakeAudio(), log: () => {} });
+    rt.changeFrame = () => {};
+    rt.startFrame(0);
+    for (let t = 1; t <= ticks; t++) { rt.safeTick(); onTick?.(rt, t, input); }
+    return rt;
+  };
+  const penguins = (rt) => rt.frameState.instances.filter((i) => /^Penguin/.test(i.item.name));
+  // peng: ball movement rests during the appearing animation (63 ticks on
+  // the original, then the penguins walk in although "Start of frame ->
+  // Stop"); the text stays until "Timer > 3 s"
+  await check('Ball ruht während Appearing, Stopp hält danach nicht (peng)', 'silkys/silkys/BEYOND/peng.exe', (gd) => {
+    let still = true;
+    const rt = play(gd, 100, (r, t) => {
+      if (t === 55) still = penguins(r).every((i) => i.animIndex === 3) && penguins(r).some((i) => i.x === -70 && i.y === 158);
+    });
+    const inside = penguins(rt).filter((i) => i.x2 > 0 && i.x1 < 640 && i.y2 > 0 && i.y1 < 480).length;
+    return still && inside >= 3 && rt.frameState.instances.find((i) => i.objectType === 3).visible;
+  });
+  // peng: rows starting with "Timer greater than" run before the other rows.
+  // Row 4 "Exploding is playing -> Stop" stands before row 109 "Timer > 3 s
+  // -> Start": the clicked penguin stands still while it explodes; with the
+  // two actions exchanged it keeps walking on the original
+  await check('Zeilen mit „Timer größer“ laufen zuerst (peng: Explosion steht)', 'silkys/silkys/BEYOND/peng.exe', (gd) => {
+    let hit = null;
+    let moved = 0;
+    let frames = 0;
+    play(gd, 260, (r, t, input) => {
+      if (t >= 170 && !hit) {
+        const p = penguins(r).find((i) => i.item.name === 'Penguin 2' && i.animIndex === 1 && i.x1 > 20 && i.x2 < 620 && i.y1 > 20 && i.y2 < 460);
+        if (p && t % 5 === 0) { const c = r.events.clickPoint?.(p) ?? [(p.x1 + p.x2) / 2, (p.y1 + p.y2) / 2]; input.click(c[0], c[1]); hit = { p, x: null, y: null, t }; }
+      } else if (hit && hit.p.animIndex === 12 && !hit.p.destroying) {
+        if (hit.x !== null && (hit.p.x !== hit.x || hit.p.y !== hit.y)) moved++;
+        if (hit.x !== null) frames++;
+        hit.x = hit.p.x; hit.y = hit.p.y;
+      } else if (hit && hit.x === null && t > hit.t + 3) hit = null; // missed: try again
+    });
+    return frames >= 5 && moved === 0;
+  });
+  // "flash text" at the start of the frame on a text that is not shown at
+  // start (interval 1 s): on the original on 0-1 s, off 1-2 s, on 2-3 s
+  await check('Text blinken ab Framestart beginnt sichtbar (QBRTOLD)', 'relive/Relive/QBRTOLD.GAM', (gd) => {
+    const seen = [];
+    play(gd, 130, (r, t) => {
+      if (t !== 25 && t !== 75 && t !== 125) return;
+      const x = r.frameState.instances.find((i) => /^Click Mouse/.test(i.item.name));
+      const period = Math.round(x.flashInterval * 50);
+      seen.push(x.visible && x.flashing && Math.floor((r.tickCount - x.flashStartTick) / period) % 2 === 0);
+    });
+    return seen.join() === 'true,false,true';
+  });
+  // text, counter and score objects lie behind every active (colorz: "GAME
+  // OVER" under the bricks; hansolor: the Falcon, first in the list, in
+  // front of the titles; tictacto: the score under an active moved onto it)
+  const behind = (gd) => {
+    const list = play(gd, 5).frameState.instances;
+    const first = list.findIndex((i) => i.objectType === 2);
+    return first > 0 && list.every((i, n) => (i.objectType === 2) === (n >= first));
+  };
+  await check('Text/Zähler hinter den Actives (colorz)', 'knp/knp/colorz', behind);
+  await check('Text hinter den Actives (hansolor)', 'kgames/hansolor', behind);
+  await check('Punkte/Frage hinter den Actives (tictacto)', 'knp/knp/tictacto', behind);
   // menu bar: flag word @0x100, default menu of the runtime
   const menuOf = (gd) => { const m = new MenuState(gd); return `${m.visible ? 'sichtbar' : m.present ? 'versteckt' : 'keins'}:${(m.menu?.items || []).map((i) => i.text.replace('&', '')).join('/')}`; };
   await check('Menü K&P: Game/Options/Help', 'relive/Relive/BAR.GAM', (gd) => menuOf(gd) === 'sichtbar:Game/Options/Help'

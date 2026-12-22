@@ -1,0 +1,27 @@
+{
+ "dir": "silkys-BEYOND-peng",
+ "comment": "Klik & Play, am Original gemessen (tools/wine/knp16, je Tick): Während die Erscheinen-Animation eines neuen Objekts läuft (hier 63 Ticks), ruht seine Ball-Bewegung, und ein 'Stopp' aus dieser Zeit ('Start des Frames -> Stopp', 'Appearing läuft -> Stopp') hält danach nicht: die Pinguine laufen ab ~1,3 s los und sind bei 2 s im Spielfeld, der Text steht bis 3 s. Vorher standen sie im Player bis 3,0 s. Die Reihenfolge der Zeitzeilen (Explosion steht still) prüft test/knp.test.mjs.",
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 4,
+ "steps": [
+  {
+   "t": 1.0,
+   "assert": "__knp.runtime.frameState.instances.filter((i) => (i.item?.name || '').startsWith('Penguin')).some((i) => i.x === -70 && i.y === 158)"
+  },
+  {
+   "t": 2.0,
+   "assert": "__knp.runtime.frameState.instances.filter((i) => (i.item?.name || '').startsWith('Penguin')).filter((i) => i.x1 > 0 && i.x2 < 640 && i.y1 > 0 && i.y2 < 480).length >= 2 && __knp.runtime.frameState.instances.find((i) => i.objectType === 3).visible === true"
+  },
+  {
+   "t": 3.2,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.objectType === 3).visible === false"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

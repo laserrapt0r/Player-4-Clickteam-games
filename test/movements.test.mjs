@@ -207,6 +207,23 @@ function ballArena(events) {
   report('(b) 8dir accelerates to maxSpeed and decelerates to 0', ok, detail);
 }
 
+// --- (b2) 8-directions moves with the whole part of the speed ---------------
+// (measured on the original, South Park vs Pokémon: steps of floor(1.25 n)/8
+// px per tick while speeding up)
+{
+  const rt = makeRt();
+  const obj = makeActive(rt, 100, 240, 16, 16, {
+    type: 3, player: 1, movingAtStart: 0, directionAtStart: 1 << 0,
+    data: { speed: 50, acceleration: 30, deceleration: 30, bounceFactor: 0, directions: -1 },
+  });
+  rt.input.down.add(39);
+  let want = 0;
+  for (let i = 1; i <= 40; i++) { tick(rt); want += Math.floor(ACCELERATORS[30] * i) / 8; }
+  const moved = obj.x - 100;
+  report('(b2) 8dir steps by the whole part of the speed', Math.abs(moved - want) <= 0.6,
+    `moved ${moved}, expected ${want} (unrounded speed would give 128.125)`);
+}
+
 // --- (c) path loop returns near start ----------------------------------------
 
 {

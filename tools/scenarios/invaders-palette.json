@@ -1,0 +1,18 @@
+{
+ "match": "tgf-invaders",
+ "comment": "Web Invaders (Click & Create, 256 Farben): Bilder sind Farbindizes in die Palette des Frames, nicht in die Spielpalette (Segment 05; 236 abweichende Einträge). Original unter Wine: Titel weiß auf schwarz, danach „SCORE<1>“ weiß auf schwarz. Über die Spielpalette zeichnete der Player den Titel orange auf einem dunkelblauen Kasten (0,0,128) und die Invasoren dunkelrot.",
+ "duration": 2,
+ "seed": 1,
+ "steps": [
+  {
+   "t": 1,
+   "probe": "start"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "(() => { const c = document.querySelector('#stage'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let white = 0, navy = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240) white++; else if (d[i] < 20 && d[i + 1] < 20 && d[i + 2] > 100) navy++; } return white > 300 && navy < 50; })()"
+  ]
+ }
+}

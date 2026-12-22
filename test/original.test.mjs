@@ -91,13 +91,45 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
 // Wort wird nicht getrennt
 {
   const w = (s) => s.length * 10;
-  assert.deepEqual(wrapLines(w, 'http://members.tripod.com/kennedy-matt', 340), ['http://members.tripod.com/kennedy-', 'matt']);
   assert.deepEqual(wrapLines(w, 'eins zwei drei', 100), ['eins zwei', 'drei']);
   assert.deepEqual(wrapLines(w, 'a/b/c', 20), ['a/', 'b/', 'c']);
   assert.deepEqual(wrapLines(w, 'Donaudampfschiff ab', 50), ['Donaudampfschiff', 'ab']);
   assert.deepEqual(wrapLines(w, 'zeile 1\r\nzeile 2', 500), ['zeile 1', 'zeile 2']);
   assert.deepEqual(wrapLines(w, 'ohne Box', 0), ['ohne Box']);
-  console.log('ok   Umbruch nach Leerzeichen, "-" und "/"');
+  // Am Original nachgemessen (Wine mit GDI-Breiten, FreeType-Interpreter 35):
+  const gdi = (face, px, bold = false) => { const t = gdiCharWidths(face, px, bold); return (s) => gdiTextWidth(t, s); };
+  // nach "/": Megakid X Frame 1 und South Pong Frame 2 (Arial 13 px, Box 256 px)
+  assert.deepEqual(wrapLines(gdi('Arial', 13), 'www.geocities.com/poopkins_99/jk_games.html', 256),
+    ['www.geocities.com/poopkins_99/', 'jk_games.html']);
+  // nach "-": Dominating Dodgeball, Hilfeseite „Basic Skills“ (Arial 13 px fett, Box 256 px)
+  assert.deepEqual(wrapLines(gdi('Arial', 13, true), 'To select who you want to throw the ball, Click on that character.  His image will appear on the box in the upper-right hand corner of the screen.', 256),
+    ['To select who you want to throw the', 'ball, Click on that character.  His image', 'will appear on the box in the upper-', 'right hand corner of the screen.']);
+  // mehr Zeilen als die Box hoch ist (sie laufen im Original unter der Box weiter):
+  // Lost in Space Frame 1 (Arial 24 px, Box 256x54 = zwei Zeilen), South Park Boxing Frame 2 (Arial 32 px fett, Box 157x32)
+  assert.deepEqual(wrapLines(gdi('Arial', 24), 'Press space to play game\r\n      press F1 for help', 256),
+    ['Press space to play', 'game', '      press F1 for help']);
+  assert.deepEqual(wrapLines(gdi('Arial', 32, true), 'The Basics', 157), ['The', 'Basics']);
+  // Ein Wort passt nur samt dem Leerzeichen dahinter in die Zeile. Fusion-Laufzeit:
+  // Deputy Cartman Frame 2 (Courier New 21 px fett, je Zeichen 13 px, Box 542 px:
+  // „… South Park from“ = 533 px wird trotzdem umbrochen), Mega Cartman Frame 2
+  // (Arial 24 px, Box 256 px; zugleich Umbruch nach „-“)
+  assert.deepEqual(wrapLines(gdi('Courier New', 21, true), 'Your mission is to defend South Park from itself by upholding the law and using unnecessary or deadly force if required.', 542),
+    ['Your mission is to defend South Park', 'from itself by upholding the law and', 'using unnecessary or deadly force if', 'required.']);
+  assert.deepEqual(wrapLines(gdi('Arial', 24), 'HE is the perfect Ass Hole, uh... I mean specimen for the V-chip project.', 256),
+    ['HE is the perfect Ass', 'Hole, uh... I mean', 'specimen for the V-', 'chip project.']);
+  // Klik & Play (16 Bit) ebenso: faces Frame 1 (Times New Roman 21 px fett, Box 257 px;
+  // „The following game has been“ = 256 px), helico Frame 1 (Arial 13 px fett, Box 88 px)
+  assert.deepEqual(wrapLines(gdi('Times New Roman', 21, true), 'The following game has been rated HA - Highly Addictive! Extensive play may lead to a ruined social life! Do not press  "shift" to go on, quit while you still can!', 257),
+    ['The following game has', 'been rated HA - Highly', 'Addictive! Extensive play', 'may lead to a ruined social', 'life! Do not press  "shift" to', 'go on, quit while you still', 'can!']);
+  assert.deepEqual(wrapLines(gdi('Arial', 13, true), 'or "B" to drop bombs', 88), ['or "B" to', 'drop bombs']);
+  // das letzte Wort eines Absatzes zählt ohne Leerzeichen dahinter
+  assert.deepEqual(wrapLines((s) => s.length * 10, 'ab cd ', 50), ['ab cd']);
+  assert.deepEqual(wrapLines((s) => s.length * 10, 'ab cd ef', 50), ['ab', 'cd ef']);
+  // ein Wort breiter als die Box bleibt ganz und wird am Boxrand abgeschnitten:
+  // 3D South Park Platformer Frame 2 („PLATFORMER“ 347 px in 344 px, Arial 50 px fett)
+  assert.equal(gdi('Arial', 50, true)('PLATFORMER'), 347);
+  assert.deepEqual(wrapLines(gdi('Arial', 50, true), 'PLATFORMER', 344), ['PLATFORMER']);
+  console.log('ok   Umbruch nach Leerzeichen, "-" und "/", Wort samt Leerzeichen (Megakid X, South Pong, Dodgeball, Deputy/Mega Cartman, faces, helico)');
 }
 
 // Font-Handle ohne Eintrag (65535): Systemschrift (Zelle 16 px), nicht Arial
@@ -126,19 +158,19 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
 }
 
 // Frage-Objekt im Frame: stellt sich beim Framestart selbst, wenn es
-// "sichtbar beim Start" ist (AWESOME-O Frame 1); Kasten 108x95 wie im Original
+// "sichtbar beim Start" ist (AWESOME-O Frame 1); Kasten 109x95 wie im Original
 {
   const { rt } = await start(join(SP, 'AWESOME-O Saves the World - Ezezeta'), 0);
   run(rt, 3);
   const q = rt.question;
   assert.ok(q, 'Frage offen');
   assert.deepEqual([q.label.text, q.answers.map((a) => a.text), q.x, q.y, q.width, q.height],
-    ['Menu', ['Start', 'Quit'], 259, 227, 108, 95]);
-  assert.deepEqual(q.answers.map((a) => a.box), [[278, 261, 349, 284], [278, 291, 349, 314]]);
+    ['Menu', ['Start', 'Quit'], 259, 227, 109, 95]);
+  assert.deepEqual(q.answers.map((a) => a.box), [[278, 261, 350, 284], [278, 291, 350, 314]]);
   rt.answerQuestion(0);
   run(rt, 5);
   assert.equal(rt.frameIndex, 1, '„Start“ -> Frame 2');
-  console.log('ok   AWESOME-O: Frage „Menu“ beim Framestart, Kasten 108×95');
+  console.log('ok   AWESOME-O: Frage „Menu“ beim Framestart, Kasten 109×95');
 }
 
 // ... und nicht, wenn es verborgen startet: Tic-Tac-Cartman Frame 2 zeigt
@@ -153,8 +185,8 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
 }
 
 // TGF/Click & Create: Memories of Bagman, die im Level liegende Frage
-// "GAME OVER" stellt sich nicht von selbst (ihr Flag ist in der Datei
-// gelöscht; der TGF-Parser liest es noch nicht, deshalb hier die Ausnahme)
+// "GAME OVER" stellt sich nicht von selbst (sie ist "verborgen beim
+// Start", Objektkopf 0x2B Bit 3)
 {
   const { rt } = await start(join(root, 'silkys/silkys/MAZE/bag20'), 2);
   run(rt, 30);

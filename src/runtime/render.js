@@ -376,18 +376,24 @@ function measureCell(ctx, spec) {
   return { lineHeight: spec.lineHeight, base: Math.round(spec.lineHeight * a / (a + d)), descent: Math.ceil(d), exact, stretch: 1 };
 }
 
-// Word wrap like the original (measured under Wine): explicit line breaks,
-// then breaks at spaces and also after "-" and "/"; a single word wider
-// than the box is not split, it stays on its own line (and is cut off at
-// the box edges). `width(s)`: text width in px.
+// Word wrap like the original (measured under Wine, Fusion runtime and
+// Klik & Play alike): explicit line breaks, then breaks at spaces and also
+// after "-" and "/". A word goes on the line only if it fits together with
+// the space that follows it (Courier New 13 px wide: 41 characters = 533 px
+// do not fit a 542 px box when a space follows); the last word of a
+// paragraph counts without trailing spaces. A single word wider than the
+// box is not split, it stays on its own line (and is cut off at the box
+// edges). `width(s)`: text width in px.
 export function wrapLines(width, text, maxWidth) {
   const out = [];
   for (const raw of String(text).split(/\r\n|\r|\n/)) {
     if (!(maxWidth > 0) || width(raw) <= maxWidth) { out.push(raw); continue; }
     let line = '';
-    for (const word of raw.split(/(?<=[ \-/])/)) {
+    const words = raw.split(/(?<=[ \-/])/);
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
       const test = line + word;
-      if (!line || width(test.trimEnd()) <= maxWidth) line = test;
+      if (!line || width(i === words.length - 1 ? test.trimEnd() : test) <= maxWidth) line = test;
       else { out.push(line.trimEnd()); line = word; }
     }
     out.push(line.trimEnd());

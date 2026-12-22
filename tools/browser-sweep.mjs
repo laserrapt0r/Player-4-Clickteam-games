@@ -1102,10 +1102,16 @@ async function main() {
       const cands = g.candidates?.length ? g.candidates : [{ file: g.file, with: g.with }];
       for (let i = 0; i < cands.length; i++) {
         const c = { ...g, file: cands[i].file, with: cands[i].with, pick: cands[i].pick };
-        try {
-          r = await runGame(browser, c);
-        } catch (e) {
-          r = { status: 'harness-error', flags: [e.message] };
+        // a load timeout is usually the host's network changing under the
+        // browser (ERR_NETWORK_CHANGED while modules load): one more try
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            r = await runGame(browser, c);
+          } catch (e) {
+            r = { status: 'harness-error', flags: [e.message] };
+          }
+          if (r.status !== 'load-timeout') break;
+          if (attempt === 0) console.log(`  ${g.dir}/${c.file}: Lade-Timeout – zweiter Versuch`);
         }
         if (r.status !== 'load-error' || i === cands.length - 1) break;
         console.log(`  ${g.dir}/${c.file}: ${r.loadError ?? 'Ladefehler'} – nächster Kandidat`);

@@ -1,6 +1,6 @@
 {
  "match": "wipeem",
- "comment": "Click & Create (32 Bit, Wipe 'em!), Frame 2: das Textobjekt „Press space to start (10 mines)“ ist „nicht sichtbar beim Start“ (Objektkopf 0x2B Bit 3, wie bei Klik & Play) und erscheint im Original erst mit der Aktion „Text blinken“ 2 s nach Framestart (unter Wine: 0,2–1,8 s nach Framestart kein Text, danach blinkt er). Vorher galt in TGF/CnC-Dateien jedes Objekt als sichtbar, der Text stand von Anfang an da.",
+ "comment": "Click & Create (32 Bit, Wipe 'em!), Frame 2: das Textobjekt „Press space to start (10 mines)“ ist „nicht sichtbar beim Start“ (Objektkopf 0x2B Bit 3, wie bei Klik & Play) und erscheint im Original erst mit der Aktion „Text blinken“ 2 s nach Framestart (unter Wine: 0,2–1,8 s nach Framestart kein Text, danach blinkt er). Vorher galt in TGF/CnC-Dateien jedes Objekt als sichtbar, der Text stand von Anfang an da. „Text blinken“ zeichnet dabei selbst nichts: der erste Wechsel (nach einem Intervall) blendet aus, der zweite ein – der vorher unsichtbare Text erscheint erst zwei Intervalle nach der Aktion (Original je Zeichenvorgang gemessen: Intervall 0,2 s, Aktion bei 2,0 s, erstes Bild 0,40 s später, danach alle 0,21 s an/aus). Vorher stand er im Player sofort da.",
  "frame": 2,
  "clock": "ticks",
  "duration": 3.5,
@@ -14,8 +14,16 @@
    "assert": "__knp.runtime.frameState.instances.find((i) => i.objectType === 3).visible === false"
   },
   {
+   "t": 2.3,
+   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); return t.visible === false && t.flashing === true; })()"
+  },
+  {
    "t": 2.5,
-   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); return t.visible === true || t.flashing === true; })()"
+   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); const r = __knp.runtime; return t.visible === true && t.flashing === true && Math.floor((r.tickCount - t.flashStartTick) / 10) % 2 === 0; })()"
+  },
+  {
+   "t": 2.7,
+   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); const r = __knp.runtime; return t.visible === true && Math.floor((r.tickCount - t.flashStartTick) / 10) % 2 === 1; })()"
   }
  ],
  "expect": {

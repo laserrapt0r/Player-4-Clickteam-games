@@ -2,6 +2,7 @@
 
 import { MovementPlayer } from './common.js';
 import { collidesInstances, getBorders } from '../collision.js';
+import { ANIM } from '../instance.js';
 
 // REBOND_LIST[rebond * 32 + direction]: rebond bit 0x01 = up-left corner
 // free, 0x02 = up-right, 0x04 = down-right, 0x08 = down-left blocked probes.
@@ -53,6 +54,32 @@ export class Ball extends MovementPlayer {
     this.setWalk();
     this.angles = d.angles ?? 0;
     this.directionMask = DIRECTION_MASKS[this.angles] ?? 0xFFFFFFFF;
+    // Klik & Play: while the appearing animation of a new object plays, its
+    // ball movement rests, and "Stop" does not outlast it. Measured on the
+    // original (peng frame 1, per tick): a penguin placed inside the
+    // playfield stands for the 63 ticks of its appearing animation and then
+    // walks off - with "Start of frame -> Stop" plus "Appearing is playing
+    // -> Stop" just as without any Stop action; a single Stop after the
+    // animation (timer equals 2 s) holds for good. Measured for objects
+    // placed in the frame; objects created by events, other movements and
+    // the later products: not measured, unchanged.
+    const inst = this.instance;
+    this.appearing = this.rt.game?.isOld === 'knp' && !(this.rt.tickCount > 0)
+      && !!inst.oneShot && inst.animIndex === ANIM.APPEARING;
+  }
+
+  // true while the appearing animation the object was created with runs
+  heldByAppearing() {
+    if (!this.appearing) return false;
+    const inst = this.instance;
+    if (inst.oneShot && inst.animIndex === ANIM.APPEARING) return true;
+    this.appearing = false;
+    return false;
+  }
+
+  update() {
+    if (this.heldByAppearing()) { this._tick++; return; }
+    super.update();
   }
 
   setDeceleration(value) {
@@ -67,6 +94,7 @@ export class Ball extends MovementPlayer {
   getMove() { return this.pixelPerMove * this.multiplier; }
 
   stop(/* collision = false */) {
+    if (this.heldByAppearing()) return;
     this.collisionFlag = true;
     if (this.speed > 0) this.oldSpeed = this.speed;
     this.setSpeed(0);
