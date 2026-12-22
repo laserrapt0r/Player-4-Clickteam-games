@@ -1,0 +1,16 @@
+{
+ "match": "tgf-Waver",
+ "comment": "Click & Create (32 Bit, Wave Runner), Frame 1: der Quick Backdrop unter dem Wasser hat das Füllwort 0x22. Am Original (Füllwort im Spiel verändert, Farbe 1 rot, an den oberen Rand gelegt): 0x20/0x21 = einfarbig Farbe 1, 0x22 = Verlauf Farbe 1 -> 2 von oben nach unten wie 0x02, 0x32 = von links nach rechts wie 0x12. Vorher galt Bit 0x20 als „keine Füllung“.",
+ "frame": 1,
+ "clock": "ticks",
+ "duration": 1.5,
+ "steps": [
+  {
+   "t": 0.5,
+   "assert": "(() => { const q = [...__knp.runtime.game.frameItems.values()].find((i) => i.objectType === 0 && i.properties?.width === 321 && i.properties?.height === 30); return !!q && q.properties.shape.fillType === 2 && q.properties.shape.gradientFlags === 1 && q.properties.shape.color2.g === 99; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

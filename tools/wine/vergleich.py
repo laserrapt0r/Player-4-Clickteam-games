@@ -17,6 +17,12 @@ Player-Bild auf Spielfeldgröße gebracht):
           (nur wenn --texte gegeben und der Player noch in Frame 1 ist)
   bew_o / bew_p  Anteil Pixel, die sich zwischen erstem und letztem Zeitpunkt
           geändert haben (Original / Player): Animation, Framewechsel
+Mit --texte dazu <aus>/umbruch.tsv: je Textobjekt von Frame 1 die Textzeilen
+(Tinte in Textfarbe, Zeilen durch >= 2 leere Pixelzeilen getrennt) im Original
+und im Player. `gleich` = 1: gleich viele Zeilen und jede gleich breit (bis auf
+max(6 px, 4 %): ein Wort mehr oder weniger fällt auf, Hinting nicht);
+`dlinks`/`dbreite`: größte Abweichung von Zeilenanfang und Zeilenbreite in px.
+Nur Objekte mit Tinte auf beiden Seiten zählen; die Bilanz steht am Ende.
 Merker: GROESSE (Fenster mit Rahmen, Client-Größe ungleich Spielfeld), VOLLBILD
 (Original füllt den Bildschirm, Spielfeld liegt darin: Spalte lage), MENUE
 (Menüleiste nur auf einer Seite), BEWEGUNG (nur eine Seite ändert sich),
@@ -130,6 +136,62 @@ def text_maske(tsv, shape):
     return mask if n else None
 
 
+def text_zeilen(arr, x, y, w, h, farbe, tol):
+    """Textzeilen eines Textobjekts: [(oben, unten, links, rechts)] relativ zur
+    Box, aus den Pixeln in Textfarbe in der Box (seitlich +8 px, nach unten
+    max(40, 2h) für den Überlauf)."""
+    x0, y0 = max(0, x - 8), max(0, y - 4)
+    x1, y1 = min(arr.shape[1], x + w + 8), min(arr.shape[0], y + h + max(40, 2 * h))
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        return []
+    reg = arr[y0:y1, x0:x1].astype(np.int16)
+    m = np.abs(reg - np.int16(farbe)).max(axis=2) <= tol
+    rows = m.any(axis=1)
+    out, start, leer = [], None, 0
+    for i, r in enumerate(list(rows) + [False, False]):
+        if r:
+            if start is None:
+                start = i
+            leer = 0
+        elif start is not None:
+            leer += 1
+            if leer >= 2:
+                xs = np.where(m[start:i - 1].any(axis=0))[0]
+                out.append((start + y0 - y, i - 1 + y0 - y, int(xs.min()) + x0 - x, int(xs.max()) + 1 + x0 - x))
+                start = None
+    return out
+
+
+def umbruch_vergleich(tsv, ao, ap):
+    """je Textobjekt der TSV (tools/wine/texte.mjs) eine Zeile für umbruch.tsv"""
+    out = []
+    if not os.path.exists(tsv):
+        return out
+    for line in open(tsv, encoding='utf-8', errors='replace'):
+        p = line.rstrip('\n').split('\t')
+        if p[0] != 'text' or len(p) < 10:
+            continue
+        x, y, w, h = (int(float(v)) for v in p[1:5])
+        try:
+            farbe = [int(v) for v in p[9].split(',')]
+        except ValueError:
+            continue
+        zo = text_zeilen(ao, x, y, w, h, farbe, 40)
+        zp = text_zeilen(ap, x, y, w, h, farbe, 110)
+        if not zo or not zp:
+            continue
+        gleich = len(zo) == len(zp)
+        dl = db = 0
+        for a, b in zip(zo, zp):
+            wa, wb = a[3] - a[2], b[3] - b[2]
+            db = max(db, abs(wa - wb))
+            dl = max(dl, abs(a[2] - b[2]))
+            if abs(wa - wb) > max(6, 0.04 * wa):
+                gleich = False
+        out.append([x, y, w, h, p[5], p[6], p[7], p[8], len(zo), len(zp), int(gleich), dl, db, p[10] if len(p) > 10 else ''])
+    return out
+
+
 def main():
     args = sys.argv[1:]
     opt = {'--texte': None, '--zeiten': '1,8', '--paare': '320'}
@@ -145,6 +207,7 @@ def main():
     pw = int(opt['--paare'])
     os.makedirs(os.path.join(aus, 'paare'), exist_ok=True)
     rows = []
+    umbruch = []
     for slug in sorted(os.listdir(orig)):
         od = os.path.join(orig, slug)
         if not os.path.isdir(od):
@@ -185,6 +248,7 @@ def main():
                 if tm is not None and tm.any() and (~tm).any():
                     row['abw_txt'] = mask[tm].mean()
                     row['abw_rest'] = mask[~tm].mean()
+                umbruch += [[slug, t] + u for u in umbruch_vergleich(os.path.join(opt['--texte'], slug + '.tsv'), ao, ap)]
             bilder[t] = (ao, ap)
             # Gegenüberstellung
             mimg = Image.fromarray(np.where(mask[..., None], np.uint8([255, 0, 255]), (ao // 3).astype(np.uint8)).astype(np.uint8))
@@ -232,6 +296,16 @@ def main():
             os.path.join(aus, 'abzug-%02d.png' % (i // 8 + 1))]
         subprocess.run(cmd, check=False)
     print('%d Zeilen -> %s' % (len(rows), os.path.join(aus, 'vergleich.tsv')))
+    if opt['--texte']:
+        with open(os.path.join(aus, 'umbruch.tsv'), 'w') as f:
+            f.write('slug\tt\tx\ty\tw\th\tschrift\thoehe\tgewicht\tausrichtung\tzeilen_o\tzeilen_p\tgleich\tdlinks\tdbreite\ttext\n')
+            for u in umbruch:
+                f.write('\t'.join(str(v) for v in u) + '\n')
+        n = len(umbruch)
+        g = sum(u[12] for u in umbruch)
+        txt = [r['abw_txt'] for r in rows if isinstance(r.get('abw_txt'), float)]
+        print('Textobjekte mit Tinte auf beiden Seiten: %d, Umbruch gleich: %d (%.1f %%); Abweichung in Textbereichen im Mittel %.4f (%d Aufnahmen)'
+              % (n, g, 100 * g / n if n else 0, sum(txt) / len(txt) if txt else 0, len(txt)))
 
 
 if __name__ == '__main__':

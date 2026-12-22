@@ -7,7 +7,7 @@ mkdir -p $HOME
 SCREEN=${SCREEN:-800x600}
 Xvfb :99 -screen 0 "${SCREEN}x24" -nolisten tcp >/dev/null 2>&1 &
 sleep 1
-export DISPLAY=:99 WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/wp WINEARCH=win32 WINEDLLOVERRIDES="mscoree,mshtml="
+export DISPLAY=:99 WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=$HOME/wp WINEARCH=win32 WINEDLLOVERRIDES="mscoree,mshtml=" FREETYPE_PROPERTIES=truetype:interpreter-version=35
 cp -a /opt/tpl/wp $HOME/wp
 datei() { ls /g | grep -ixF "$1" | head -1; }   # Dateiname ohne Rücksicht auf Groß/Klein
 python3 /w/patch_knps.py "/g/$(datei knps.dll)" $HOME/knps.dll >/dev/null || { echo "knps.dll nicht patchbar" >&2; exit 2; }

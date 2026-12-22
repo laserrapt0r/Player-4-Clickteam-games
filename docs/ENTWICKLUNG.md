@@ -491,6 +491,13 @@ mit Wine i386 und Xvfb, dazu kommen xdotool/ImageMagick); Läufe
 ohne Netz, als Nutzer, mit CPU-/Speichergrenze, ohne Ton, Windows-Kernschriften
 des Hosts nur lesend eingehängt.
 
+Textbreiten: FreeType hintet mit seinem Standard-Interpreter die
+Zeichenvorschübe nicht, Wine misst Text dann breiter als Windows (Times New
+Roman 16 px, 30 Zeichen: 214 statt 205 px) und bricht anders um. Die Skripte
+setzen deshalb `FREETYPE_PROPERTIES=truetype:interpreter-version=35`; damit
+liefert `GetCharWidth32` die Gerätebreiten (hdmx) der Schriften wie GDI. Ältere
+Referenzbilder ohne diese Einstellung taugen nicht für Umbruchvergleiche.
+
 ```
 tools/wine/original.sh [--shots "1 8"] [--actions datei] [--client BxH|--offset X,Y] <spielordner> <exe> <aus>
                                             # Fensterbilder tNN.png (Sekunden ab Fenster) + info.txt

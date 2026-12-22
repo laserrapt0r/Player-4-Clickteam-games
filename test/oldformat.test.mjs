@@ -16,7 +16,8 @@ import { join, relative } from 'node:path';
 import { oldFormatKind, loadOldGame } from '../src/format/oldgame.js';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
-import { FakeInput, FakeAudio } from './headless.mjs';
+import { FakeInput, FakeAudio, loadGameFile } from './headless.mjs';
+import { parseMenu } from '../src/format/menu.js';
 
 const args = process.argv.slice(2);
 const parseOnly = args.includes('--parse-only');
@@ -116,6 +117,43 @@ for (const d of DIRS) {
       for (const p of runGame(gd, rel)) failures.push(`${rel}: ${p}`);
     }
   }
+}
+
+// Am Original (Wine) gemessene Formatregeln; nur im vollen Lauf ohne Filter
+if (!filters.length) {
+  const rule = async (name, path, fn) => {
+    try {
+      const { game } = await loadGameFile(join(root, path));
+      if (!game) throw new Error('nicht geladen');
+      const msg = fn(game);
+      if (msg) failures.push(`Regel start: ${name}: ${msg}`);
+    } catch (e) {
+      if (e.code === 'ENOENT') return; // Korpus ohne dieses Programm
+      failures.push(`Regel start: ${name}: ${e.message}`);
+    }
+  };
+  const itemsOf = (g, fi) => g.frames[fi].instances.map((i) => g.frameItems.get(i.objectInfo)).filter(Boolean);
+  // Wipe 'em! Frame 2: Text "nicht sichtbar beim Start" (Objektkopf 0x2B Bit 3)
+  await rule('TGF/CnC Text verborgen beim Start', 'tgf/tgfcnc/wipeem', (g) => {
+    const t = itemsOf(g, 1).find((it) => it.objectType === 3);
+    return t && t.properties.newFlags.VisibleAtStart === false ? '' : 'Text gilt als sichtbar';
+  });
+  // Wave Runner Frame 1: Füllwort 0x22 = Verlauf von oben nach unten
+  await rule('TGF/CnC Quick Backdrop Füllbit 0x20', 'tgf/tgfcnc/Waver', (g) => {
+    const q = itemsOf(g, 0).find((it) => it.objectType === 0);
+    const sh = q?.properties.shape;
+    return sh && sh.fillType === 2 && sh.gradientFlags === 1 ? '' : `fillType ${sh?.fillType}`;
+  });
+  // Net-Edit PRO: Randfarbe 192,192,192 aus dem Dateikopf (0xFC)
+  await rule('TGF/CnC Randfarbe', 'tgf/tgfcnc/nepro', (g) => {
+    const b = g.header.borderColor;
+    return b.r === 192 && b.g === 192 && b.b === 192 ? '' : JSON.stringify(b);
+  });
+  // Lazer Lounge (MMF 1.x, Flags 0xA100, kein Menü-Chunk): Standardmenü
+  await rule('MMF 1.x Standardmenü', 'tgf/tgfcnc/ll.exe', (g) => {
+    const top = g.menuData ? parseMenu(g.menuData).items.map((i) => i.text.replace('&', '')).join('|') : 'kein Menü';
+    return top === 'Application|Options|Help' ? '' : top;
+  });
 }
 
 console.log(`== TGF / Click & Create / MMF Express (${results.tgf.length})`);

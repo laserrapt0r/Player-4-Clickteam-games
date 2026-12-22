@@ -15,6 +15,7 @@ import { convertOldEvents } from './oldevents.js';
 import { readOldMovement } from './tgf.js';
 import { convertOldExtensionData } from './oldext.js';
 import { tError } from '../i18n.js';
+import { defaultMenuData } from './menu.js';
 
 // Offset of the package header ('PAME', product <= 1, major 3, first chunk
 // 0x2223 at +16), or -1.
@@ -580,7 +581,11 @@ export function parseMmf1(u8) {
     for (let i = 0; i < n && r.remaining() >= 4; i++) gd.globalValues.items.push(r.i32());
   }
   gd.extensions = readExtensions(data(0x2228), data(0x2234));
-  gd.menuData = data(0x2226); // Win32-Menüvorlage (menu.js)
+  // Win32-Menüvorlage (menu.js). Ohne Menü-Chunk zeigt die Laufzeit ihr
+  // Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt und nicht "Menü
+  // verbergen" (0x80) - am Original: Lazer Lounge (Flags 0xA100, kein Chunk
+  // 0x2226) startet mit "Application / Options / Help" wie Click & Create
+  gd.menuData = data(0x2226) || ((gd.header.flags.value & 0x100) ? defaultMenuData('mmf1') : null);
   const fh = data(0x222b);
   if (fh) {
     const r = new ByteReader(fh);

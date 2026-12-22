@@ -1,0 +1,26 @@
+{
+ "match": "K&PTRIS",
+ "comment": "Klik & Play (relive): Titelablauf wie im Original (Wine, tools/wine/knp16, Modus wechsel): der Ring fällt 5,0 s lang in 0,25-s-Schritten (Wechsel bei 2,99 … 4,97 s), danach Animation 13; 'HIGH LEVEL' erscheint im Original bei 8,17–8,20 s nach dem Fenster, im Player bei 8,12 s Spielzeit. Ein Bild bei 8,0 s zeigt deshalb je nach Startverzug schon den Text oder noch das leere Feld.",
+ "clock": "ticks",
+ "duration": 9,
+ "steps": [
+  {
+   "t": 5.2,
+   "assert": "__knp.runtime.frameState.instances.find((i) => (i.item?.name || '') === 'Active object 1')?.y === 154"
+  },
+  {
+   "t": 7.9,
+   "assert": "__knp.runtime.frameState.instances.find((i) => /HIGH LEVEL/.test(i.item?.name || ''))?.x < 0"
+  },
+  {
+   "t": 8.4,
+   "assert": "__knp.runtime.frameState.instances.find((i) => /HIGH LEVEL/.test(i.item?.name || ''))?.x === 2"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

@@ -360,6 +360,44 @@ function platformScene(events) {
     !stood && obj.y1 > 320, `standing seen=${stood} y1=${obj.y1}`);
 }
 
+// (d3) An active in a pit whose collision event does not stop the object is
+// no ground (measured on the original, 3D South Park Platformer frame 4:
+// "Kyle collides with Active object 2 -> set speed 20": Kyle falls through
+// and leaves the playfield at the bottom). With Stop in the event it carries.
+for (const stops of [false, true]) {
+  let lava = null;
+  const events = {
+    hasBackgroundCollision: () => true,
+    notifyCollision(a, b) {
+      if (b.objectType <= 1 || stops) STOP(a);
+      return true;
+    },
+    getCollisionInstances: (inst) => (lava && inst !== lava ? [lava] : null),
+    isStopPair: () => stops,
+  };
+  const rt = makeRt(events);
+  makeBackdrop(rt, 0, 300, 100, 20, 2); // floor ends at x=100
+  lava = makeActive(rt, 100, 306, 200, 16, { type: 0, player: 0, data: {} });
+  const obj = makeActive(rt, 60, 280, 16, 16, {
+    type: 9, player: 1, movingAtStart: 1, directionAtStart: 1 << 0,
+    data: { speed: 30, acceleration: 50, deceleration: 50, control: 2, gravity: 30, jumpStrength: 60 },
+  });
+  for (let i = 0; i < 30; i++) tick(rt);
+  const onFloor = obj.movement.standing && Math.abs(obj.y2 - 300) <= 1;
+  rt.input.down.add(39);
+  let maxY2 = 0;
+  for (let i = 0; i < 120 && obj.x1 < 280; i++) { tick(rt); maxY2 = Math.max(maxY2, obj.y2); }
+  rt.input.down.delete(39);
+  if (stops) {
+    report('(d3) platform object stands on an active whose collision event stops it',
+      onFloor && obj.movement.standing && Math.abs(obj.y2 - 306) <= 1 && obj.x1 > 110,
+      `onFloor=${onFloor} standing=${obj.movement.standing} y2=${obj.y2} x1=${obj.x1}`);
+  } else {
+    report('(d3) platform object falls through an active whose collision event does not stop it',
+      onFloor && maxY2 > 340, `onFloor=${onFloor} maxY2=${maxY2} x1=${obj.x1}`);
+  }
+}
+
 // --- (e) bonus: pixel-accurate fine collision --------------------------------
 
 {

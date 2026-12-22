@@ -10,7 +10,7 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
-import { CORE_FONT_DATA } from './fontmetrics.js';
+import { CORE_FONT_DATA, CORE_FONT_WIDTHS } from './fontmetrics.js';
 
 const imageCache = new WeakMap(); // game -> Map<handle, HTMLCanvasElement>
 
@@ -238,6 +238,61 @@ export function coreFontCell(face, size, bold = false, italic = false) {
   return { ascent: Math.round(d.wa * px / d.upm), descent: Math.round(d.wd * px / d.upm) };
 }
 
+// Character widths as GDI gives them: whole pixels per character, hinted
+// (the device widths of the font's hdmx table or what its instructions
+// produce), synthetic bold one pixel wider. Browsers measure unhinted,
+// fractional advances; a line of Times New Roman at 13 px is several pixels
+// off, enough to move a word to the next line. Data: fontmetrics.js, for the
+// face/style/size pairs found in the test corpus (checked against
+// GetCharWidth32 under Wine with the classic TrueType interpreter).
+// Returns an Int16Array indexed by gdiCharIndex(), or null (no table: the
+// browser measures). "Courier" is a bitmap face on Windows, not Courier New.
+const gdiCache = new Map();
+export function gdiCharWidths(face, size, bold = false, italic = false) {
+  const f = String(face || '').trim().toLowerCase();
+  const fam = f === 'courier' ? f : (CORE_ALIAS[f] || f);
+  const d = CORE_FONT_WIDTHS[fam];
+  const px = Math.round(size);
+  const ref = d ? d.s[(bold ? 1 : 0) + (italic ? 2 : 0)] : null;
+  if (ref == null) return null;
+  const tab = d.t[ref >> 1];
+  const seq = tab[1 + (ref & 1)][px];
+  if (seq == null) return null;
+  const key = `${fam}|${ref}|${px}`;
+  let w = gdiCache.get(key);
+  if (w) return w;
+  const adv = tab[0];
+  const upm = CORE_FONT_DATA[fam]?.upm || 2048;
+  const n = adv.length / 2;
+  w = new Int16Array(n);
+  const digit = (i) => VDMX_DIGITS.indexOf(seq[i]);
+  const base = digit(0) - 32;
+  for (let i = 0; i < n; i++) {
+    const units = VDMX_DIGITS.indexOf(adv[2 * i]) * 64 + VDMX_DIGITS.indexOf(adv[2 * i + 1]);
+    w[i] = Math.floor(units * px / upm + 0.5) + base;
+  }
+  for (let i = 1, c = 0; i < seq.length; i++) {
+    const v = digit(i);
+    if (v === 63) { w[c++] += digit(++i) - 32; continue; }
+    c += Math.floor(v / 3);
+    if (v % 3 !== 2) w[c++] += v % 3 ? 1 : -1;
+  }
+  gdiCache.set(key, w);
+  return w;
+}
+// table index of a character (Windows-1252 32..126 and 161..255), else -1
+const gdiCharIndex = (code) => (code >= 32 && code <= 126 ? code - 32 : code >= 161 && code <= 255 ? code - 66 : -1);
+// Width of `s` in GDI pixels; characters outside the table go to
+// `other(ch)` (the browser's width, rounded).
+export function gdiTextWidth(widths, s, other = () => 0) {
+  let w = 0;
+  for (let i = 0; i < s.length; i++) {
+    const k = gdiCharIndex(s.charCodeAt(i));
+    w += k >= 0 ? widths[k] : other(s[i]);
+  }
+  return w;
+}
+
 // Is the face itself installed (or aliased by the system to a metric
 // compatible one)? A missing family measures like the generic fallback
 // behind it, so with two different fallbacks an installed face is the one
@@ -374,6 +429,18 @@ function layoutText(width, text, w, h, lineHeight, substitute) {
   return { lines, squeeze: Math.min(1, w / Math.max(1, widest(lines))) };
 }
 
+// A line as GDI sets it: words (with the spaces after them) and their
+// offsets from the line start, summed from the GDI character widths.
+function gdiRow(width, line) {
+  const segs = [];
+  let dx = 0;
+  for (const t of line.match(/\S+\s*|\s+/g) || []) {
+    segs.push({ t, dx });
+    dx += width(t);
+  }
+  return { segs, width: dx };
+}
+
 // Draw text into the box (x, y, w, h) with paragraph alignment flags, by
 // the rules of the original (measured under Wine with the real core fonts):
 // wrapped at the box width, placed at the top of the box unless a flag says
@@ -385,7 +452,12 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
   const cell = textCell(ctx, spec);
   ctx.fillStyle = rgb(color, '#000');
   const stretch = cell.stretch || 1;
-  const width = (s) => ctx.measureText(s).width * stretch;
+  // GDI widths where the table has the face (and the face, or a metric
+  // compatible one, is what gets drawn): they decide the line breaks and
+  // where centred and right aligned lines start
+  const gdi = cell.exact && !spec.system && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
+  const other = (ch) => Math.round(ctx.measureText(ch).width);
+  const width = gdi ? (s) => gdiTextWidth(gdi, s, other) : (s) => ctx.measureText(s).width * stretch;
   const substitute = clip && !cell.exact;
   const key = `${spec.css}|${cell.lineHeight}|${w}|${h}|${substitute}|${text}`;
   let layout;
@@ -393,6 +465,9 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
   if (cached && cached.key === key) layout = cached;
   else {
     layout = { key, ...layoutText(width, text, w, h, cell.lineHeight, substitute) };
+    // each word (with the spaces after it) at its GDI offset in the line:
+    // the browser's own advances would drift away from the original's
+    if (gdi) layout.rows = layout.lines.map((line) => gdiRow(width, line));
     if (cacheKey) layoutCache.set(cacheKey, layout);
   }
   const { lines } = layout;
@@ -422,12 +497,27 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const ly = Math.round(ty + i * lineHeight + base);
+    const row = layout.rows ? layout.rows[i] : null;
+    if (row) { // GDI: whole pixels, line start from the GDI line width
+      let lx = Math.round(x);
+      if (w > 0 && f.HorizontalCenter) lx += Math.floor((w - row.width) / 2);
+      else if (w > 0 && f.RightAligned) lx += w - row.width;
+      ctx.textAlign = 'left';
+      for (let pass = f.Relief ? 0 : 1; pass < 2; pass++) {
+        const prev = ctx.fillStyle;
+        if (!pass) ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        for (const seg of row.segs) ctx.fillText(seg.t, lx + seg.dx + 1 - pass, ly + 1 - pass);
+        ctx.fillStyle = prev;
+      }
+      if (spec.underline && line) ctx.fillRect(lx, ly + Math.max(1, Math.round(spec.size / 10)), row.width, Math.max(1, Math.round(spec.size / 14)));
+      continue;
+    }
     let tx = x;
     let align = 'left';
     if (w > 0 && f.HorizontalCenter) { tx = x + w / 2; align = 'center'; }
     else if (w > 0 && f.RightAligned) { tx = x + w; align = 'right'; }
     ctx.textAlign = align;
-    const ly = Math.round(ty + i * lineHeight + base);
     // horizontal squeeze/stretch around the alignment anchor (relative to
     // the current transform: playfield scroll/scale stay intact)
     const ax = Math.round(tx);

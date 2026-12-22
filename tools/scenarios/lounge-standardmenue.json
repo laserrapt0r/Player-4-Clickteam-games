@@ -1,0 +1,16 @@
+{
+ "dir": "tgf-ll",
+ "comment": "MMF 1.x (Lazer Lounge, Kopf-Flags 0xA100, kein Menü-Chunk 0x2226): das Original startet mit der Standard-Menüleiste der Laufzeit „Application / Options / Help“ (unter Wine: Client 640×479 unter einer 19 px hohen Leiste). Vorher zeigte der Player ohne gespeicherte Vorlage keine Leiste.",
+ "frame": 1,
+ "clock": "ticks",
+ "duration": 1.5,
+ "steps": [
+  {
+   "t": 0.5,
+   "assert": "(() => { const m = __knp.runtime.menu; return !!m && m.visible === true && m.menu.items.map((i) => i.text.replace('&', '')).join('|') === 'Application|Options|Help'; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

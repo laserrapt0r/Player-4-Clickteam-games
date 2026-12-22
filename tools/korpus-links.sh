@@ -52,6 +52,7 @@ link_stems() {
 
 link_dirs '' sp/SPGames_knp   # Fusion-Spiele unter ihrem Namen (Szenarien mit "dir")
 link_dirs tgf tgf/tgfcnc
+link_stems tgf tgf/tgfcnc '\.[eE][xX][eE]$'
 link_dirs knp knp/knp
 link_dirs kgames kgames
 link_stems relive relive/Relive '\.[gG][aA][mM]$'

@@ -1,0 +1,26 @@
+{
+ "match": "3D South Park Platformer",
+ "comment": "Frame 4 (Plattform-Bewegung): Kyle läuft ab 8,5 s nach rechts in die Grube bei x≈150. Dort liegen Actives, deren Kollisionsereignis nur die Geschwindigkeit setzt (kein Stop) – sie tragen nicht. Am Original (Wine) gemessen: Lauf 240 px/s, bei x≈151 fällt Kyle, verlässt das Spielfeld unten, der Frame startet neu (ein Leben weniger, 9,3–9,4 s). Vorher stand der Player auf diesen Actives und lief 8 px tiefer über die Grube. Der Sprung danach (Shift bei 11 s) ist im Original wie im Player 71 px hoch.",
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 12.5,
+ "steps": [
+  {"t": 3, "key": "Space"},
+  {"t": 8.4, "probe": "start"},
+  {"t": 8.5, "key": "Right", "hold": 1.5},
+  {"t": 9.2, "assert": "__knp.runtime.frameIndex === 3 && __knp.runtime.players[0].lives === 5"},
+  {"t": 9.6, "assert": "__knp.runtime.frameIndex === 3 && __knp.runtime.players[0].lives === 4"},
+  {"t": 10.8, "probe": "vor dem Sprung"},
+  {"t": 11, "key": "Shift", "hold": 0.3},
+  {"t": 11.2, "assert": "(() => { const k = __knp.runtime.frameState.allActive().find((o) => o.item.name === 'Kyle'); return k && k.y > 425 - 75 && k.y < 425 - 60; })()"},
+  {"t": 12, "probe": "end"}
+ ],
+ "expect": {
+  "frames": [3],
+  "minFrameStarts": 5,
+  "maxFrameStarts": 5,
+  "livesMax": 4,
+  "livesMin": 4,
+  "objects": {"Kyle": {"minCount": 1, "xMin": 100, "xMax": 130}}
+ }
+}

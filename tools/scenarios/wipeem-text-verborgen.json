@@ -1,0 +1,27 @@
+{
+ "match": "wipeem",
+ "comment": "Click & Create (32 Bit, Wipe 'em!), Frame 2: das Textobjekt „Press space to start (10 mines)“ ist „nicht sichtbar beim Start“ (Objektkopf 0x2B Bit 3, wie bei Klik & Play) und erscheint im Original erst mit der Aktion „Text blinken“ 2 s nach Framestart (unter Wine: 0,2–1,8 s nach Framestart kein Text, danach blinkt er). Vorher galt in TGF/CnC-Dateien jedes Objekt als sichtbar, der Text stand von Anfang an da.",
+ "frame": 2,
+ "clock": "ticks",
+ "duration": 3.5,
+ "steps": [
+  {
+   "t": 0.5,
+   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); return !!t && t.visible === false; })()"
+  },
+  {
+   "t": 1.8,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.objectType === 3).visible === false"
+  },
+  {
+   "t": 2.5,
+   "assert": "(() => { const t = __knp.runtime.frameState.instances.find((i) => i.objectType === 3); return t.visible === true || t.flashing === true; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   1
+  ]
+ }
+}

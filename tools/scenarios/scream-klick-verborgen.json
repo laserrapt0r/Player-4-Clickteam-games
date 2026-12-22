@@ -1,0 +1,18 @@
+{
+ "match": "Scream in South Park",
+ "comment": "Frame 3 (TITLE): „Active object 4“ wird bei 0 s verborgen und erst bei 5,3 s gezeigt; „Benutzer klickt auf Active object 4“ springt zu den Credits. Am Original (Wine) gemessen: ein Klick auf das noch verborgene Objekt (2 s nach Framestart, Punkt 575,437) wechselt sofort in den Credits-Frame – verborgene Objekte bemerken Klicks wie sichtbare.",
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 6,
+ "steps": [
+  {"t": 1.5, "key": "Space"},
+  {"t": 2.5, "key": "Space"},
+  {"t": 4.3, "assert": "__knp.runtime.frameIndex === 2 && __knp.runtime.frameState.allActive().some((o) => o.item.name === 'Active object 4' && !o.visible)"},
+  {"t": 4.5, "click": [575, 437]},
+  {"t": 5.5, "probe": "end"}
+ ],
+ "expect": {
+  "frames": [24],
+  "maxFrameStarts": 4
+ }
+}

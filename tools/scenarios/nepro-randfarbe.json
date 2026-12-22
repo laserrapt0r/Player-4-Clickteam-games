@@ -1,0 +1,15 @@
+{
+ "match": "tgf-nepro",
+ "comment": "Click & Create (32 Bit, Net-Edit PRO), Frame 1: der Startframe ist 322×96 groß und liegt mittig im 640×480-Fenster; die Fläche darum füllt das Original mit der Randfarbe aus dem Dateikopf (0xFC: 192,192,192, unter Wine gemessen; Poof Wars: 128,0,0). Vorher war die Randfarbe bei TGF/CnC fest schwarz.",
+ "frame": 1,
+ "duration": 1.5,
+ "steps": [
+  {
+   "t": 0.6,
+   "assert": "(() => { const b = __knp.runtime.game.header.borderColor; if (!(b.r === 192 && b.g === 192 && b.b === 192)) return false; const c = typeof document === 'undefined' ? null : document.querySelector('#stage'); if (!c) return true; const d = c.getContext('2d').getImageData(8, 8, 1, 1).data; return d[0] === 192 && d[1] === 192 && d[2] === 192; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

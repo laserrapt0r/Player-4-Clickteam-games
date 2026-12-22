@@ -9,7 +9,7 @@
 import { FrameState } from './framestate.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { renderRuntime, computeView, fontSpec, textCell, coreFontCell } from './render.js';
+import { renderRuntime, computeView, fontSpec, textCell, coreFontCell, gdiCharWidths, gdiTextWidth } from './render.js';
 import { OBJ } from './instance.js';
 import { telemetry } from './telemetry.js';
 import { EventInterpreter } from './events/interpreter.js';
@@ -341,11 +341,11 @@ export class RuntimeCore {
     // ran; a hidden one waits for its "ask question" action. Seen on the
     // original: AWESOME-O frame 1 (flag set) opens with "Menu/Start/Quit",
     // Tic-Tac-Cartman frame 2 (flag clear) shows only the question its
-    // events ask. Not for TGF/Click & Create files: their parser does not
-    // read this flag yet (every object counts as visible), and Memories of
-    // Bagman keeps a "GAME OVER" question with the flag clear in its levels.
-    if (this.tickCount === 1 && this.game.isOld !== 'tgf' && this.game.isOld !== 'cnc' && !this.question
-        && this.pendingFrameJump === null) {
+    // events ask. TGF/Click & Create keep the flag in the object header
+    // (tgf.js): all their question objects in the corpus are hidden at
+    // start, like the "GAME OVER" question in the levels of Memories of
+    // Bagman.
+    if (this.tickCount === 1 && !this.question && this.pendingFrameJump === null) {
       const q = this.frameState.allActive().find((i) => i.objectType === OBJ.QUESTION && i.visible);
       if (q) this.askQuestion(q, q.x, q.y);
     }
@@ -759,7 +759,12 @@ export class Runtime extends RuntimeCore {
 
   measureText(text, spec) {
     const cell = textCell(this.ctx, spec);
-    return this.ctx.measureText(String(text)).width * (cell.stretch || 1);
+    const stretch = cell.stretch || 1;
+    // widths as GDI measures them where the table has the face (render.js)
+    const gdi = cell.exact && !spec.system && stretch === 1
+      ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
+    if (gdi) return gdiTextWidth(gdi, String(text), (ch) => Math.round(this.ctx.measureText(ch).width));
+    return this.ctx.measureText(String(text)).width * stretch;
   }
 
   textLineHeight(spec) { return textCell(this.ctx, spec).lineHeight; }

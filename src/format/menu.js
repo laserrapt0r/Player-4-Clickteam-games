@@ -118,7 +118,8 @@ export function buildMenuData(tops, accels = []) {
 // Options / Help). 'tgf'/'cnc': The Games Factory zeigt "Game" (Komando
 // Kent X2), Click & Create "Application" (South Park Master Mind); die
 // Einträge sind die der unverändert gespeicherten Vorlagen im Korpus
-// (Sword of Darkness, tlc, lock6).
+// (Sword of Darkness, tlc, lock6). 'mmf1': wie Click & Create, aber
+// "Quit" mit Alt+F4 (Lazer Lounge).
 export function defaultMenuData(kind) {
   const options = [['Play &samples\tCtrl+S', 1020], ['Play &musics\tCtrl+M', 1021], null, ['&Hide the menu\tF8', 1022]];
   const accels = [[80, 1012, 'ctrl'], [89, 1013, 'ctrl'], [83, 1020, 'ctrl'], [77, 1021, 'ctrl'], [112, 1023, ''], [113, 1010, ''], [119, 1022, '']];
@@ -130,10 +131,10 @@ export function defaultMenuData(kind) {
     ], [...accels, [115, 1009, 'alt']]);
   }
   return buildMenuData([
-    [kind === 'tgf' ? '&Game' : '&Application', [['&New\tF2', 1010], null, ['Pass&word', 1011], ['&Pause\tCtrl+P', 1012], ['Pla&yers\tCtrl+Y', 1013], null, ['&Quit', 1009]]],
+    [kind === 'tgf' ? '&Game' : '&Application', [['&New\tF2', 1010], null, ['Pass&word', 1011], ['&Pause\tCtrl+P', 1012], ['Pla&yers\tCtrl+Y', 1013], null, [kind === 'mmf1' ? '&Quit\tAlt+F4' : '&Quit', 1009]]],
     ['&Options', [...options, null, ['&Full Screen\tAlt+Enter', 1025]]],
     ['&Help', [['&How to use...\tF1', 1023], null, ['&About...', 1024]]],
-  ], [[13, 1025, 'alt'], ...accels]);
+  ], [[13, 1025, 'alt'], ...accels, ...(kind === 'mmf1' ? [[115, 1009, 'alt']] : [])]);
 }
 
 // alle wählbaren Einträge (ohne Untermenüs/Trennlinien)

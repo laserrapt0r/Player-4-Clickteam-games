@@ -49,7 +49,7 @@ if [[ ! -d "$PREFIX/wp" ]]; then
   "${DOCKER_CMD[@]}" run "${LIMITS[@]}" "${FONTMOUNT[@]}" -v "$PREFIX":/prefix "$IMAGE" sh -c '
     export HOME=/tmp/h; mkdir -p $HOME
     Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 & sleep 1
-    export DISPLAY=:99 WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/prefix/wp WINEDLLOVERRIDES="mscoree,mshtml="
+    export DISPLAY=:99 WINEDEBUG=-all WINEARCH=win32 WINEPREFIX=/prefix/wp WINEDLLOVERRIDES="mscoree,mshtml=" FREETYPE_PROPERTIES=truetype:interpreter-version=35
     wineboot -i >/dev/null 2>&1
     wine reg add "HKCU\\Software\\Wine\\Drivers" /v Audio /d "" /f >/dev/null
     wineserver -w'

@@ -25,7 +25,7 @@ cp -r /prefix/wp "$HOME/wp"
 cp -rL /g "$HOME/game" 2>/dev/null
 chmod -R u+w "$HOME/game"
 Xvfb :99 -screen 0 "${SCREEN:-1024x768}x24" -nolisten tcp >/dev/null 2>&1 &
-export DISPLAY=:99 WINEDEBUG=-all WINEARCH=win32 WINEPREFIX="$HOME/wp" WINEDLLOVERRIDES="mscoree,mshtml="
+export DISPLAY=:99 WINEDEBUG=-all WINEARCH=win32 WINEPREFIX="$HOME/wp" WINEDLLOVERRIDES="mscoree,mshtml=" FREETYPE_PROPERTIES=truetype:interpreter-version=35
 for _ in $(seq 1 50); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.1; done
 
 cd "$HOME/game/$(dirname "$EXE")" || exit 2

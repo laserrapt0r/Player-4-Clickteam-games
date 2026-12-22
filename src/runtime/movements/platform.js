@@ -84,7 +84,16 @@ export class Platform extends MovementPlayer {
     // the walk. Anaconda only does this for backdrops, which left figures
     // stuck on the first bump of such a floor.
     if (t === null) {
-      if (instance.objectType <= OBJ.BACKDROP || !this.checkingPlatform) return true;
+      if (instance.objectType <= OBJ.BACKDROP) return true;
+      // ground test: an active only carries the object if its collision
+      // event stops it. Measured on the original (3D South Park Platformer,
+      // frame 4): the pit is filled with actives whose collision event only
+      // sets the speed - Kyle falls through them and leaves the playfield
+      // at the bottom; standing on them let him walk across the pit.
+      if (this.testingBelow) {
+        return !!this.rt.events?.isStopPair?.(this.instance.handle, instance.handle);
+      }
+      if (!this.checkingPlatform) return true;
       t = OBSTACLE.SOLID;
     }
     if (t === OBSTACLE.PLATFORM || t === OBSTACLE.SOLID) {
@@ -101,6 +110,11 @@ export class Platform extends MovementPlayer {
       return value;
     }
     return false; // ladder/none backdrops never block
+  }
+
+  testBelow(dy) {
+    this.testingBelow = true;
+    try { return super.testBelow(dy); } finally { this.testingBelow = false; }
   }
 
   stop(collision = false) {

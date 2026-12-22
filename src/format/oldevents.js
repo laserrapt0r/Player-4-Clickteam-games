@@ -291,8 +291,14 @@ function readPosition(r, ctx) {
 }
 
 function readParameterValue(code, r, ctx) {
-  // Klik & Play "display text at": the create-object layout
-  if (code === 30 && ctx.flavor === 'knp') code = 9;
+  // Klik & Play "display text at" / "flash text": position, a word, then the
+  // paragraph to show (0-based; helico frame 2 opens with paragraph 9 "You
+  // have 7 mn to rescue 10 hostages !" on the original; 1467 of the 1469
+  // values in the corpus lie inside the object's paragraph list)
+  if (code === 30 && ctx.flavor === 'knp') {
+    const position = readPosition(r, ctx);
+    return { position, objectInstance: r.u16(), paragraph: r.u16() };
+  }
   switch (code) {
     case 1: {
       const objectInfoList = r.i16();
@@ -404,6 +410,12 @@ function convertAction(a, ctx) {
   if (m.alt !== undefined) {
     const expr = a.parameters.find((p) => p.value && Array.isArray(p.value.items)) || a.parameters[0];
     a.parameters = [altParam(m.alt), expr];
+  }
+  // Klik & Play DisplayText/FlashText: the paragraph is part of the position
+  // parameter; hand it on as the second parameter like the later products
+  // (position, paragraph [, flash time])
+  if (ctx.flavor === 'knp' && a.objectType === 3 && a.parameters[0]?.code === 30 && a.parameters[0].value) {
+    a.parameters.splice(1, 0, { code: 31, value: a.parameters[0].value.paragraph });
   }
   return a;
 }

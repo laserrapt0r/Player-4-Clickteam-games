@@ -234,6 +234,19 @@ async function detailCheck() {
     const ps = starting(gd, 1, 'Instructions').properties.text.paragraphs;
     return ps[0].font === 6 && ps.slice(1).every((q) => q.font === 7 && rgbOf(q.color) === '0,0,255');
   });
+  // "display text": the paragraph is the last word of parameter 30 and
+  // becomes the second parameter (helico frame 2 opens with paragraph 9
+  // "You have 7 mn to rescue 10 hostages !" on the original)
+  await check('Text anzeigen: Absatz aus Parameter 30', 'relive/Relive/helico.gam', (gd) => {
+    const a = gd.frames[1].parsedEvents.groups[0].actions.find((x) => x.objectType === 3 && x.num === 81);
+    const ps = starting(gd, 1, 'Too fast').properties.text.paragraphs;
+    return a.parameters.length === 2 && a.parameters[1].value === 9 && /^You have 7 mn/.test(ps[9].value ?? ps[9].text);
+  });
+  await check('Text blinken: Position, Absatz, Zeit', 'knp/knp/sparky', (gd) => {
+    const all = gd.frames.flatMap((f) => f.parsedEvents.groups.flatMap((g) => g.actions)).filter((x) => x.objectType === 3 && x.num === 82);
+    return all.length > 0 && all.every((x) => x.parameters.length === 3 && x.parameters[0].code === 30
+      && Number.isInteger(x.parameters[1].value) && x.parameters[2].value?.timer !== undefined);
+  });
   // menu bar: flag word @0x100, default menu of the runtime
   const menuOf = (gd) => { const m = new MenuState(gd); return `${m.visible ? 'sichtbar' : m.present ? 'versteckt' : 'keins'}:${(m.menu?.items || []).map((i) => i.text.replace('&', '')).join('/')}`; };
   await check('Menü K&P: Game/Options/Help', 'relive/Relive/BAR.GAM', (gd) => menuOf(gd) === 'sichtbar:Game/Options/Help'

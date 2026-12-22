@@ -1,0 +1,23 @@
+{
+ "dir": "relive-helico",
+ "comment": "Klik & Play: 'Text anzeigen' trägt den Absatz im Positionsparameter (Code 30, letztes Wort). Frame 2 beginnt im Original (Wine, tools/wine/knp16) mit Absatz 9 'You have 7 mn to rescue 10 hostages !', der nach gut 4 s der Leerzeile weicht; der Player zeigte Absatz 0 'Too fast !'.",
+ "clock": "ticks",
+ "frame": 2,
+ "duration": 7,
+ "steps": [
+  {
+   "t": 1,
+   "assert": "__knp.runtime.frameState.instances.find((i) => (i.item?.name || '').startsWith('Too fast'))?.paragraphIndex === 9"
+  },
+  {
+   "t": 6,
+   "assert": "__knp.runtime.frameState.instances.find((i) => (i.item?.name || '').startsWith('Too fast'))?.paragraphIndex === 8"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "running": true
+ }
+}

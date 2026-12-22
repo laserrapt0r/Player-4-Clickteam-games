@@ -17,6 +17,11 @@
 # Spiele = Dateistämme im Spielordner (KNP16_DIR, Standard
 # $KNP_KORPUS/relive/Relive; dort liegen auch KNPG.DLL und knps.dll). Eine
 # .gam ohne eigene EXE läuft mit einer Kopie von KNP16_RUNNER (begone.exe).
+# Spiele aus Installern/Selbstentpackern legt auspacken.mjs als lose Dateien
+# in einen Ordner (dazu KNPG.DLL, knps.dll und begone.exe kopieren), mit
+# name=pfad@N auch so, dass das Original direkt in Frame N startet:
+#   node tools/wine/knp16/auspacken.mjs <ziel> peng=<korpus>/silkys/…/peng.exe tgodgy=<…>/tgodgy@2
+#   KNP16_DIR=<ziel> tools/wine/knp16/knp16.sh zeitleiste <aus> GAMES=peng
 # Zeiten zählen ab Erscheinen des Fensters; Bildschirm 800x600 (SCREEN).
 # Der Mauszeiger steht nach dem Start unten im Spielfenster (ohne
 # Fenstermanager gehen Tasten an das Fenster unter dem Zeiger). Auch

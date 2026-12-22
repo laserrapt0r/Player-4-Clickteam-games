@@ -170,7 +170,13 @@ TGF/CnC haben dasselbe Satzformat und Feld (ZEB, poofwars, Vamp).
   - Code 1 (Objekt): nur i16 objectInfoList + u16 Objekt (kein Typwort;
     der Typ kommt aus der Objektliste des Frames).
   - Code 6/7 (Sample/Musik): i16 Handle, u16 Flags, 2 Leerbytes, Name.
-  - Code 30 (Text anzeigen an): wie Code 9 (Position + Instanz + Objekt).
+  - Code 30 (Text anzeigen/blinken an): Position (wie Code 16), u16 ?, dann
+    u16 **Absatz** (0-basiert). 1467 der 1469 Werte im Korpus liegen in der
+    Absatzliste ihres Textobjekts (862 ≠ 0). Am Original: helico Frame 2
+    beginnt mit Absatz 9 „You have 7 mn to rescue 10 hostages !“, nach gut
+    4 s folgt die Leerzeile (Absatz 8). Der Leser reicht den Absatz als
+    zweiten Parameter weiter (Position, Absatz[, Blinkzeit]), wie ihn die
+    späteren Produkte speichern.
 - Ausdrücke (Codes 15, 22, 23, …): i16 Vergleich, dann Token **ohne
   Größenfeld**: i8 Typ, i8 Nummer; Typ 0 (Operatoren, 0/0 = Ende) hat
   keine Nutzdaten, alle anderen Token 8 Byte: Objekte u16 Objekt + i16
@@ -187,6 +193,20 @@ TGF/CnC haben dasselbe Satzformat und Feld (ZEB, poofwars, Vamp).
   mit der zweiten Gestalt, alte Gestalt zerstören).
 - Leere Zeilen (Aktion −1/0 bzw. −1/1) sind No-ops; Fusion entfernt sie beim
   Import.
+- Zeitbedingungen „Timer größer/kleiner als“ tragen in Klik & Play das
+  Immer-Bit (0x20) nicht, das „Alle …“ und die Vergleiche haben (109 Zeilen
+  mit „größer“, 14 mit „kleiner“ an erster Stelle in 26 Spielen). Der Player
+  führt solche Zeilen deshalb am Tickanfang aus, vor den übrigen Zeilen. Ob
+  das Original sie stattdessen in Listenreihenfolge auswertet, ließ sich
+  nicht messen: in helico (Frame 2, Zeile 12 gegen Zeile 2) und in den
+  Tastenzeilen „Timer > 1 s UND Feuer 2 → nächster Frame“ (tgodgy, xmen,
+  qtoad) unterscheiden sich beide Lesarten nur um einen Tick bei gleichem
+  Endzustand. Dauerhaft verschieden wäre peng Frame 1 (Zeile 3 „Animation
+  12 → Stopp“ vor Zeile 109 „Timer > 3 s → Start“): Aufnahmen im
+  0,25-s-Takt lösen die kurze Explosion nicht auf. Dort bewegen sich die
+  Pinguine im Original außerdem schon vor 3 s (bei 2 s im Spielfeld, der
+  Text steht noch), obwohl „Start des Frames → Stopp“ sie anhalten soll –
+  ungeklärt.
 - Positionsparameter mit Flag 1 („Richtung“) tragen in slope/angle Abstand
   und Winkel relativ zur Objektrichtung beim Editieren (x/y sind dieselbe
   Stelle kartesisch, z. B. x 4, y 0, slope 4, angle 8). Der Player nimmt wie

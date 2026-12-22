@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { loadGameFile, attachExternalFiles, runHeadless, FakeInput, FakeAudio } from './headless.mjs';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
-import { coreFontCell, wrapLines, fontSpec, isSubstituteFont } from '../src/runtime/render.js';
+import { coreFontCell, wrapLines, fontSpec, isSubstituteFont, gdiCharWidths, gdiTextWidth } from '../src/runtime/render.js';
 
 const root = process.argv[2] || '/k';
 const SP = join(root, 'sp/SPGames_knp');
@@ -47,6 +47,44 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   assert.equal(isSubstituteFont('Arial'), false);
   assert.equal(isSubstituteFont('Comic Sans MS'), true, 'ohne metrisch gleichen Ersatz');
   console.log(`ok   Zeilenhöhen der Kernschriften (${pairs.length} Paare)`);
+}
+
+// Zeichenbreiten wie GDI (gehintet, ganzzahlig): GetTextExtentPoint32 von
+// „Click on Kenny To Take Care Of“ unter Wine mit dem klassischen
+// TrueType-Interpreter (FREETYPE_PROPERTIES=truetype:interpreter-version=35;
+// der Standard-Interpreter von FreeType hintet die Vorschübe nicht und setzt
+// z. B. Times New Roman 16 px 214 statt 205 px breit)
+{
+  const probe = 'Click on Kenny To Take Care Of';
+  const w = (face, px, bold, italic, s = probe) => gdiTextWidth(gdiCharWidths(face, px, bold, italic), s);
+  const pairs = [
+    ['Arial', 11, false, false, 153], ['Arial', 13, false, false, 186], ['Arial', 19, false, true, 281], ['Arial', 27, true, true, 407],
+    ['Arial', 60, false, false, 865], ['Arial Black', 16, false, false, 280], ['Arial Black', 64, true, true, 1147],
+    ['Comic Sans MS', 19, false, false, 279], ['Comic Sans MS', 29, false, false, 429], ['Courier New', 16, true, true, 300],
+    ['Impact', 133, false, false, 1648], ['Times New Roman', 15, false, false, 198], ['Times New Roman', 16, false, false, 205],
+    ['Times New Roman', 29, true, true, 396], ['Verdana', 13, true, false, 222],
+  ];
+  for (const [face, px, bold, italic, want] of pairs) assert.equal(w(face, px, bold, italic), want, `GDI-Breite ${face} ${px}${bold ? ' fett' : ''}${italic ? ' kursiv' : ''}`);
+  // Americans vs Bosnians: die Adresse (Times New Roman 21 px) ist unter GDI
+  // 338 px breit und passt in ihre 339 px breite Box – eine Zeile (ungehintet
+  // gemessen wären es 349 px und „matt“ fiele in eine zweite Zeile)
+  const url = 'http://members.tripod.com/kennedy-matt';
+  const tnr21 = gdiCharWidths('Times New Roman', 21);
+  assert.equal(gdiTextWidth(tnr21, url), 338);
+  assert.deepEqual(wrapLines((s) => gdiTextWidth(tnr21, s), url, 339), [url]);
+  // künstlich fett (Impact, Arial Black haben keinen fetten Schnitt): je Zeichen 1 px mehr
+  assert.equal(w('Arial Black', 16, true, false, 'abc'), w('Arial Black', 16, false, false, 'abc') + 3);
+  // synthetisch schräg: Breiten des aufrechten Schnitts; Alias wie die Zeilenmaße
+  assert.equal(w('Comic Sans MS', 16, true, true), w('Comic Sans MS', 16, true, false));
+  assert.equal(w('Times', 27, true, true), w('Times New Roman', 27, true, true));
+  // keine Tabelle: Größe/Schrift nicht im Korpus, Bitmap-Schrift „Courier“ -> der Browser misst
+  assert.equal(gdiCharWidths('Arial', 14), null);
+  assert.equal(gdiCharWidths('Courier', 13), null);
+  assert.equal(gdiCharWidths('Chisel', 33), null);
+  // Zeichen außerhalb der Tabelle (Windows-1252 32..126, 161..255) gehen an die Rückfrage
+  assert.equal(gdiTextWidth(tnr21, 'a\u20acb', () => 7), gdiTextWidth(tnr21, 'ab') + 7);
+  assert.equal(w('Arial', 16, false, false, 'Ärger'), w('Arial', 16, false, false, 'Arger'), 'Umlaut so breit wie der Grundbuchstabe');
+  console.log(`ok   GDI-Zeichenbreiten (${pairs.length} Paare, Americans-Adresse einzeilig)`);
 }
 
 // Umbruch: an Leerzeichen und zusätzlich NACH "-" und "/"; ein zu breites

@@ -628,13 +628,20 @@ function buildItem(key, obj, def, settings = {}) {
     flags: {},
     inkEffect: 0, inkEffectValue: 0, transparent: true, antialias: false,
     properties: null,
-    tgfIndex: obj.index,
+    tgfIndex: obj.index, tgfHeadFlags: head[0x2b],
   };
   if (t === 0 || t === 1) return item; // per placement (see placements)
   const c = readCommonBlock(def.data);
   const p = {
     kind: 'common',
-    flags: {}, newFlags: { VisibleAtStart: true }, preferences: {},
+    // "Visible at start" is head byte 0x2B bit 3 (set = hidden), as in
+    // Klik & Play - not Fusion's OCFLAGS2 word, which is 0 in every TGF/CnC
+    // object of the corpus (readCommonBlock newFlags). Original (Click &
+    // Create 32 bit, Wipe 'em! frame 2): the text "Press space to start"
+    // (0x0C) stays invisible until the "flash" action 2 s after the frame
+    // started. Only texts (0x08/0x0C) and question objects (always 0x08:
+    // they wait for "ask question") carry the bit.
+    flags: {}, newFlags: { VisibleAtStart: !(head[0x2b] & 0x08) }, preferences: {},
     qualifiers: c?.qualifiers || [],
     values: [0, 0, 0], strings: [],
     animations: null, movements: [],
@@ -757,7 +764,11 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
       initialScore: dv.getInt32(0x144, true) || 0,
       initialLives: dv.getUint16(0x140, true) || 3,
       numberOfFrames: levelCount,
-      borderColor: { r: 0, g: 0, b: 0 },
+      // colour around a frame smaller than the window: RGB0 at 0xFC
+      // (originals, Click & Create 32 bit: Net-Edit PRO 192,192,192 around
+      // its 322x96 start frame, Poof Wars 128,0,0 around the playfield in
+      // the maximised window)
+      borderColor: { r: u8[0xfc], g: u8[0xfd], b: u8[0xfe] },
       controls,
       flags: {}, newFlags: {},
       // application flags as in Fusion's header (menubar.js: 0x100 menu
@@ -838,10 +849,13 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
         // quick backdrop fill word (oldFill): 0/1 solid colour 1, 2 gradient
         // colour 1 -> 2 top to bottom, 0x12 left to right (original: Sword
         // of Darkness frame 3, CnC 32 bit); a motif image overrides the
-        // colour. 0x20 is taken as "no fill" (not checked on an original;
-        // in Klik & Play the bit does not hide the backdrop)
+        // colour. Bit 0x20 does not switch the fill off (as in Klik & Play):
+        // on the original (Click & Create 32 bit, Wave Runner frame 1 with
+        // the fill word of its quick backdrop patched) 0x20/0x21 draw solid
+        // colour 1, 0x22 the same vertical gradient as 0x02, 0x32 the
+        // horizontal one of 0x12
         const fill = oldFill(rec.fill);
-        const fillType = img ? 3 : rec.fill & 0x20 ? 0 : fill.fillType;
+        const fillType = img ? 3 : fill.fillType;
         const props = o.type === 1
           ? { kind: 'backdrop', obstacleType: obstacle, collisionMode: 0, image: img ? pic : -1,
             width: img?.width || 0, height: img?.height || 0 }
