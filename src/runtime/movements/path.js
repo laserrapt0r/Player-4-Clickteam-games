@@ -13,7 +13,7 @@
 // object sits exactly on the step's destination (dx/dy), between nodes at
 // start + cos/sin * distance.
 // The runtimes before Fusion 2 also carry the rest of the tick over a node,
-// but convert it with a rule of their own: see moveOld.
+// but with a rule of their own: see moveOld.
 
 import { MovementPlayer } from './common.js';
 
@@ -92,63 +92,66 @@ export class Path extends MovementPlayer {
     }
   }
 
-  // The runtimes before Fusion 2: one tick. Between nodes the object keeps
-  // the step's speed; at a node the original turns the pixels beyond it into
-  // time at a fixed 4 px per tick instead of the real speed, so they come out
-  // multiplied by speed / 32. Measured under Wine with paths replaced by steps
-  // of known length and speed, position per tick from the redraw bounds:
-  //  - Klik & Play (The Jedi's Confrontation frame 6): 774 of 816 ticks in 19
-  //    series exact, nearly all others 1 px off;
-  //  - Click & Create (Mr Hankey Saves Christmas frame 1): 11 of 16 series up
-  //    to speed 64 and all 6 straight ones above exact in every tick, the
-  //    others a few px off after some nodes;
-  //  - MMF 1.x (Mini Man frame 1): 2 of 4 series exact, 1 within 1 px.
-  // The Games Factory was not available as a runtime; it sits between the
-  // first two. Fusion 2.5 carries time-exactly (three intros within 2 px).
-  // With v = speed / 8 px per tick and e = pixels beyond the node:
-  //  - e = 0: the object rests on the node, the next tick starts there;
-  //  - e >= 1: the rest is floor(floor(e) * v / 4) px at the next step's v;
-  //  - 0 < e < 1: a whole extra tick is moved;
-  //  - the fraction of the new position is the negative of the old one;
-  //  - a second node reached with that rest ends the tick on that node.
-  // Above speed 64 (8 px) a tick is split into parts of at most 8 px, their
-  // time counted in whole 1/256 ticks, and covers about 16.5 px whatever the
-  // speed: two such parts and one of 1 - frac(v).
+  // The runtimes before Fusion 2: one tick. The rule was derived from
+  // measurements alone (original under Wine, paths replaced by steps of known
+  // length and speed, position per tick from the redraw bounds; a slow step
+  // after the node shows the fraction of a pixel). It gives every tick of 27
+  // series and all 864 single nodes measured in Click & Create; the figures
+  // for the other runtimes are in docs/knp-format.md. Fusion 2.5 carries
+  // time-exactly.
+  //
+  // Time is counted in 1/256 ticks, v is the speed (1/8 px per tick):
+  //  - the object moves in strides of v / 8 px (a whole tick) or, above speed
+  //    64, of 8 px (floor(16384 / v)) while there is time left. The time may go
+  //    below zero; only the fraction of that is corrected, and upwards;
+  //  - at a node the fraction of the pixels beyond it is given back as time
+  //    at the old speed. Whole pixels e are turned into way directly, at
+  //    v / 32 px each: floor(v * (2048 * e - time) / 65536);
+  //  - less than a pixel beyond: the time left is moved at the new speed, or
+  //    in further strides if the speed stays the same;
+  //  - a second node reached by such a remainder ends the tick on that node.
+  // Inside a step the position is cos/sin * whole pixels, rounded down.
   moveOld() {
-    const parent = this.instance;
-    const frac = (n) => n - Math.floor(n);
-    const parts = (v) => {
-      if (v <= 8) return [v];
-      const part = (Math.floor(2048 / v) * v) / 256;
-      return [part, part, 1 - frac(v)];
-    };
-    let todo = parts(this.getMove());
-    let resting = false; // moving the rest of a tick beyond a node
-    while (todo.length) {
-      if (this.speed === 0 || this._pausePending || !this.step || parent.destroying) return;
-      const px = todo.shift();
+    const ONE = 65536; // 1 px
+    const fraction = (n) => ((n % ONE) + ONE) % ONE;
+    const speed = () => Math.round(this.getMove() * 8);
+    const stopped = () => !(speed() > 0) || this._pausePending || !this.step || this.instance.destroying;
+    // move to `at` in the current step; the way beyond its end, -1 if inside
+    const moveTo = (at) => {
       const step = this.step;
-      const from = step.length - this.distanceLeft;
-      const to = from + px;
-      const beyond = to - step.length;
+      const beyond = at - step.length * ONE;
       const reached = beyond >= 0;
-      this.distanceLeft = reached ? 0 : -beyond;
+      this.distanceLeft = reached ? 0 : -beyond / ONE;
       const sign = this.reversed ? -1 : 1;
-      const done = Math.floor(to);
-      this.placeInStep(reached ? sign * step.destinationX : Math.trunc(this.cosinus * done),
-        reached ? sign * step.destinationY : Math.trunc(this.sinus * done));
+      const done = Math.floor(at / ONE);
+      this.placeInStep(reached ? sign * step.destinationX : Math.floor(this.cosinus * done),
+        reached ? sign * step.destinationY : Math.floor(this.sinus * done));
       this.handleCollisions();
-      if (!reached) continue;
-      this.nodeReached();
-      if (resting || beyond === 0 || !this.step || this.speed === 0 || this._pausePending) return;
-      resting = true;
-      const v = this.getMove();
-      const whole = Math.floor(beyond);
-      this.distanceLeft = Math.max(0, this.step.length - frac(whole ? -beyond : -from));
-      const rest = whole ? Math.floor((whole * v) / 4) : v;
-      if (rest <= 0) return;
-      todo = [rest];
+      if (reached) this.nodeReached();
+      return reached ? beyond : -1;
+    };
+    const position = () => Math.round((this.step.length - this.distanceLeft) * ONE);
+
+    let time = 256;
+    for (let guard = 0; guard < 512 && time > 0; guard++) {
+      if (stopped()) return;
+      const old = speed();
+      const long = old > 64;
+      time -= long ? Math.floor(16384 / old) : 256;
+      const beyond = moveTo(position() + (long ? 8 * ONE : old * 8192));
+      if (beyond < 0) continue;
+      if (stopped()) return;
+      const v = speed();
+      const whole = Math.floor(beyond / ONE);
+      time += Math.floor((beyond % ONE) / (old * 32));
+      if (whole === 0 && time > 0 && v === old) continue;
+      let rest = fraction(-time * v * 32);
+      if (whole) rest += Math.max(0, Math.floor((v * (2048 * whole - time)) / 65536)) * ONE;
+      else if (time > 0) rest = time * v * 32;
+      if (rest) moveTo(rest);
+      return;
     }
+    if (time < 0 && !stopped()) moveTo(position() + fraction(-time * speed() * 32));
   }
 
   // put the object at the offset (tx, ty) from the start of the step

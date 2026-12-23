@@ -138,44 +138,49 @@ nach 99–100 Ticks). The Games Factory/Click & Create rechnen genauso
 Leser rechnet für K&P und TGF/CnC auf 1/50 s um (MMF 1.x: nicht gemessen,
 unverändert). An Knoten hält die Laufzeit nicht für den Rest des Ticks an:
 sie läuft im selben Tick auf dem nächsten Abschnitt weiter (prowler: das
-Logo kehrt nach 353 px Fall innerhalb des Ticks um). Dabei
-rechnet es die Pixel über den Knoten hinaus mit festen 4 px je Tick in Zeit
-um statt mit dem Tempo des Abschnitts; der Rest wird also mit Tempo/32
-malgenommen.
+Logo kehrt nach 353 px Fall innerhalb des Ticks um), aber nicht zeitgenau.
 
-Gemessen am Original (16 Bit, Lage je Tick aus dem Zeichenprotokoll) mit
-Kopien von The Jedi's Confrontation Frame 6, in denen der Pfad durch gerade
-Abschnitte bekannter Länge und bekannten Tempos ersetzt ist. v = Tempo/8
-(px je Tick), e = Pixel über den Knoten hinaus:
+**Regel der Laufzeiten vor Fusion 2**, allein aus Messungen hergeleitet (ohne
+Blick in den Maschinencode). v = Tempo (1/8 px je Tick), w = Tempo des neuen
+Abschnitts, Zeit Z in 1/256 Ticks, jeder Tick beginnt mit Z = 256:
 
-- e = 0: das Objekt steht am Tickende auf dem Knoten;
-- e ≥ 1: im selben Tick folgen noch ⌊⌊e⌋ · v/4⌋ px (v des neuen Abschnitts);
-- 0 < e < 1: es folgt ein ganzer zusätzlicher Tick;
-- der Bruchteil der neuen Lage ist der negative der alten (mod 1);
-- erreicht dieser Rest den nächsten Knoten, endet der Tick dort (Abschnitte
-  von 2/3/4/5 px bei Tempo 50: 4 / 6 / 6 / 6⅔ px je Tick);
-- über Tempo 64 (8 px) wird der Tick in Stücke von höchstens 8 px zerlegt,
-  deren Zeit in ganzen 1/256 Ticks zählt (⌊2048/v⌋/256 · v px), und ergibt
-  unabhängig vom Tempo rund 16,5 px: zwei solche Stücke und 1 − Bruchteil
-  von v.
+1. Solange Z > 0: bis Tempo 64 einen ganzen Tick weit gehen (v/8 px, Z −= 256),
+   darüber genau 8 px (Z −= ⌊16384/v⌋).
+2. Wird dabei ein Knoten um e px überschritten, kommt nur der Bruchteil von e
+   als Zeit zurück: Z += ⌊frac(e) · 256 / (v/8)⌋. Dann
+   - ⌊e⌋ ≥ 1: noch ⌊w · (2048·⌊e⌋ − Z) / 65536⌋ px (also rund ⌊e⌋ · w/32) und
+     der Bruchteil von −Z·w/2048; Tickende;
+   - ⌊e⌋ = 0, Z > 0, w ≠ v: noch Z·w/2048 px; Tickende;
+   - ⌊e⌋ = 0, Z > 0, w = v: weiter mit 1 (daher ein ganzer Zusatztick);
+   - ⌊e⌋ = 0, Z ≤ 0: nur der Bruchteil von −Z·w/2048 (bei Z = 0 steht das
+     Objekt auf dem Knoten).
+3. Ist Z ohne Knoten unter 0 geraten, kommt der Bruchteil von −Z·v/2048 dazu.
+   Über Tempo 64 ergibt das unabhängig vom Tempo 16 bis 17 px je Tick.
+4. Erreicht ein solcher Rest (2 oder 3) den nächsten Knoten, endet der Tick
+   auf ihm.
 
-19 Messreihen mit 816 Ticks: 774 exakt, die übrigen bis auf eine Reihe (22 px,
-Tempo 50) höchstens 1 px daneben. Gegenprobe am unveränderten Pfad (72
-Abschnitte, Tempo 50): 391 Ticks statt 387 im Original (zeitgenau 406), im
-Mittel 3,6 px Abweichung (zeitgenau 53 px).
+Innerhalb eines Abschnitts ist die Lage ⌊cos · ⌊Weg⌋⌋ bzw. ⌊sin · ⌊Weg⌋⌋, also
+abgerundet und nicht Richtung null abgeschnitten.
 
-**Spätere Laufzeiten**, ebenso mit ausgetauschten Pfaden gemessen:
+Messverfahren: Pfade im Spiel durch Abschnitte bekannter Länge und bekannten
+Tempos ersetzt, Lage je Tick aus dem Zeichenprotokoll. Für den Bruchteil
+folgt auf den Knoten ein langsamer Abschnitt (an den Ticks, in denen er ein
+Pixel weiterrückt, ist der Bruchteil ablesbar); eine Pause davor setzt den
+Zustand zurück. Vergleich mit dem Player:
 
+- Klik & Play (16 Bit, The Jedi's Confrontation Frame 6): 19 Reihen, 816 von
+  816 Ticks exakt. Unveränderter Pfad (72 Abschnitte): 382 von 443
+  Zeichenrechtecken gleich; die übrigen liegen an Richtungswechseln, weil
+  das Original dort das neue Bild einen Tick später als die neue Lage zeigt
+  (so gerechnet 439 von 443). Dieser Bildverzug ist nicht umgesetzt.
 - Click & Create (32 Bit, Mr Hankey Saves Christmas Frame 1; Pfade liegen in
-  der `.cca` unkomprimiert): dieselbe Regel, auch bei Tempowechsel. Bis Tempo
-  64 sind 11 von 16 Reihen in jedem Tick exakt (bis 21 Abschnitte, Tempo
-  24–64), 5 laufen nach einzelnen Knoten einige px auseinander (Tempo 13, 37,
-  55, 20/60 im Wechsel und 3/9/13/17 px bei Tempo 50; Ursache offen). Alle
-  sechs geraden Reihen mit Tempo 65–100 sind exakt; Knoten bei diesen Tempos
-  treffen den Rest, nicht immer den Bruchteil (einige px).
+  der `.cca` unkomprimiert): 27 Reihen, 1426 von 1426 Ticks (Tempo 13–100);
+  864 einzelne Knoten mit 4570 Ticks (Tempo 13–120 auf 3–100) alle exakt.
+  Unveränderte Pfade der drei Schneeflocken: in allen 470 Ticks gleich, in
+  denen ihr Rechteck frei sichtbar ist.
 - MMF 1.x (`Mini Man.ccn` an der EXE-Laufzeit von Lazer Lounge, Pfadobjekt als
-  unkomprimierter Chunk eingesetzt): dieselbe Regel; Tempo 40 und 24 über die
-  ganze Bahn exakt, Tempo 50 auf 1 px, 60/20 im Wechsel mit Abweichungen.
+  unkomprimierter Chunk eingesetzt): alle sechs Reihen über die ganze
+  Aufnahme (208 bzw. 281 Ticks) auf höchstens 1 px Rechteckbreite gleich.
 - The Games Factory: keine lauffähige Laufzeit im Korpus, wegen der gleichen
   Regel davor und danach übernommen.
 - Fusion 2.5: zeitgenau (Vorspänne von South Park Ice Hockey, South Park
