@@ -21,6 +21,7 @@ export class Platform extends MovementPlayer {
     this.checkingPlatform = false;
     this.firstMove = true;
     this.lastInstance = null;
+    this.airLock = false; // bumped into something in the air (see airStep)
     this.maxSpeed = d.speed ?? 0;
     // Clickteam starts a platform object at rest (speed is the maximum);
     // anaconda's set_speed(speed) made figures slide at level start
@@ -64,6 +65,82 @@ export class Platform extends MovementPlayer {
     const speed = Math.min(250, Math.floor(c >= s ? Math.abs(x) / c : Math.abs(y) / s));
     const m = (speed * this.multiplier) / 2048;
     return [COS32[dir] * m, SIN32[dir] * m];
+  }
+
+  // One tick of an upward jump. The original only looks at the end of the
+  // step: if something stops the figure there, the whole step is dropped (no
+  // partial step up to the contact, in neither axis), the walking speed is
+  // lost and the arrow keys have no effect until it lands or grabs a ladder.
+  // The jump speed itself runs on. Measured from the blits of the original
+  // under Wine (Cartman Armageddon, jump 100, gravity 31):
+  //  - ceiling 81 px up, right key held: -12 -12 -11 -11 -10 -9 -9 0 0 -7,
+  //    then 17 ticks at the ceiling until gravity has used up the jump, and
+  //    a fall straight down (0,1 0,2 0,2 0,2 0,3 ...) with the key still held;
+  //  - wall, right key held: 0,-12 0,-12 0,0 0,-10 0,-10 ... up to the full
+  //    jump height far above the wall and straight down again; pressing the
+  //    other arrow on the way changes nothing.
+  // Returns true if the step was blocked.
+  airStep(addX, addY) {
+    const parent = this.instance;
+    const x = parent.x; const y = parent.y;
+    const { fracX, fracY } = this;
+    const fx = x + fracX + addX; const fy = y + fracY + addY;
+    parent.setPosition(Math.floor(fx), Math.floor(fy));
+    this.step = [0, -1];
+    const free = this.handleCollisions();
+    this.step = null;
+    if (free) {
+      this.fracX = fx - Math.floor(fx);
+      this.fracY = fy - Math.floor(fy);
+      return false;
+    }
+    parent.setPosition(x, y);
+    this.fracX = fracX;
+    this.fracY = fracY;
+    return true;
+  }
+
+  // would the object be stopped at (x, y)? (position left unchanged)
+  blockedAt(x, y) {
+    const parent = this.instance;
+    const ox = parent.x; const oy = parent.y;
+    parent.setPosition(x, y);
+    const v = this.testBelow(0);
+    this.lastInstance = null;
+    parent.setPosition(ox, oy);
+    return v;
+  }
+
+  // Falling sideways into a wall (moveObject started at x, y and was blocked
+  // without a landing): the original goes along the straight line of the
+  // step up to the last free point, halving the distance on whole pixels
+  // (rounded down), and does not slide down the wall in the same tick; the
+  // walking speed is lost, the arrow keys keep working. Measured (Cartman
+  // Armageddon, falling with the left key held against a wall): -7,6 -4,4
+  // then 0,6 0,0 0,7 0,8 0,0 0,9 0,9 0,0 0,10 0,11 0,0 - every third tick
+  // the new walking speed reaches one pixel again and the step is lost.
+  // The rounding makes a wall on the right cost less; only the left side
+  // was measured.
+  approach(x, y, fracX, fracY, addX, addY) {
+    const parent = this.instance;
+    const fx = x + fracX + addX; const fy = y + fracY + addY;
+    let farX = Math.floor(fx); let farY = Math.floor(fy);
+    if (!this.blockedAt(farX, farY)) {
+      parent.setPosition(farX, farY);
+      this.fracX = fx - farX;
+      this.fracY = fy - farY;
+      return;
+    }
+    let nearX = Math.floor(x); let nearY = Math.floor(y);
+    for (let guard = 0; guard < 16; guard++) {
+      const mx = Math.floor((nearX + farX) / 2);
+      const my = Math.floor((nearY + farY) / 2);
+      if ((mx === nearX && my === nearY) || (mx === farX && my === farY)) break;
+      if (this.blockedAt(mx, my)) { farX = mx; farY = my; } else { nearX = mx; nearY = my; }
+    }
+    parent.setPosition(nearX, nearY);
+    this.fracX = fracX;
+    this.fracY = fracY;
   }
 
   setGravity(value) {
@@ -216,6 +293,10 @@ export class Platform extends MovementPlayer {
     let climbing = this.climbing;
     if (left && right) right = false;
     if (up && down) down = false;
+    if (this.airLock) {
+      if (this.standing || climbing) this.airLock = false;
+      else { left = false; right = false; }
+    }
     let direction;
     if (left || right || (climbing && (up || down))) {
       this.setSpeed(Math.min(this.maxSpeed,
@@ -275,7 +356,22 @@ export class Platform extends MovementPlayer {
     const [addX, addY] = this.vectorStep(this.xSpeed * this.speed, speedY);
 
     this.checkingPlatform = true;
-    let [collidedX, collidedY] = this.moveObject(addX, addY);
+    let collidedX = false;
+    let collidedY = false;
+    if (!climbing && this.gravity < 0) {
+      if (this.airStep(addX, addY)) {
+        collidedX = true;
+        this.airLock = true;
+      }
+    } else {
+      const { x: x0, y: y0 } = parent;
+      const { fracX, fracY } = this;
+      [collidedX, collidedY] = this.moveObject(addX, addY);
+      if (collidedX && !collidedY && speedY > 0 && addX && addY
+          && this.lastInstance !== true && !climbing && !parent.destroying) {
+        this.approach(x0, y0, fracX, fracY, addX, addY);
+      }
+    }
     if (this.lastInstance === true) {
       this.lastInstance = null;
       collidedX = false;

@@ -12,11 +12,8 @@
 // 40 % slower than the original (Kenny's Quest frame 2). At a node the
 // object sits exactly on the step's destination (dx/dy), between nodes at
 // start + cos/sin * distance.
-// Klik & Play behaves the same way (per-tick redraw bounds of the original
-// under Wine, prowler frame 1: after the 353 px fall the logo turns round
-// inside the tick, 1 px net, instead of resting on the node); where the
-// next step is faster it even gets a little further than the time-exact
-// carry (about 3 px at 35 -> 57), which is not modelled.
+// Klik & Play also carries the rest of the tick over a node, but converts it
+// with a rule of its own: see moveKnp.
 
 import { MovementPlayer } from './common.js';
 
@@ -67,6 +64,7 @@ export class Path extends MovementPlayer {
       }
       return;
     }
+    if (this.rt.game?.isOld === 'knp') { this.moveKnp(); return; }
     const parent = this.instance;
     let budget = 1; // part of this tick still to be moved
     for (let guard = 0; guard < 512 && budget > 1e-9; guard++) {
@@ -85,31 +83,93 @@ export class Path extends MovementPlayer {
       const done = step.length - this.distanceLeft;
       const tx = reached ? sign * step.destinationX : this.cosinus * done;
       const ty = reached ? sign * step.destinationY : this.sinus * done;
-      parent.setPosition(parent.x + tx - this.doneX, parent.y + ty - this.doneY);
-      this.doneX = tx;
-      this.doneY = ty;
+      this.placeInStep(tx, ty);
       this.handleCollisions();
       if (!reached) break;
+      this.nodeReached();
+    }
+  }
 
-      let stepIndex;
-      let realIndex;
-      if (this.reversed) {
-        stepIndex = this.stepIndex - 1;
-        realIndex = this.stepIndex;
-      } else {
-        stepIndex = realIndex = this.stepIndex + 1;
-      }
-      if (realIndex !== this.goToIndex) {
-        this.setStep(stepIndex);
-      } else {
-        this.goToIndex = true;
-        this.stop();
-      }
-      if (stepIndex <= this.steps.length - 1) {
-        this.rt.events?.notifyNodeReached?.(parent);
-        if (this.step?.name) {
-          this.rt.events?.notifyNamedNodeReached?.(parent, this.step.name);
-        }
+  // Klik & Play: one tick. Between nodes the object keeps the step's speed;
+  // at a node the original turns the pixels beyond it into time at a fixed
+  // 4 px per tick instead of the real speed, so they come out multiplied by
+  // speed / 32. Measured on the original (16-bit runtime under Wine) with the
+  // path of The Jedi's Confrontation frame 6 replaced by straight steps of
+  // known length and speed, position per tick from the redraw bounds: 774 of
+  // 816 ticks in 19 series exact, nearly all others 1 px off; the untouched
+  // path (72 steps) is 3.6 px off on average, 53 px when carried time-exactly.
+  // With v = speed / 8 px per tick and e = pixels beyond the node:
+  //  - e = 0: the object rests on the node, the next tick starts there;
+  //  - e >= 1: the rest is floor(floor(e) * v / 4) px at the next step's v;
+  //  - 0 < e < 1: a whole extra tick is moved;
+  //  - the fraction of the new position is the negative of the old one;
+  //  - a second node reached with that rest ends the tick on that node.
+  // Above speed 64 (8 px) a tick is split into parts of at most 8 px and
+  // covers about 16.5 px whatever the speed (65-100 measured: two parts of
+  // 8 px and one of 1 - frac(v)).
+  moveKnp() {
+    const parent = this.instance;
+    const frac = (n) => n - Math.floor(n);
+    const parts = (v) => (v <= 8 ? [v] : [8, 8, 1 - frac(v)]);
+    let todo = parts(this.getMove());
+    let resting = false; // moving the rest of a tick beyond a node
+    while (todo.length) {
+      if (this.speed === 0 || this._pausePending || !this.step || parent.destroying) return;
+      const px = todo.shift();
+      const step = this.step;
+      const from = step.length - this.distanceLeft;
+      const to = from + px;
+      const beyond = to - step.length;
+      const reached = beyond >= 0;
+      this.distanceLeft = reached ? 0 : -beyond;
+      const sign = this.reversed ? -1 : 1;
+      const done = Math.floor(to);
+      this.placeInStep(reached ? sign * step.destinationX : Math.trunc(this.cosinus * done),
+        reached ? sign * step.destinationY : Math.trunc(this.sinus * done));
+      this.handleCollisions();
+      if (!reached) continue;
+      this.nodeReached();
+      if (resting || beyond === 0 || !this.step || this.speed === 0 || this._pausePending) return;
+      resting = true;
+      const v = this.getMove();
+      const whole = Math.floor(beyond);
+      this.distanceLeft = Math.max(0, this.step.length - frac(whole ? -beyond : -from));
+      const rest = whole ? Math.floor((whole * v) / 4) : v;
+      if (rest <= 0) return;
+      // (above 8 px only one case was measured: 10 px came out as 9)
+      todo = [rest <= 8 ? rest : v > 8 ? 9 : rest];
+    }
+  }
+
+  // put the object at the offset (tx, ty) from the start of the step
+  placeInStep(tx, ty) {
+    const parent = this.instance;
+    parent.setPosition(parent.x + tx - this.doneX, parent.y + ty - this.doneY);
+    this.doneX = tx;
+    this.doneY = ty;
+  }
+
+  // the object sits on the end of its step: go on to the next one
+  nodeReached() {
+    const parent = this.instance;
+    let stepIndex;
+    let realIndex;
+    if (this.reversed) {
+      stepIndex = this.stepIndex - 1;
+      realIndex = this.stepIndex;
+    } else {
+      stepIndex = realIndex = this.stepIndex + 1;
+    }
+    if (realIndex !== this.goToIndex) {
+      this.setStep(stepIndex);
+    } else {
+      this.goToIndex = true;
+      this.stop();
+    }
+    if (stepIndex <= this.steps.length - 1) {
+      this.rt.events?.notifyNodeReached?.(parent);
+      if (this.step?.name) {
+        this.rt.events?.notifyNamedNodeReached?.(parent, this.step.name);
       }
     }
   }

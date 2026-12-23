@@ -886,10 +886,11 @@ bleibt, ist Schrift: Kanten und Lage einzelner Glyphen (im Canvas, in der
 Menüleiste und in Steuerelementen, Text bis 1 px höher oder tiefer; ein
 skalierter Canvas vergrößert das im Seitenbild) und Schriften mit nur einem
 Schnitt, die fett oder kursiv verlangt werden (Impact, Arial Black): die
-Browser bilden den fehlenden Schnitt verschieden nach, die Zeile ist in
-Firefox breiter als in Chrome – beheben ließe sich das nur beim
-Zeichnen des Textes (`render.js`: solche Schnitte selbst nachbilden, Zeichen
-für Zeichen an die GDI-Breite setzen).
+Browser bilden den fehlenden Schnitt verschieden nach (Firefox verbreitert
+fette Zeichen, Chrome nicht, beide verfehlen die GDI-Breite: Impact fett
+20 px 304 bzw. 290 statt 316 px). Im Canvas gleicht `drawTextBox` solche
+Wörter über den Zeichenabstand auf ihre GDI-Breite aus (`syntheticStyle`);
+gemessen danach höchstens 1 px Unterschied zwischen den Browsern.
 
 ## Referenzen
 

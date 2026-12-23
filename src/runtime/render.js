@@ -32,6 +32,17 @@ export function imageCanvas(game, handle) {
   return canvas;
 }
 
+// Repeating pattern of an image canvas, made once: createPattern copies the
+// picture, and a mosaic drawn every frame left Firefox with 100 MB of
+// garbage per second. Callers set the transform before each use.
+const patterns = new WeakMap(); // image canvas -> CanvasPattern
+
+function patternOf(ctx, canvas) {
+  let p = patterns.get(canvas);
+  if (!p) { p = ctx.createPattern(canvas, 'repeat'); patterns.set(canvas, p); }
+  return p;
+}
+
 // First displayable image handle of an item (for previews): animation 0,
 // first direction that has frames, first frame.
 export function firstImageOf(item) {
@@ -379,6 +390,18 @@ export function gdiCharWidths(face, size, bold = false, italic = false) {
   gdiCache.set(key, w);
   return w;
 }
+// Core face without a file for the requested style (Impact and Arial Black
+// have one file each): the browser makes up the bold or slanted glyphs, and
+// browsers disagree on their widths (Firefox widens faked bold, Chrome does
+// not). GDI's width is known, see drawTextBox.
+export function syntheticStyle(face, bold = false, italic = false) {
+  const f = String(face || '').trim().toLowerCase();
+  const s = CORE_FONT_WIDTHS[f === 'courier' ? f : (CORE_ALIAS[f] || f)]?.s;
+  if (!s) return false;
+  const file = (i) => s[i] >> 1; // table of the font file (lowest bit: faked bold)
+  const i = (bold ? 1 : 0) + (italic ? 2 : 0);
+  return (bold && file(i) === file(i - 1)) || (italic && file(i) === file(i - 2));
+}
 // table index of a character (Windows-1252 32..126 and 161..255), else -1
 const gdiCharIndex = (code) => (code >= 32 && code <= 126 ? code - 32 : code >= 161 && code <= 255 ? code - 66 : -1);
 // Width of `s` in GDI pixels; characters outside the table go to
@@ -594,6 +617,19 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
     // each word (with the spaces after it) at its GDI offset in the line:
     // the browser's own advances would drift away from the original's
     if (gdi) layout.rows = layout.lines.map((line) => gdiRow(width, line));
+    // faked style: letters spaced so that every word has its GDI width
+    if (gdi && !spec.system && !spec.bitmap && syntheticStyle(spec.face, spec.bold, spec.italic)) {
+      const spacing = 'letterSpacing' in ctx;
+      for (const row of layout.rows) {
+        for (const seg of row.segs) {
+          const word = seg.t.trimEnd();
+          const drawn = word ? ctx.measureText(word).width : 0;
+          if (!(drawn > 0)) continue;
+          if (spacing) seg.ls = (width(word) - drawn) / word.length;
+          else seg.k = width(word) / drawn;
+        }
+      }
+    }
     // bitmap face: the stand-in's glyphs have other widths, every word is
     // stretched to the width the table gives it
     if (spec.bitmap) {
@@ -647,6 +683,12 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
         for (const seg of row.segs) {
           const sx = lx + seg.dx + 1 - pass;
           const k = seg.k || stretch;
+          if (seg.ls) {
+            ctx.letterSpacing = `${seg.ls}px`;
+            ctx.fillText(seg.t, sx, ly + 1 - pass);
+            ctx.letterSpacing = '0px';
+            continue;
+          }
           if (k === 1) { ctx.fillText(seg.t, sx, ly + 1 - pass); continue; }
           ctx.save(); // stand-in of another width: each word stretched into its place
           ctx.translate(sx, 0);
@@ -726,7 +768,7 @@ function drawShape(ctx, game, shape, x, y, w, h) {
   } else if (fill === 3 && shape.image >= 0) {
     const c = imageCanvas(game, shape.image);
     if (c) {
-      style = ctx.createPattern(c, 'repeat');
+      style = patternOf(ctx, c);
       style.setTransform?.(new DOMMatrix([1, 0, 0, 1, x, y]));
     }
   }

@@ -596,6 +596,80 @@ for (const stops of [false, true]) {
   report('(f3) platform steps along the nearest of 32 directions with a whole speed', !detail, detail);
 }
 
+// (g) platform bumping into things in the air, with the arrow key held all the
+// time (numbers from the original under Wine, Cartman Armageddon)
+{
+  const def = { type: 9, player: 1, directionAtStart: 1, data: { speed: 50, acceleration: 50, deceleration: 50, control: 2, gravity: 31, jumpStrength: 100 } };
+  const run = (walls, x, y, keysAt, ticks) => {
+    const rt = makeRt(backdropEvent(STOP));
+    rt.frameRate = 60;
+    makeBackdrop(rt, -1000, 674, 4000, 32, 1);
+    for (const w of walls) makeBackdrop(rt, ...w, 1);
+    const p = makeActive(rt, x, y, 32, 32, def);
+    for (let i = 0; i < 5; i++) tick(rt);
+    const out = [];
+    for (let i = 0; i < ticks; i++) {
+      rt.input.down.clear();
+      for (const k of keysAt(i)) rt.input.down.add(k);
+      const a = [p.x, p.y];
+      tick(rt);
+      out.push([p.x - a[0], p.y - a[1]]);
+    }
+    return { out, p };
+  };
+  const RIGHT = 39; const LEFT = 37; const JUMP = 16;
+  // ceiling 81 px above the figure
+  const c = run([[300, 400, 600, 161]], 400, 642, (i) => (i < 3 ? [RIGHT, JUMP] : [RIGHT]), 48);
+  const up = c.out.findIndex((d) => d[1] < 0);
+  const fall = c.out.findIndex((d) => d[1] > 0);
+  const rise = c.out.slice(0, fall).reduce((n, d) => n + d[1], 0);
+  const drop = c.out.slice(fall);
+  const air = drop.slice(0, 17);
+  report('(g1) ceiling: the figure hangs until the jump speed is used up, then falls straight down',
+    rise === -81 && fall - up >= 26 && fall - up <= 28 && air.every((d) => d[0] === 0) && drop.some((d) => d[0] > 0),
+    `rise=${rise} ticks=${fall - up}`);
+  // wall 50 px high right beside the figure
+  const w = run([[533, 624, 200, 50]], 501, 642, (i) => (i < 3 ? [RIGHT, JUMP] : [RIGHT]), 48);
+  const top = Math.min(...w.out.reduce((l, d) => [...l, (l.at(-1) ?? 0) + d[1]], []));
+  report('(g2) wall: a jump goes up along it to full height, without sideways movement until the landing',
+    top < -130 && w.out.every((d) => d[0] === 0), `top=${top}`);
+  // falling with the key held against a wall on the left
+  const f = run([[300, 200, 200, 474]], 501, 300, () => [LEFT], 30);
+  const still = f.out.slice(8, 26).filter((d) => d[0] === 0 && d[1] === 0).length;
+  report('(g3) falling against a wall: about every third tick is lost', still >= 5 && still <= 7, `lost=${still}/18`);
+}
+
+// (h) Klik & Play paths: position per tick, recorded from the original (16-bit
+// runtime under Wine), straight steps of the given lengths
+{
+  const run = (steps, from, n) => {
+    const rt = makeRt(null);
+    rt.game.isOld = 'knp';
+    const p = makeActive(rt, 0, 0, 8, 8, { type: 5, player: 1, directionAtStart: 1, data: {
+      minimumSpeed: 50, maximumSpeed: 50, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0,
+      steps: steps.map(([speed, length]) => ({ speed, direction: 0, destinationX: length, destinationY: 0, cosinus: 1, sinus: 0, length, pause: 0, name: null })),
+    } });
+    const xs = [];
+    for (let i = 0; i < 400; i++) { tick(rt); xs.push(p.x); }
+    const at = xs.indexOf(from);
+    return xs.slice(at, at + n).join(' ');
+  };
+  const rep = (speed, length, n) => Array.from({ length: n }, () => [speed, length]);
+  const cases = [
+    ['50: 72 x 5 px', rep(50, 5, 72), '80 86 94 100 106 114 120 126 134 140'],
+    ['50: 18 x 20 px', rep(50, 20, 18), '81 87 94 106 112 118 127 133 139 147 153 159 169 175 181 187 194 206'],
+    ['50: 14 x 25 px', rep(50, 25, 14), '75 81 87 93 100 106 112 118 125'],
+    ['50: 72 x 4 px', rep(50, 4, 72), '72 79 84 91 96 103 108'],
+    ['40: 16 x 22 px', rep(40, 22, 16), '60 65 71 76 81 86 91 96 101 106 111 116 121 126 131 137'],
+    ['speed changes', [[40, 63], [64, 62], [40, 61], [64, 63], [24, 61], [64, 50]], '60 67 75 83 91 99 107 115 123 132 137'],
+  ];
+  for (const [name, steps, want] of cases) {
+    const w = want.split(' ');
+    const got = run(steps, +w[0], w.length);
+    report(`(h) Klik & Play path ${name}`, got === want, got === want ? '' : got);
+  }
+}
+
 // -----------------------------------------------------------------------------
 
 const failed = results.filter((r) => !r).length;

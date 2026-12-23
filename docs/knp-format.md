@@ -138,22 +138,33 @@ nach 99–100 Ticks). The Games Factory/Click & Create rechnen genauso
 Leser rechnet für K&P und TGF/CnC auf 1/50 s um (MMF 1.x: nicht gemessen,
 unverändert). An Knoten hält die Laufzeit nicht für den Rest des Ticks an:
 sie läuft im selben Tick auf dem nächsten Abschnitt weiter (prowler: das
-Logo kehrt nach 353 px Fall innerhalb des Ticks um). Wo der nächste
-Abschnitt schneller ist, kommt das Original dabei sogar etwas weiter als
-zeitgenau (prowler: ~3 px beim Wechsel 35 → 57, ~9 px bei 36 → 68; „space“
-Frame 1: 0,2 s Vorsprung nach einer Runde von 13,8 s) – das bildet der
-Player nicht nach.
+Logo kehrt nach 353 px Fall innerhalb des Ticks um). Dabei
+rechnet es die Pixel über den Knoten hinaus mit festen 4 px je Tick in Zeit
+um statt mit dem Tempo des Abschnitts; der Rest wird also mit Tempo/32
+malgenommen.
 
-Genauer vermessen an The Jedi's Confrontation Frame 6 (ein Pfad, 72
-Abschnitte, durchgehend Tempo 50, rechnerisch 405,8 Ticks; Objektlage je
-Tick aus dem Zeichenprotokoll, Bildabstand gleichmäßig 20 ms): Zwischen den
-Knoten läuft das Original genau im Tempo des Players. Beim ersten Bild ist
-es rund 3–5 Ticks voraus. An jedem Knoten gewinnt es etwas dazu, meist rund
-0,1–0,3 Ticks, an etwa jedem vierten Knoten einen ganzen Tick (z. B. 13 px
-statt 6,25 px im Knotentick), zusammen rund 17 Ticks. Das Pfadende kommt
-deshalb nach 7,73 s statt 8,12 s. Wann der ganze Tick dazukommt, ließ sich
-weder auf den verbrauchten Tickanteil noch auf Länge oder Richtung der
-Abschnitte zurückführen; ohne belegte Regel bleibt der Player zeitgenau.
+Gemessen am Original (16 Bit, Lage je Tick aus dem Zeichenprotokoll) mit
+Kopien von The Jedi's Confrontation Frame 6, in denen der Pfad durch gerade
+Abschnitte bekannter Länge und bekannten Tempos ersetzt ist. v = Tempo/8
+(px je Tick), e = Pixel über den Knoten hinaus:
+
+- e = 0: das Objekt steht am Tickende auf dem Knoten;
+- e ≥ 1: im selben Tick folgen noch ⌊⌊e⌋ · v/4⌋ px (v des neuen Abschnitts);
+- 0 < e < 1: es folgt ein ganzer zusätzlicher Tick;
+- der Bruchteil der neuen Lage ist der negative der alten (mod 1);
+- erreicht dieser Rest den nächsten Knoten, endet der Tick dort (Abschnitte
+  von 2/3/4/5 px bei Tempo 50: 4 / 6 / 6 / 6⅔ px je Tick);
+- über Tempo 64 (8 px) wird der Tick in Stücke von höchstens 8 px zerlegt und
+  ergibt unabhängig vom Tempo rund 16,5 px (65, 70, 80, 90, 100 gemessen:
+  8 + 8 + (1 − Bruchteil von v)). Knoten bei diesen Tempos sind nur an
+  wenigen Stellen gemessen, der Rest dort ist auf 9 px begrenzt.
+
+19 Messreihen mit 816 Ticks: 774 exakt, die übrigen bis auf eine Reihe (22 px,
+Tempo 50) höchstens 1 px daneben. Gegenprobe am unveränderten Pfad (72
+Abschnitte, Tempo 50): 391 Ticks statt 387 im Original (zeitgenau 406), im
+Mittel 3,6 px Abweichung (zeitgenau 53 px). Umsetzung: `Path.moveKnp`. Die
+Regel gilt im Player nur für Klik & Play; TGF/CnC sind nicht gemessen und
+laufen wie Fusion zeitgenau.
 
 ### Platzierungen
 
@@ -317,8 +328,7 @@ gemessen.
 dazwischen kein Bildaufbau; Ticks liegen 20 ms auseinander). `Start des
 Frames` und `Alle …` feuern einmal. Ob auch andere Aktionen einer solchen
 Zeile doppelt laufen, ist nicht gemessen. Das Sample kommt im Original zwei
-Ticks früher als im Player, weil die Laufzeit an Pfadknoten etwas weiter
-kommt als zeitgenau (siehe „Pfadbewegung“).
+Ticks früher als im Player (gemessen vor der Knotenregel, siehe „Pfadbewegung“).
 
 Musik ist unter Wine nicht hörbar. Rechnerisch geprüft: die Länge eines
 Stücks ist das Ende seiner längsten Spur (End of Track, auch wenn es nach der
