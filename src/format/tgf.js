@@ -312,6 +312,7 @@ export function readFonts(data) {
       italic: rec[24],
       underline: rec[25],
       strikeOut: rec[26],
+      charSet: rec[27],
       faceName: cstr(rec, 32, 32) || 'Arial',
     });
   }

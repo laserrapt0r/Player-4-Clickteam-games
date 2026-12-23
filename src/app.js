@@ -363,15 +363,10 @@ async function loadBuffer(name, buf, { silentError = false, src = null, nested =
 // file of the game's folder (and subfolders), loaded up front into
 // game.externalFiles (relative path -> bytes), the C:\GAME folder of the
 // runtime's virtual file system (src/runtime/vfs.js).
-// Ältere Produkte (klein) bekommen den Ordner immer (Unteranwendungen,
-// "Programm starten"), Fusion-Spiele bei Datei-Erweiterungen bzw.
-// Unteranwendungs-Objekten.
-const EXTERNAL_FILE_EXTENSIONS = new Set(['kcmci', 'kcini', 'gfini', 'kcfile', 'kclist', 'kccombo', 'kcedit',
-  'cragedit', 'iniplus', 'kcpict', 'kcvfw', 'kcprint']);
+// Ältere Produkte bekommen den Ordner immer (Unteranwendungen, "Programm
+// starten"), Fusion-Spiele, sobald weitere Dateien dabei sind.
 async function attachExternalFiles(gd, src) {
-  const wanted = !!gd.isOld || [...(gd.frameItems?.values?.() || [])].some((it) => it?.objectType === 9)
-    || (gd.extensions || []).some((e) => e && EXTERNAL_FILE_EXTENSIONS.has(String(e.name).toLowerCase()));
-  if (!wanted || !src) return;
+  if (!src || (!gd.isOld && currentSources.length < 2)) return;
   const dir = dirName(src.path);
   const files = new Map();
   let total = 0;
@@ -751,7 +746,7 @@ function fitCanvas() {
   const menuH = runtime?.widgets?.menuHeight || 0;
   const ah = Math.max(1, wrap.clientHeight - pad * 2 - menuH);
   const dpr = window.devicePixelRatio || 1;
-  const w = canvas.width, h = canvas.height;
+  const { width: w, height: h } = runtime?.displaySize ?? canvas; // window size when the picture is stretched
   let cssW, cssH;
   const fit = Math.min(aw / w, ah / h);
   if (settings.scale === 'fill') {
@@ -956,7 +951,7 @@ async function loadFromQuery() {
       const base = url.split(/[?#]/)[0].replace(/[^/]*$/, '');
       const sources = [{ path: name, size: buf.length, read: async () => buf }];
       for (const f of withFiles) {
-        const b = await fetchBuf(base + encodeURIComponent(f));
+        const b = await fetchBuf(base + f.split('/').map(encodeURIComponent).join('/'));
         sources.push({ path: f, size: b.length, read: async () => b });
       }
       ok = await openSources(sources, { autostart: false });

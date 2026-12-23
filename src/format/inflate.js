@@ -261,3 +261,29 @@ export function inflateClick(src, expectedSize = -1) {
   const data = inf.run();
   return { data, consumed: inf.pos };
 }
+
+// LZ4 block (images of Fusion 2.5+)
+export function lz4Block(src, size) {
+  const out = new Uint8Array(size);
+  let i = 0;
+  let o = 0;
+  const length = (n) => {
+    if (n !== 15) return n;
+    let b;
+    do { b = src[i++]; n += b; } while (b === 255);
+    return n;
+  };
+  while (i < src.length && o < size) {
+    const token = src[i++];
+    const literals = length(token >> 4);
+    out.set(src.subarray(i, i + Math.min(literals, size - o)), o);
+    i += literals;
+    o += literals;
+    if (i >= src.length || o >= size) break;
+    const offset = src[i] | (src[i + 1] << 8);
+    i += 2;
+    if (offset === 0 || offset > o) throw new Error('lz4: bad offset');
+    for (let n = length(token & 15) + 4; n > 0 && o < size; n--, o++) out[o] = out[o - offset];
+  }
+  return out;
+}

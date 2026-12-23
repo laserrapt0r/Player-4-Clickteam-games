@@ -112,3 +112,28 @@ wie es Vorlagen für den Rückbau braucht (Felder werden aus Vorlagen gepatcht,
 nicht vollständig benannt); die übrigen Felder müssten geraten werden. Da die
 beiden Korpusspiele gebaut vorliegen und laufen, wurde darauf verzichtet –
 ein halber Leser würde Spielverhalten verfälschen.
+
+## MMF 1.5, MMF 2.0 und Fusion 2.5+ (Nachträge)
+
+Aus Spielen dieser Versionen erschlossen:
+
+- **Erweiterungsliste MMF 1.5**: u16 Anzahl, u16 Anzahl, je Eintrag u16 Größe,
+  u16 frei, u16 Platznummer, … Name ab Byte 16 (nullterminiert). MMF 1.0 hat
+  dieses Größenfeld nicht.
+- **KcButton MMF 1.5** (statt 1008 Byte fester Länge): i16 Breite, Höhe, Typ,
+  Anzahl, u16 Flags, LOGFONT16, Schrift- und Hintergrundfarbe, 16 eigene
+  Farben, 40 Byte, drei Bildnummern (ab 172), 10 Byte, ab 188 nullterminierte
+  Texte.
+- **KCLIST/KCCOMBO MMF 1.5**: Kopf wie bisher; hinter der Zeilenanzahl 16 Byte
+  (Liste: Nummer der ersten Zeile), dann nullterminierte Zeilen statt fester
+  41-Byte-Plätze.
+- **Unteranwendung (MMF 1.x)**: u16 Version, u16 Start-Frame, u32 Optionen,
+  Dateiname. Option `0x4000` ohne Dateinamen = Frame derselben Anwendung;
+  Bits 0–2 = globale Werte, Leben, Punkte gemeinsam.
+- **Verschlüsselung**: Reihenfolge Name/Copyright/Editor des Schlüssels und das
+  XOR ungerader Chunk-Nummern erst ab Build 286.
+- **Fusion 2.5+**: Objektköpfe, -namen und -eigenschaften in den Chunks 8787,
+  8788 und 8790; Bilder LZ4-gepackt, Modus 8 = BGRA.
+- **Neue Ereignisse in Fusion 2.5**: Zeit −7 (Timer gleich) und −8 (alle …),
+  Objekt −41/Aktion 76 (für jedes Objekt), −45 (zwei Werte je Objekt),
+  Erzeugen 2 (x, y, Ebene als Ausdrücke), Ausdruck 65 (Zufall von … bis).

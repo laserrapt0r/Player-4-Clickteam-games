@@ -51,16 +51,20 @@ Browsers, getrennt pro Spiel.
 | Klik & Play (1994) | `.gam` mit `.img` / `.snd` / `.mus` / `.mtf`, Standalone-EXEs, K&P-Installer |
 | The Games Factory, Click & Create, MMF Express | `.gam`, `.cca` (auch geschützte), Laufzeit-EXEs, CnC-Installer |
 | Multimedia Fusion 1.x | `.exe`, `.ccn`, `.scr` |
-| Clickteam Fusion 2.5 | `.exe`, `.mfa` |
+| Multimedia Fusion 2, Clickteam Fusion 2.5 | `.exe`, `.mfa` |
 
 Nachgebildet werden Grafik, Ton (WAV inkl. ADPCM, MIDI mit eingebautem
 Synthesizer), Events, Bewegungen, Kollisionen, Text-/Zähler-/Punkte-/
 Leben-Objekte, Frage-Objekte, Menüleisten, Unteranwendungen, AVI-Video
 (Cinepak) und viele klassische Erweiterungen (Knöpfe, Eingabefelder, Listen,
 Auswahlfelder, INI-Dateien, Dateizugriff, Meldungsfenster, Zeichenfläche,
-Bestenliste, MCI).
+Bestenliste, MCI, Modul-Musik, Arrays, Textzerleger, Bilder, Systemkästen,
+Layer, Mover und weitere).
 
-**Bekannte Grenzen:** Editor-Dateien von Multimedia Fusion 1 mit der Kennung
+**Bekannte Grenzen:** Jamagic-Spiele werden nicht unterstützt. Die
+Physik-Bewegungen von Fusion 2.5 und seltenere Erweiterungen von
+Drittanbietern fehlen. Modul-Musik (MOD/XM/IT/S3M) spielt ein eigener
+Abspieler; gepackte `.wgm`-Musik wird nicht gelesen. Editor-Dateien von Multimedia Fusion 1 mit der Kennung
 `CnC2` werden nicht gelesen (die fertig gebauten Spiele laufen); die
 WinHelp-Hilfe (F1) gibt es nicht; Installer von Setup Factory 6–8, Inno
 Setup, NSIS, InstallShield und Wise müssen vorher unter Windows/Wine

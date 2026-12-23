@@ -54,6 +54,7 @@ export class RuntimeCore {
     this.paused = false;
     this.tickCount = 0;
     this.time = 0; // seconds since frame start
+    this.timeOffset = 0; // set by the action "set timer"
     this.pendingFrameJump = null;
     this.ended = false;
     this.question = null;   // open question object (modal)
@@ -72,11 +73,14 @@ export class RuntimeCore {
     const game = this.game;
     this.globalValues = (game.globalValues?.items || []).slice();
     this.globalStrings = (game.globalStrings?.items || []).slice();
+    this.extGlobals = new Map(); // contents of global stores and arrays (ext-data.js)
   }
 
   resetPlayers() {
     const header = this.game.header || {};
-    for (const p of this.players) {
+    this.input.players = this.players; // the gamepad follows changed keys
+    for (const [i, p] of this.players.entries()) {
+      p.keys = this.input.playerKeys(header, i);
       p.score = header.initialScore ?? 0;
       p.lives = header.initialLives ?? 3;
       p.controlsIgnored = false;
@@ -111,10 +115,13 @@ export class RuntimeCore {
     }
     this.destroyExtensions();
     const frame = this.game.frames[index];
+    if (this.game.imagesOf) this.game.images = this.game.imagesOf(frame); // palette of the frame
     this.frameIndex = index;
     this.tickCount = 0;
     this.time = 0;
+    this.timeOffset = 0;
     this.paused = false;
+    this.pauseTicks = 0;
     this.question = null;
     // Klik & Play: Bild-/Animationsframes laufen ohne Menüleiste (menubar.js)
     this.menu.frameChanged(frame);
@@ -342,6 +349,11 @@ export class RuntimeCore {
       this.input.endTick();
       return;
     }
+    if (this.pauseTicks > 0) { // TimeX "pause for n ms"
+      this.pauseTicks--;
+      this.input.endTick();
+      return;
+    }
     if (this.paused) {
       // paused application: only the resume key is watched (and the menu:
       // "Pause" again resumes)
@@ -352,11 +364,12 @@ export class RuntimeCore {
       if (this.pauseKey == null ? this.input.anyPressed : this.input.wasPressed(this.pauseKey)) {
         this.paused = false;
       }
+      if (!this.paused) this.resumedAt = this.tickCount + 1; // "Application resumed"
       this.input.endTick();
       return;
     }
     this.tickCount++;
-    this.time = this.tickCount / this.frameRate;
+    this.time = this.tickCount / this.frameRate + this.timeOffset;
     this.processMenu();
     if (!this.running) { this.input.endTick(); return; }
 
@@ -580,10 +593,11 @@ export class RuntimeCore {
     this.events?.questionAnswered(q.inst, id + 1, q.answers[id].correct);
   }
 
-  attachMovement(instance) {
+  attachMovement(instance, index = 0) {
     const movements = instance.item.properties?.movements;
-    if (!movements || !movements.length || !this.movementsModule) return;
-    instance.movement = this.movementsModule.createMovement(this, instance, movements[0]);
+    if (!movements || !movements[index] || !this.movementsModule) return;
+    instance.movementIndex = index;
+    instance.movement = this.movementsModule.createMovement(this, instance, movements[index]);
     instance.movement?.ready?.();
   }
 }
@@ -634,6 +648,17 @@ export class Runtime extends RuntimeCore {
   setWindowSize(w, h) {
     const W = Math.max(1, Math.round(w ?? this.canvas.width));
     const H = Math.max(1, Math.round(h ?? this.canvas.height));
+    // "resize display to fill window size": the picture is stretched to the
+    // window (MMF 1.x) or fitted into it (Fusion 2); without the option the
+    // window shows more or less of the frame (Mina of the Pirates / JonnyRPG)
+    const flags = this.game.header?.flags;
+    if (flags?.resizeDisplay ?? (flags?.value & 16)) {
+      const { width, height } = this.canvas;
+      const k = Math.min(W / width, H / height);
+      this.displaySize = this.game.isOld ? { width: W, height: H } : { width: width * k, height: height * k };
+      this.onResize?.();
+      return;
+    }
     if (W === this.canvas.width && H === this.canvas.height) return;
     this.canvas.width = W;
     this.canvas.height = H;
@@ -864,7 +889,7 @@ export class Runtime extends RuntimeCore {
   // kchisc hi-score tables, kcdraw surfaces; controls with an HTML widget (buttons, lists,
   // edits) are placed by WidgetHost.layout
   drawExtensions() {
-    const list = this.frameState?.instances.filter((i) => i.ext && i.visible && !i.destroying && !i.widget);
+    const list = this.frameState?.instances.filter((i) => i.ext && i.visible && !i.destroying && !i.widget && !i.extDef?.draw);
     if (!list?.length) return;
     const css = (c, d) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b | 0})` : d);
     this.withPlayfield((ctx) => {
@@ -885,10 +910,6 @@ export class Runtime extends RuntimeCore {
         if (s.video !== undefined) { // KCVFW (avi.js)
           const c = s.plays ? videoCanvas(inst) : null;
           if (c) ctx.drawImage(c, inst.x1, inst.y1, s.width || c.width, s.height || c.height);
-          continue;
-        }
-        if (s.picture !== undefined) { // KCPICT
-          if (s.picture) ctx.drawImage(s.picture, inst.x1, inst.y1, s.width, s.height);
           continue;
         }
         if (s.scores) {

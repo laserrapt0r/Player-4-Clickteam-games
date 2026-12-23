@@ -145,6 +145,43 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   das Fenster, steht es nur im Protokoll (unter dem Test-Hook `?game=` wird
   nie ein Fenster geöffnet).
 
+### Weitere Zusatzmodule
+
+Tabelle `EXTENSIONS` in `src/runtime/extensions.js` (Schlüssel = Modulname
+klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
+
+- `ext-data.js`: Arrays und Speicher (kcarray, AssArray, kcstore), Text und
+  Zahlen (parser, MD5, Winkel), Schleifen, Ebenen (Layer), Mover (`move`:
+  Tempo 100 = 1 Pixel je Takt, Kräfte 10000; Schrittfolge am Original gemessen).
+- `ext-draw.js`: Systemkästen (KcBoxA/B), Text Blitter, Bilder (kcpica,
+  kcpict/GFPICT), Alpha Channel, Linien.
+- `ext-music.js`, `tracks.js`, `modplayer.js`: Modul-Musik MOD/XM/S3M/IT
+  (ModFusion, DMC2, DSound2 …) mit eigenem Abspieler.
+- `format/rtf.js`, `runtime/rtf.js`: Objekt „Formatierter Text“.
+
+Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
+vorkommen und ihre Regeln nicht am Original belegt sind: Clickteam Movement
+Controller, Pinball-/Vektor-/Ellipsen- und Box2D-Bewegungen, Bullet, Lens,
+calldll, ListView, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
+Mode7ex, ActiveX, `.wgm`-Musikpakete. Der Bericht (`telemetry`) nennt sie.
+
+### Regeln aus dem Vergleich mit 90 Originalen
+
+- 256-Farben-Bilder in MMF 1.x gelten mit der Palette des angezeigten Frames
+  (`game.imagesOf(frame)`, `mmf1.js`).
+- Erweiterungen mit dem Flag „Background“ (KcBoxB) liegen zwischen den
+  Kulissen in Frame-Reihenfolge (`frameState.background`).
+- Tinteneffekte gelten auch für Kulissen; SUB = Hintergrund minus Objekt.
+  RGBA-Effekt 0x1000: oberstes Byte = Deckkraft beim Start.
+- „Anzeige an Fenstergröße anpassen“ (Kopf-Flag 0x10): das Bild wird
+  gestreckt, wenn das Spiel sein Fenster ändert; ohne Flag bleibt es 1:1.
+- „Frame-Beginn“ ist auch hinten in einer Ereigniszeile nur im ersten Takt wahr.
+- Texte von Nicht-Unicode-Spielen werden nach dem Zeichensatz ihrer Schrift
+  gelesen (238 = Codepage 1250, `textInCharset`).
+- Bildobjekte (kcpict/GFPICT) zeigen ein Bild ohne Option 1 in eigener Größe.
+- Kommt eine Gruppennummer mehrfach vor (globale Ereignisse), zählt die
+  nächste Gruppe in Zeigerrichtung (`containerForPointer`).
+
 ### Menüleiste, Unteranwendungen, Programmstart
 
 - **Menüleiste** (`src/format/menu.js`, `src/runtime/menubar.js`, Anzeige in
@@ -180,7 +217,8 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   Unteranwendung ist ein eigener `RuntimeCore` mit eigenem Canvas im
   Objekt-Rechteck (Tastatur geteilt, Maus relativ, Ton über denselben
   AudioContext); alle Unteranwendungs-ACEs nach anaconda. Interne Frames
-  einer Fusion-2-Anwendung kommen im Korpus nicht vor und fehlen.
+  (Option 0x4000) laufen ebenso; Knöpfe, Listen und Eingabefelder einer
+  Unteranwendung liegen in einer eigenen Ebene (`WidgetHost.forSubApp`).
 - **Programm starten** (`ExecuteFixedProgram`, kcfile „Programm starten“):
   ist das Ziel ein Clickteam-Spiel im geladenen Ordner (bei einer TGF/CnC-
   Laufzeit-EXE die .cca daneben), wird es anstelle des laufenden geladen;
@@ -517,6 +555,8 @@ node test/parse.mjs "/k/sp/SPGames_knp/South Pong/pong.exe"
 node test/frame.test.mjs
 node test/imagebank.test.mjs [exe] [dumpDir]
 node test/audio.test.mjs [korpus]   # alle Sounds/MIDIs dekodieren, Sound-Semantik (stumm)
+node test/fusion-kern.test.mjs      # schnelle Schleifen, „für jedes Objekt“, Timer setzen, LZ4,
+                                          # Knöpfe/Listen und Erweiterungsliste aus MMF 1.5 (ohne Spiele)
 node test/movements.test.mjs        # Movements ohne DOM (Hindernisse nur über
                                     # Kollisions-Events, wie in Clickteam/Anaconda)
 ...
@@ -539,6 +579,9 @@ node test/knp.test.mjs [/k] [--parse-only] [--no-banks] [--seconds S] [filter…
                                           # Konvertierung (pixel-/bytegleich), alle .gam/Installer/
                                           # Selbstentpacker unter relive/, knp/, silkys/, kgames/, tgf/
                                           # parsen und jeden Frame anspielen
+node test/alle-frames.mjs <ordner> [teil] [teile] [sek/frame] [budget s] [muster]
+                                          # jeden Frame jedes Titels anspielen; eine JSON-Zeile je Titel
+node test/ext-module.test.mjs, test/modplayer.test.mjs   # Zusatzmodule und Modul-Musik (ohne Spiele)
 node test/dump-events.mjs <installer-ordner|.gam> …        # auch Altformate (übersetzte Events)
 node test/installers.test.mjs [/k]       # Setup Factory, GkSetup, MMF-1.x-Installer entpacken
                                           # (Listen, CRC), laden und kurz spielen; CnC2-Meldung
@@ -897,4 +940,4 @@ gemessen danach höchstens 1 px Unterschied zwischen den Browsern.
 Formate und Laufzeitverhalten portiert aus den Open-Source-Projekten
 [CTFAK 2.0](https://github.com/CTFAK/CTFAK2.0) (C#, CF2.5-Decompiler) und
 [Anaconda/mmfparser](https://github.com/Matt-Esch/anaconda) (Python,
-MMF2-Runtime).
+MMF2-Runtime) samt dem darin enthaltenen Chowdren (Zusatzmodule).

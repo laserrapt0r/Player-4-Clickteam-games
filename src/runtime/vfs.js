@@ -16,6 +16,15 @@
 
 export const APP_DRIVE = 'C:';
 export const APP_DIR = '\\GAME\\';
+
+// A sound file for audio.js: the named path in the virtual file system,
+// else the file of that name in the game folder
+export function soundFile(rt, name) {
+  const path = String(name).replace(/^"|"$/g, '');
+  const key = path.split(/[\\/]/).pop().toLowerCase();
+  const data = rt.vfs?.read(path) ?? rt.vfs?.read(`${APP_DRIVE}${APP_DIR}${key}`);
+  return data ? { external: true, handle: `mci:${key}`, name: key, data, flags: 0 } : null;
+}
 export const WINDOWS_DIR = 'C:\\WINDOWS';
 
 const enc = (s) => {

@@ -47,6 +47,7 @@ function makeRt(events = null) {
     height: 480,
     instances: [],
     backdrops: [],
+    obstaclesNear() { return this.obstacles(); },
     obstacles() {
       return this.backdrops.filter((b) => {
         const t = b.item.properties?.obstacleType;

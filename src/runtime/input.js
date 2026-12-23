@@ -199,7 +199,7 @@ export class Input {
     for (let i = 0; i < Math.min(4, pads.length); i++) {
       const gp = pads[i];
       if (!gp || !gp.connected) continue;
-      const keys = this.playerKeys(this.header, i);
+      const keys = this.players?.[i]?.keys || this.playerKeys(this.header, i);
       const b = (n) => !!gp.buttons[n]?.pressed;
       const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
       if (b(12) || ay < -0.5) held.add(keys.up);

@@ -164,6 +164,7 @@ export const FILE_EXTENSIONS = {
   kcini: KcIni,
   gfini: KcIni,
   kcfile: KcFile,
+  gffile: KcFile,
 };
 
 export { APP_DRIVE };

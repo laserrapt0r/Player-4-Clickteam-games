@@ -10,10 +10,10 @@ import { initSubApplication } from './subapp.js';
 // an inert instance and reported to telemetry)
 const SUPPORTED_TYPES = new Set([
   OBJ.QUICKBACKDROP, OBJ.BACKDROP, OBJ.ACTIVE, OBJ.TEXT, OBJ.QUESTION,
-  OBJ.SCORE, OBJ.LIVES, OBJ.COUNTER, OBJ.SUBAPPLICATION,
+  OBJ.SCORE, OBJ.LIVES, OBJ.COUNTER, OBJ.RTF, OBJ.SUBAPPLICATION,
 ]);
 const TYPE_NAMES = {
-  [OBJ.QUESTION]: 'Question', [OBJ.RTF]: 'RTF', [OBJ.SUBAPPLICATION]: 'SubApplication',
+  [OBJ.QUESTION]: 'Question', [OBJ.SUBAPPLICATION]: 'SubApplication',
 };
 
 // obstacle types (backdrop properties)
@@ -27,6 +27,13 @@ export class FrameState {
     this.version = 0;               // bumped when instances/order change
     this.byHandle = new Map();      // objectInfo handle -> [instances]
     this.backdrops = [];            // static backdrop instances
+    // what is drawn behind all objects, in frame order: the backdrops and
+    // extensions with the "background" flag (KcBoxB, the background system
+    // box: backdrops placed later cover it; seen on the original of Skyhammer)
+    this.background = [];
+    // changes of the Layer extension end with the frame
+    for (const l of frame.layers || []) { delete l.shown; delete l.alpha; }
+    rt.recolored = null;            // "Replace color" too
     this.width = frame.width;
     this.height = frame.height;
     this.startTime = 0;
@@ -82,6 +89,8 @@ export class FrameState {
     }
     if (ext) initExtensionInstance(this.rt, instance);
     if (item.objectType === OBJ.SUBAPPLICATION) initSubApplication(this.rt, instance);
+    instance.inBackground = item.objectType <= OBJ.BACKDROP || (ext && !!item.properties?.flags?.Background);
+    if (instance.inBackground) this.background.push(instance);
     if (item.objectType <= OBJ.BACKDROP) {
       this.backdrops.push(instance);
     } else if (this.systemBehind && item.objectType !== OBJ.ACTIVE) {
@@ -126,6 +135,7 @@ export class FrameState {
     };
     pull(this.instances);
     pull(this.backdrops);
+    if (instance.inBackground) pull(this.background);
     const list = this.byHandle.get(instance.handle);
     if (list) pull(list);
     this.version++;
@@ -159,6 +169,40 @@ export class FrameState {
   }
 
   invalidateObstacles() { this._obstacles = null; }
+
+  // The obstacles whose boxes can touch the given box (1 px of tolerance), in
+  // list order. Obstacles stand still: a grid of 64 px cells finds them, so
+  // that levels built of hundreds of tiles stay fast.
+  obstaclesNear(x1, y1, x2, y2) {
+    const all = this.obstacles();
+    if (all.length <= 8) return all;
+    let g = this._grid;
+    if (g?.of !== all) {
+      g = this._grid = { of: all, cells: new Map(), stamp: new Uint32Array(all.length), n: 0 };
+      all.forEach((b, i) => {
+        for (let cy = (b.y1 - 1) >> 6; cy <= (b.y2 + 1) >> 6; cy++) {
+          for (let cx = (b.x1 - 1) >> 6; cx <= (b.x2 + 1) >> 6; cx++) {
+            const k = cy * 65536 + cx;
+            const c = g.cells.get(k);
+            if (c) c.push(i); else g.cells.set(k, [i]);
+          }
+        }
+      });
+    }
+    const cx1 = x1 >> 6, cx2 = x2 >> 6, cy1 = y1 >> 6, cy2 = y2 >> 6;
+    if (!((cx2 - cx1 + 1) * (cy2 - cy1 + 1) <= 256)) return all; // huge box
+    if (cx1 === cx2 && cy1 === cy2) { // one cell: already in list order
+      return (g.cells.get(cy1 * 65536 + cx1) || []).map((i) => all[i]);
+    }
+    const n = ++g.n;
+    const found = [];
+    for (let cy = cy1; cy <= cy2; cy++) {
+      for (let cx = cx1; cx <= cx2; cx++) {
+        for (const i of g.cells.get(cy * 65536 + cx) || []) if (g.stamp[i] !== n) { g.stamp[i] = n; found.push(i); }
+      }
+    }
+    return found.sort((a, b) => a - b).map((i) => all[i]);
+  }
 
   // actives flagged as solid/platform obstacle, in draw order (cached per
   // instance-list version)

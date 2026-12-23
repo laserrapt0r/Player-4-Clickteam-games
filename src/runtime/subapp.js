@@ -8,8 +8,8 @@
 // "Z:\cart.ccn"). Die Programme kopieren das gewählte Spiel per kcfile
 // unter diesen Namen und wechseln dann in den Frame mit der Unteranwendung.
 // Gesucht wird der Pfad im virtuellen Dateisystem, sonst der Dateiname im
-// Spielordner (VirtualFS.find). Fusion-2-Unteranwendungen (interne Frames)
-// kommen im Korpus nicht vor und sind nicht nachgebildet.
+// Spielordner (VirtualFS.find). Interne Frames derselben Anwendung (Option
+// 0x4000, MMF 1.x und Fusion 2) laufen ebenso.
 //
 // Die Unteranwendung ist ein eigener RuntimeCore mit eigenem Canvas in
 // Objektgröße; sie tickt im Update-Schritt des Elternspiels, teilt dessen
@@ -73,6 +73,17 @@ function childInput(parent, inst, sub) {
   });
 }
 
+const INTERNAL = 0x4000;
+
+// start frame and options: read by the Fusion loader, in MMF 1.x at the
+// start of the raw data (u16 version, u16 start frame, u32 options, name)
+function subAppHead(sa) {
+  const raw = sa.raw;
+  if (sa.startFrame !== undefined || !raw || raw.length < 8) return { startFrame: sa.startFrame | 0, options: sa.options | 0 };
+  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  return { startFrame: v.getUint16(2, true), options: v.getUint32(4, true) };
+}
+
 class SubApp {
   constructor(rt, inst, sa) {
     this.parent = rt;
@@ -80,7 +91,9 @@ class SubApp {
     this.width = Math.max(1, sa.width | 0);
     this.height = Math.max(1, sa.height | 0);
     this.file = subAppFileName(sa);
-    this.startFrame = Math.max(0, sa.startFrame | 0);
+    const head = subAppHead(sa);
+    this.startFrame = Math.max(0, head.startFrame);
+    this.options = head.options;
     this.rt = null;
     this.finished = false;
     this.paused = false;
@@ -90,7 +103,12 @@ class SubApp {
 
   load() {
     const rt = this.parent;
-    const hit = this.file ? rt.vfs?.find(this.file) : null;
+    let hit = this.file ? rt.vfs?.find(this.file) : null;
+    // frame of the same application (option "internal"); the frame the object
+    // stands on cannot contain itself
+    const internal = !this.file && (this.options & INTERNAL) !== 0 && this.startFrame < rt.game.frames.length
+      && this.startFrame !== rt.frameIndex && !rt.isSub;
+    if (internal) hit = { name: rt.game.name || tr('rt.subNoFile') };
     if (!hit) {
       rt.log?.(tr('rt.subNotFound', { file: this.file || tr('rt.subNoFile') }));
       telemetry.note('subapp', { file: this.file, loaded: false });
@@ -98,7 +116,8 @@ class SubApp {
       return;
     }
     let game;
-    try { game = parseGameBytes(hit.data); } catch (e) {
+    // (its own object: the images can depend on the frame shown)
+    try { game = internal ? Object.assign(Object.create(Object.getPrototypeOf(rt.game)), rt.game) : parseGameBytes(hit.data); } catch (e) {
       rt.log?.(tr('rt.subError', { name: hit.name, detail: e.message }));
       this.finished = true;
       return;
@@ -138,11 +157,27 @@ class SubApp {
     if (this.rt.audio?.disposed && this.rt.audio !== this.parent.audio) {
       this.rt.audio = this.parent.createChildAudio?.(this.game) ?? this.parent.audio;
     }
+    // buttons, lists, edits: a layer of their own (gone after stop())
+    const host = this.parent.widgets;
+    if (host?.forSubApp && !this.rt.widgets?.root.isConnected) this.rt.widgets = host.forSubApp(this.rt, this.inst);
     this.rt.ended = false;
     this.rt.endOfAppDone = false;
     this.rt.resetPlayers?.();
     this.rt.resetGlobals?.();
+    this.share();
     this.rt.startFrame(Math.min(this.startFrame, this.game.frames.length - 1));
+  }
+
+  // options "share global values", "share lives", "share scores"
+  share() {
+    const from = this.parent, to = this.rt;
+    if (this.options & 1) { to.globalValues = from.globalValues; to.globalStrings = from.globalStrings; }
+    for (const [bit, key] of [[2, 'lives'], [4, 'score']]) {
+      if (!(this.options & bit)) continue;
+      to.players.forEach((p, i) => Object.defineProperty(p, key, {
+        configurable: true, enumerable: true, get: () => from.players[i][key], set: (v) => { from.players[i][key] = v; },
+      }));
+    }
   }
 
   setFrame(index) {
@@ -155,7 +190,8 @@ class SubApp {
     if (!sub || this.finished || this.paused) return;
     if (sub.audio !== this.parent.audio && sub.audio.muted !== this.parent.audio.muted) sub.audio.setMuted?.(this.parent.audio.muted);
     if (sub.running) sub.safeTick();
-    if (sub.ended || !sub.running) this.finished = true;
+    if (sub.ended || !sub.running) { this.finished = true; sub.widgets?.clear(); return; }
+    sub.widgets?.layout();
   }
 
   // Anzahl verschiedener Farben im Bild der Unteranwendung (Test-Nachweis,
@@ -190,6 +226,7 @@ class SubApp {
       if (audio && audio !== this.parent.audio && audio.dispose) audio.dispose();
       else audio?.stopAll?.();
     } catch { /* noop */ }
+    this.rt.widgets?.destroy();
     this.rt.running = false;
     this.rt.ended = true;
     this.finished = true;
@@ -221,6 +258,18 @@ export const SUBAPP_ACTIONS = {
   NextSubApplicationFrame: { executeInstance: (interp, e, inst) => { const a = app(inst); if (a?.rt) a.setFrame(a.rt.frameIndex + 1); } },
   PreviousSubApplicationFrame: { executeInstance: (interp, e, inst) => { const a = app(inst); if (a?.rt) a.setFrame(Math.max(0, a.rt.frameIndex - 1)); } },
   JumpSubApplicationFrame: { executeInstance: (interp, e, inst) => app(inst)?.setFrame(Math.max(0, interp.expr(e, 0) - 1)) },
+  LoadApplication: {
+    executeInstance(interp, e, inst) {
+      const a = app(inst);
+      if (!a) return;
+      a.stop();
+      a.file = String(interp.expr(e, 0));
+      a.startFrame = 0;
+      a.rt = null;
+      a.finished = false;
+      a.load();
+    },
+  },
   EndSubApplication: { executeInstance: (interp, e, inst) => app(inst)?.stop() },
   PauseSubApplication: { executeInstance: (interp, e, inst) => { const a = app(inst); if (a) a.paused = true; } },
   ResumeSubApplication: { executeInstance: (interp, e, inst) => { const a = app(inst); if (a) a.paused = false; } },

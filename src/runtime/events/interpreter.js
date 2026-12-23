@@ -271,6 +271,9 @@ export class EventInterpreter {
     this.suspendRequested = false;
     this.suspended = false;
     this.resumeStack = [];
+    this.fastLoops = new Map(); // name -> { index, running }
+    this.fastLoopDepth = 0;
+    this.fastLoopRounds = 0;
     this.selected = new Map();
     this.objectIndex = -1;
     this.currentGroup = null;
@@ -306,7 +309,11 @@ export class EventInterpreter {
       if (firstName === 'NewGroup') {
         const value = conds[0].parameters[0]?.value || {};
         container = new Container(container, (value.flags & 1) === 0, value.name || '');
-        if (value.id !== undefined) this.containersById.set(value.id, container);
+        container.index = index;
+        if (value.id !== undefined) {
+          const same = this.containersById.get(value.id);
+          if (same) same.push(container); else this.containersById.set(value.id, [container]);
+        }
         continue;
       }
       if (firstName === 'GroupEnd') {
@@ -436,7 +443,9 @@ export class EventInterpreter {
       params: raw.parameters,
       negated: (raw.otherFlags & 1) !== 0,
       comparison,
-      triggered: index === 0 && (raw.flags & 32) === 0,
+      // (extension conditions the player answers by asking each tick, `poll`,
+      // have nothing that would generate them)
+      triggered: index === 0 && (raw.flags & 32) === 0 && !def.poll,
       state: {},
       group,
       iterate: def.checkInstance !== undefined,
@@ -626,6 +635,83 @@ export class EventInterpreter {
     return p;
   }
 
+  // --- fast loops ---------------------------------------------------------
+  // Names are compared without case. The loop keeps its last index after the
+  // end; starting a running loop again (nested) replaces its counter. A
+  // negative count runs until "stop loop".
+  fastLoopKey(name) { return String(name ?? '').toLowerCase(); }
+
+  fastLoop(name) { return this.fastLoops.get(this.fastLoopKey(name)); }
+
+  startFastLoop(name, times) {
+    const key = this.fastLoopKey(name);
+    const count = Math.trunc(Number(times) || 0);
+    if (!key || count === 0) return;
+    if (this.fastLoopDepth >= 64) return; // a loop starting itself without end
+    const loop = { index: 0, running: true };
+    this.fastLoops.set(key, loop);
+    const conds = (this.conditionsByName.get('OnLoop') || []).filter((e) => e.triggered);
+    this.runRounds(loop, count, `"${key}"`, () => {
+      for (const e of conds) {
+        if (!loop.running) break;
+        this.generateFor(e, key);
+      }
+    });
+  }
+
+  // The rounds of one loop ({ index, running }; count < 0: until stopped),
+  // also for the loop extensions (ext-data.js). They are counted over all
+  // nested loops: loops starting each other several times grow exponentially
+  // with the depth.
+  runRounds(loop, count, name, round) {
+    if (this.fastLoopDepth >= 64) return;
+    if (this.fastLoopDepth++ === 0) this.fastLoopRounds = 0;
+    try {
+      while (loop.running && (count < 0 || loop.index < count)) {
+        if (++this.fastLoopRounds > 1000000) {
+          telemetry.error('fast loop', new Error(`loop ${name} stopped after ${this.fastLoopRounds} rounds`));
+          break;
+        }
+        round();
+        loop.index++;
+      }
+    } finally {
+      this.fastLoopDepth--;
+      loop.running = false;
+    }
+  }
+
+  // Fusion 2.5 "for each": one round per object, which is then the selection
+  forEachObject(name, instances) {
+    if (this.fastLoopDepth >= 64) return;
+    const key = this.fastLoopKey(name);
+    const loop = { index: 0, running: true };
+    this.fastLoops.set(key, loop);
+    if (this.fastLoopDepth++ === 0) this.fastLoopRounds = 0;
+    try {
+      for (const inst of instances) {
+        if (!loop.running || ++this.fastLoopRounds > 1000000) break;
+        for (const e of this.conditionsByName.get('OnEachObject') || []) {
+          if (!loop.running || inst.destroying) break;
+          if (e.triggered && this.resolveObjects(e.objectInfo).includes(inst.handle)) this.generateFor(e, { name: key, inst });
+        }
+        loop.index++;
+      }
+    } finally {
+      this.fastLoopDepth--;
+      loop.running = false;
+    }
+  }
+
+  // "Set timer": conditions waiting for a time are armed again if it lies ahead
+  setTimer(seconds) {
+    this.rt.timeOffset += seconds - this.rt.time;
+    this.rt.time = seconds;
+    for (const e of this.timerConds) {
+      if (e.name === 'TimerEquals') e.state.done = this.timeParam(e, 0) < seconds;
+    }
+  }
+
   // public: generate all conditions with the given resolved name
   generateEvent(name, objectInfo = null) {
     for (const e of this.conditionsByName.get(name) || []) {
@@ -651,10 +737,20 @@ export class EventInterpreter {
   }
 
   // GROUPOINTER parameter -> Container (anaconda _GroupAction.created:
-  // compiled games reference groups by their id)
-  containerForPointer(value) {
-    if (!value) return null;
-    return this.containersById.get(value.id) ?? null;
+  // compiled games reference groups by their id). Global events come with
+  // ids of their own, so an id can occur twice; the stored pointer is the
+  // distance from the reference to the group: of several groups the nearest
+  // one on that side is meant (The Modarchive Story II: "Menu" and "No
+  // Clipping Device" are both 2)
+  containerForPointer(e) {
+    const value = e.params[0]?.value;
+    const list = value ? this.containersById.get(value.id) : null;
+    if (!list) return null;
+    if (list.length === 1 || !value.pointer) return list.at(-1);
+    const from = e.group?.index ?? 0;
+    const side = Math.sign(value.pointer);
+    const near = (c) => { const d = (c.index - from) * side; return d >= 0 ? d : 1e6 - d; };
+    return list.reduce((a, b) => (near(b) < near(a) ? b : a));
   }
 
   // Question object answered (anaconda objects/question.py
@@ -855,6 +951,8 @@ export class EventInterpreter {
         this.generateFor(e, true);
       }
     }
+    if (input.wheelUp) this.generateEvent('MouseWheelUp');
+    if (input.wheelDown) this.generateEvent('MouseWheelDown');
     for (const e of this.mouseConds) {
       if (!e.triggered) continue;
       if (!this.clickedNow(e.params[0]?.value)) continue;
@@ -1206,6 +1304,7 @@ export class EventInterpreter {
     if (param.value && Array.isArray(param.value.items)) {
       return this.evaluator.evaluate(param.value);
     }
+    if (typeof param.value === 'string') return param.value; // fast loop names
     return typeof param.value === 'number' ? param.value : 0;
   }
 
@@ -1417,9 +1516,21 @@ export class EventInterpreter {
 
   // overlap with obstacle backdrops/quickbackdrops (obstacleType solid or
   // platform; ladders included only when the caller asks for them)
+  obstacleAt(x, y) {
+    for (const b of this.rt.frameState.obstaclesNear(x, y, x, y)) {
+      if (b.item.properties?.obstacleType === 3 /* LADDER */) continue;
+      const [x1, y1, x2, y2] = collisionModule.collisionRect(b);
+      if (x < x1 || y < y1 || x >= x2 || y >= y2) continue;
+      const m = collisionModule.instanceMask(b);
+      if (!m || m.data[(y - b.y1) * m.width + (x - b.x1)]) return true;
+    }
+    return false;
+  }
+
   bgOverlap(inst, includeLadders) {
     if (inst.destroying) return false;
-    for (const backdrop of this.rt.frameState.obstacles()) {
+    for (const backdrop of this.rt.frameState.obstaclesNear(inst.x1, inst.y1, inst.x2, inst.y2)) {
+      if (backdrop.x1 >= inst.x2 + 1 || backdrop.x2 <= inst.x1 - 1 || backdrop.y1 >= inst.y2 + 1 || backdrop.y2 <= inst.y1 - 1) continue;
       const type = backdrop.item.properties?.obstacleType;
       if (!includeLadders && type === 3 /* LADDER */) continue;
       if (this.overlap(inst, backdrop)) return true;

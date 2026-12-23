@@ -13,7 +13,10 @@ import { ByteReader } from '../format/bytereader.js';
 import { FILE_EXTENSIONS } from './ext-files.js';
 import { MISC_EXTENSIONS } from './ext-misc.js';
 import { APP_EXTENSIONS } from './ext-apps.js';
-import { APP_DRIVE, APP_DIR } from './vfs.js';
+import { DATA_EXTENSIONS } from './ext-data.js';
+import { DRAW_EXTENSIONS } from './ext-draw.js';
+import { MUSIC_EXTENSIONS } from './ext-music.js';
+import { soundFile } from './vfs.js';
 import { CONTROL_EXTENSIONS, buttonWidget, syncButton, buttonImageSize } from './ext-controls.js';
 import { t } from '../i18n.js';
 
@@ -313,15 +316,6 @@ const GfFlx = {
 // mciStatus); expressions 0/1 return the last result as number/text.
 const MCI_EXT = /\.(mid|midi|rmi|wav)$/i;
 
-function mciFile(rt, name) {
-  const path = String(name).replace(/^"|"$/g, '');
-  const key = path.split(/[\\/]/).pop().toLowerCase();
-  // the named path in the virtual file system, else the file of that name
-  // in the game folder
-  const data = rt.vfs?.read(path) ?? rt.vfs?.read(`${APP_DRIVE}${APP_DIR}${key}`);
-  return data ? { external: true, handle: `mci:${key}`, name: key, data, flags: 0 } : null;
-}
-
 // WAV-Kopf (RIFF/fmt/data) für "status": Kanäle, Bits, Rate, Länge in ms
 function wavInfo(data) {
   if (!data || data.length < 44 || String.fromCharCode(...data.subarray(0, 4)) !== 'RIFF') return null;
@@ -379,7 +373,7 @@ export function mciCommand(rt, inst, command) {
     const a = words.findIndex((w) => w.toLowerCase() === 'alias');
     const dev = (a > 0 && words[a + 1] ? words[a + 1] : target).toLowerCase();
     if (a > 0 && words[a + 1]) s.aliases.set(dev, target);
-    const item = MCI_EXT.test(target) ? mciFile(rt, target) : null;
+    const item = MCI_EXT.test(target) ? soundFile(rt, target) : null;
     s.devices.set(dev, { file: target, info: item && /\.wav$/i.test(item.name) ? wavInfo(item.data) : null, mode: item ? 'stopped' : 'not ready', pos: 0 });
     return;
   }
@@ -402,7 +396,7 @@ export function mciCommand(rt, inst, command) {
   switch (verb) {
     case 'play': {
       if (!MCI_EXT.test(target)) return;
-      const item = mciFile(rt, target);
+      const item = soundFile(rt, target);
       if (!item) { rt.log?.(t('rt.mciMissing', { file: target })); return; }
       const loops = words.some((w) => w.toLowerCase() === 'repeat') ? 0 : 1;
       if (isMidi(item.name)) audio.playMusic(item, loops);
@@ -412,7 +406,7 @@ export function mciCommand(rt, inst, command) {
     case 'stop': case 'close': {
       const key = lower.replace(/^"|"$/g, '').split(/[\\/]/).pop();
       if (current && (key === 'all' || key === current)) audio.stopMusic();
-      const item = key !== 'all' && !isMidi(key) ? mciFile(rt, target) : null;
+      const item = key !== 'all' && !isMidi(key) ? soundFile(rt, target) : null;
       if (item) audio.stopSample(item);
       return;
     }
@@ -459,10 +453,14 @@ export const EXTENSIONS = {
   ...CONTROL_EXTENSIONS,
   ...MISC_EXTENSIONS,
   ...APP_EXTENSIONS,
+  ...DATA_EXTENSIONS,
+  ...DRAW_EXTENSIONS,
+  ...MUSIC_EXTENSIONS,
   kccda: KcCda,
   kcbutton: KcButton,
   gfbutton: KcButton,
   kchisc: KcHisc,
+  gfhisc: KcHisc, // The Games Factory's build
   gfflx: GfFlx,
   kcflx: GfFlx, // KCFLX (Click & Create): gleiche Rolle, ACEs erschlossen
   kcmci: KcMci,

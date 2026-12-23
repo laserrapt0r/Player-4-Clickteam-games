@@ -93,6 +93,10 @@ const rad = (d) => (d * Math.PI) / 180;
 export const EXPRESSIONS = {
   ...SUBAPP_EXPRESSIONS,
   // ---- system functions / values
+  RandomRange: (ev, st) => { // Fusion 2.5 RRandom(a, b): both ends included
+    const [a, b] = ev.args(st, 2).map((v) => Math.trunc(toNum(v)));
+    return Math.min(a, b) + Math.floor(ev.interp.random() * (Math.abs(b - a) + 1));
+  },
   Random: (ev, st) => {
     const [max] = ev.args(st, 1);
     const m = Math.floor(toNum(max));
@@ -101,6 +105,8 @@ export const EXPRESSIONS = {
   // the game folder as seen by file extensions (src/runtime/vfs.js)
   ApplicationDrive: () => APP_DRIVE,
   ApplicationDirectory: () => APP_DIR,
+  ApplicationPath: () => `${APP_DRIVE}${APP_DIR}`,
+  LoopIndex: (ev, st) => ev.interp.fastLoop(ev.args(st, 1)[0])?.index ?? 0,
   GlobalValueExpression: (ev, st) => ev.interp.getGlobalValue(toNum(ev.args(st, 1)[0]) - 1),
   GlobalStringExpression: (ev, st) => ev.interp.getGlobalString(toNum(ev.args(st, 1)[0]) - 1),
   ToString: (ev, st) => {
@@ -233,6 +239,8 @@ export const EXPRESSIONS = {
   // Text (anaconda expressions/text.py): Wert, Absatznummer (1-basiert),
   // Absatz n (0-basiert, begrenzt); Texte aus Ersatztext oder Absatz
   CurrentText: (ev, st, tok) => textValue(ev.inst(tok)),
+  TextAsNumber: (ev, st, tok) => toNum(textValue(ev.inst(tok))),
+  ParagraphCount: (ev, st, tok) => ev.inst(tok)?.item?.properties?.text?.paragraphs?.length ?? 0,
   CurrentParagraphIndex: (ev, st, tok) => (ev.inst(tok)?.paragraphIndex ?? 0) + 1,
   GetParagraph: (ev, st, tok) => {
     const [i] = ev.args(st, 1);
@@ -245,8 +253,11 @@ export const EXPRESSIONS = {
   SemiTransparency: (ev, st, tok) => {
     const i = ev.inst(tok);
     if (!i) return 0;
-    return i.transparency || (i.item?.inkEffect === 1 ? Math.min(128, i.item.inkEffectValue || 0) : 0);
+    if (i.ink) return i.ink.effect === 1 ? i.ink.value : 0;
+    return i.item?.inkEffect === 1 ? Math.min(128, i.item.inkEffectValue || 0) : 0;
   },
+  // 0 = deckend … 255
+  AlphaCoefficient: (ev, st, tok) => 255 - (ev.inst(tok)?.alpha ?? 255),
   ActionX: (ev, st, tok) => { const i = ev.inst(tok); return i ? i.actionPoint()[0] : 0; },
   ActionY: (ev, st, tok) => { const i = ev.inst(tok); return i ? i.actionPoint()[1] : 0; },
 };

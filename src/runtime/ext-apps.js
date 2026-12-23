@@ -1,5 +1,5 @@
 // Erweiterungen der Anwendungsprogramme im Korpus (TGF/Click & Create,
-// MMF 1.x): kctitle, KCPICT, string, kcshare, kcprint, KCMIXER, KCVFW,
+// MMF 1.x): kctitle, kcshare, kcprint, KCMIXER, KCVFW,
 // kcdirect, INIPLUS ("Ini Plus"). Nur kcdirect hat eine Referenz (anaconda
 // extensions/kcdirect.py); alles andere ist aus Objektdaten und Verwendung
 // erschlossen (Belege je Erweiterung). ACE-Indizes erweiterungslokal wie in
@@ -33,44 +33,11 @@ const KcTitle = {
   expressions: {},
 };
 
-// ------------------------------------------------------------- KCPICT
-// Bildobjekt, das eine Bilddatei anzeigt ("EasyChat" in wavedit, ohne
-// ACEs). EDITDATA (erschlossen): u32 0, u16 1, i16 Breite, i16 Höhe,
-// u16 Optionen, Dateiname (C-String). Die Datei wird aus dem virtuellen
-// Dateisystem geladen (BMP/GIF/JPEG/PNG, vom Browser dekodiert) und auf die
-// Objektgröße gezeichnet; fehlt sie, bleibt das Objekt leer.
-const KcPict = {
-  create(inst, r, rt) {
-    const s = { file: '', width: 0, height: 0, picture: null };
-    try {
-      r.skip(6);
-      s.width = r.i16(); s.height = r.i16(); r.u16();
-      s.file = r.ascii();
-    } catch { /* kurz */ }
-    inst.ext = s;
-    inst.x2 = inst.x1 + s.width;
-    inst.y2 = inst.y1 + s.height;
-    loadPicture(rt, inst, s.file);
-  },
-  conditions: {},
-  actions: {},
-  expressions: {},
-};
-
-function loadPicture(rt, inst, file) {
-  const hit = file ? rt.vfs.find(file) : null;
-  inst.ext.found = !!hit;
-  if (!hit || !rt.widgets || typeof createImageBitmap !== 'function') return;
-  createImageBitmap(new Blob([hit.data])).then((bmp) => { inst.ext.picture = bmp; }, () => {
-    rt.log?.(t('rt.pictUndecodable', { file }));
-  });
-}
-
-// ------------------------------------------------- string / kcshare
-// "String object" (wavedit, 1036 Bytes EDITDATA) und "Shared Data"
-// (miniview, kcshare) werden im Korpus angelegt, aber von keinem Ereignis
-// benutzt: unsichtbare Objekte ohne Wirkung. ACEs sind unbekannt und
-// werden als fehlend gemeldet, falls ein Spiel sie doch benutzt.
+// ------------------------------------------------- kcshare
+// "Shared Data" (miniview, kcshare) wird im Korpus angelegt, aber von keinem
+// Ereignis benutzt: unsichtbares Objekt ohne Wirkung. ACEs sind unbekannt
+// und werden als fehlend gemeldet, falls ein Spiel sie doch benutzt. ("String
+// object" und KCPICT: ext-data.js, ext-draw.js.)
 const Inert = { create(inst) { inst.ext = { inert: true }; inst.visible = false; }, conditions: {}, actions: {}, expressions: {} };
 
 // ------------------------------------------------------------- kcprint
@@ -208,8 +175,8 @@ export function videoCanvas(inst) {
 // "Willy", Aktion 2 dreht ein Objekt zu einem Punkt relativ zu sich).
 // Abweichung von anaconda: der Punkt wird relativ zum jeweiligen Objekt
 // gerechnet (anaconda setzt versehentlich dy = y des Objekts). Aktion 3
-// ("Richtungsgeschwindigkeit addieren") kommt im Korpus nicht vor und ist
-// nicht nachgebildet.
+// addiert zur Bewegung des Objekts eine Geschwindigkeit in der mit Aktion 4
+// gesetzten Richtung.
 const turnToward = (direction, goal, maxStep) => {
   goal = ((goal % 32) + 32) % 32;
   let cc = goal - direction; if (cc < 0) cc += 32;
@@ -256,6 +223,19 @@ const KcDirect = {
         interp.selectFor(e, all, oi);
       },
     },
+    3: {
+      executeInstance(interp, e, inst) {
+        const add = int(interp.expr(e, 0)), turn = Math.PI / 16;
+        for (const o of interp.getInstances(e, e.params[1]?.value?.objectInfo)) {
+          const speed = o.movement?.speed ?? 0;
+          const x = speed * Math.cos(o.direction * turn) + add * Math.cos(inst.ext.dirToAdd * turn);
+          const y = -speed * Math.sin(o.direction * turn) - add * Math.sin(inst.ext.dirToAdd * turn);
+          const v = round(Math.hypot(x, y));
+          if (v) setDir(o, dirOf(x, y));
+          o.movement?.setSpeed?.(v);
+        }
+      },
+    },
     4: { executeInstance(interp, e, inst) { inst.ext.dirToAdd = ((int(interp.expr(e, 0)) % 32) + 32) % 32; } },
   },
   expressions: {
@@ -271,7 +251,9 @@ const KcDirect = {
 // "Ini Plus" (wipeem, scombat; CnC-Erweiterung, nicht das spätere INI++).
 // Erschlossen: Aktionen 0 Gruppe, 1 Eintrag, 2 Wert (Zahl), 5 Text (wie
 // KCINI); Ausdrücke 0 Wert, 1 Text des aktuellen Eintrags, 2 Wert aus
-// (Gruppe, Eintrag) (scombat: "Options"/"Smoke", "Resolution", "Density").
+// (Gruppe, Eintrag) (scombat: "Options"/"Smoke", "Resolution", "Density"), 3 Text aus
+// (Gruppe, Eintrag), 4 Wert und 6 Zahl eines Eintrags der Gruppe; Aktion 6
+// Datei (Crew vs Wolf, Dark Wars, Saintwar 2).
 // EDITDATA: u32 0, u16 1, u16 0, Dateiname (C-String; ohne Pfad wie
 // KCINI in C:\WINDOWS).
 const iniOf = (rt, inst) => rt.vfs.ini(inst.ext.file || 'noname.ini');
@@ -287,22 +269,25 @@ const IniPlus = {
     1: { executeInstance(interp, e, inst) { inst.ext.item = str(interp.expr(e, 0)); } },
     2: { executeInstance(interp, e, inst) { const s = inst.ext; iniOf(interp.rt, inst).set(s.group, s.item, int(interp.expr(e, 0))); } },
     5: { executeInstance(interp, e, inst) { const s = inst.ext; iniOf(interp.rt, inst).set(s.group, s.item, str(interp.expr(e, 0))); } },
+    6: { executeInstance(interp, e, inst) { inst.ext.file = str(interp.expr(e, 0)); } },
   },
   expressions: {
     0: (ev, st, tok, inst) => (inst ? profileInt(iniOf(ev.interp.rt, inst).get(inst.ext.group, inst.ext.item)) : 0),
     1: (ev, st, tok, inst) => (inst ? iniOf(ev.interp.rt, inst).get(inst.ext.group, inst.ext.item) : ''),
     2: (ev, st, tok, inst) => { const [g, i] = ev.args(st, 2); return inst ? profileInt(iniOf(ev.interp.rt, inst).get(str(g), str(i))) : 0; },
+    3: (ev, st, tok, inst) => { const [g, i] = ev.args(st, 2); return inst ? iniOf(ev.interp.rt, inst).get(str(g), str(i)) : ''; },
+    4: (ev, st, tok, inst) => { const [i] = ev.args(st, 1); return inst ? profileInt(iniOf(ev.interp.rt, inst).get(inst.ext.group, str(i))) : 0; },
+    6: (ev, st, tok, inst) => { const [i] = ev.args(st, 1); return inst ? profileInt(iniOf(ev.interp.rt, inst).get(inst.ext.group, str(i))) : 0; },
   },
 };
 
 export const APP_EXTENSIONS = {
   kctitle: KcTitle,
-  kcpict: KcPict,
-  string: Inert,
   kcshare: Inert,
   kcprint: KcPrint,
   kcmixer: KcMixer,
   kcvfw: KcVfw,
   kcdirect: KcDirect,
+  gfdirect: KcDirect,
   iniplus: IniPlus,
 };

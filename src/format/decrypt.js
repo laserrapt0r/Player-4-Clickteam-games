@@ -94,7 +94,7 @@ export class Decryptor {
     const view = new DataView(chunkData.buffer, chunkData.byteOffset, chunkData.byteLength);
     const decompressedSize = view.getUint32(0, true);
     const raw = chunkData.slice(4);
-    if ((chunkId & 1) === 1 && build > 284) {
+    if ((chunkId & 1) === 1 && build > 285) {
       raw[0] ^= ((chunkId & 0xff) ^ ((chunkId >> 8) & 0xff)) & 0xff;
     }
     this.transformChunk(raw);

@@ -17,7 +17,11 @@ import { readdir, stat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // files beside a game that extensions open by name (src/runtime/vfs.js)
-const DATA_FILES = /\.(mid|midi|rmi|wav|ini|txt|lst|mnv|html?|wri|cfg|sav|bmp|avi)$/i;
+// everything beside a game except programs, libraries, games and archives
+// (a dropped folder brings all of it: save games and data files of any name,
+// e.g. "intro.dat" of Eternal Daughter)
+const OTHER_FILES = /\.(exe|com|dll|cox|cnx|mfx|ift|sft|ocx|ccn|gam|cca|mfa|scr|zip|rar|7z|cab|lnk|url|pdf|db)$/i;
+const DATA_FILES = { test: (name) => !OTHER_FILES.test(name) };
 // Unteranwendungen (.ccn neben einem Programm): mitladen, dann das größte
 // Spiel oben starten (pick=main)
 const SUBAPP_FILES = /\.ccn$/i;
@@ -29,6 +33,18 @@ async function head(path, n) {
   const fh = await open(path, 'r');
   try { await fh.read(buf, 0, n, 0); } finally { await fh.close(); }
   return buf;
+}
+
+// data files in subfolders ("data/world1.gif"); the list goes into the page
+// address, so it is limited
+async function dataBelow(full, entries, prefix = '', out = [], depth = 0) {
+  for (const d of entries.filter((e) => e.isDir)) {
+    for (const e of await readdir(join(full, d.name), { withFileTypes: true })) {
+      if (e.isFile() && DATA_FILES.test(e.name) && out.join('|').length < 6000) out.push(`${prefix}${d.name}/${e.name}`);
+      else if (e.isDirectory() && depth < 2) await dataBelow(join(full, d.name), [{ name: e.name, isDir: true }], `${prefix}${d.name}/`, out, depth + 1);
+    }
+  }
+  return out;
 }
 
 export async function gameCandidates(full, prefix = '', depth = 0) {
@@ -55,13 +71,14 @@ export async function gameCandidates(full, prefix = '', depth = 0) {
     datas.push({ f, h, size: await sizeOf(f) });
   }
   datas.sort((a, b) => b.size - a.size);
+  const below = datas.length || files.some((f) => /\.(exe|ccn|scr)$/i.test(f)) ? await dataBelow(full, entries) : [];
   for (const { f, h } of datas) {
     let withFiles = [];
     if (h[4] === 0x26 && h[5] === 1) {
       const stem = f.replace(/\.[^.]*$/, '').toLowerCase();
       withFiles = files.filter((x) => /\.(img|snd|mus|mtf)$/i.test(x) && x.replace(/\.[^.]*$/, '').toLowerCase() === stem);
     }
-    withFiles.push(...files.filter((x) => DATA_FILES.test(x)));
+    withFiles = [...new Set([...withFiles, ...files.filter((x) => DATA_FILES.test(x)), ...below])];
     const subs = files.filter((x) => SUBAPP_FILES.test(x));
     out.push(subs.length ? { file: prefix + f, with: [...withFiles, ...subs], pick: 'main' } : { file: prefix + f, with: withFiles });
   }
@@ -77,7 +94,7 @@ export async function gameCandidates(full, prefix = '', depth = 0) {
   exes.sort((a, b) => b.size - a.size);
   // data files beside a program for its extensions (KCMCI, KCINI, kcfile,
   // KCLIST, KCEDIT: the virtual C:\GAME folder)
-  const data = files.filter((x) => DATA_FILES.test(x));
+  const data = [...files.filter((x) => DATA_FILES.test(x)), ...below];
   for (const { f } of exes) {
     const subs = /\.ccn$/i.test(f) ? [] : files.filter((x) => SUBAPP_FILES.test(x));
     if (subs.length) out.push({ file: prefix + f, with: [...data, ...subs], pick: 'main' });

@@ -26,7 +26,7 @@ export class Static extends MovementPlayer {
     const oldCollisions = this.collisions;
     const collisions = new Set();
     this.collisions = collisions;
-    for (const inst of this.collisionCandidates()) {
+    for (const inst of this.candidatesNear(parent.x1 - 1, parent.y1 - 1, parent.x2 + 1, parent.y2 + 1)) {
       if (inst === parent || inst.destroying === true) continue;
       if (collidesInstances(inst, parent)) {
         collisions.add(inst);

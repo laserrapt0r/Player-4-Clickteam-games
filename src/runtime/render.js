@@ -10,13 +10,14 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
+import { drawRtf } from './rtf.js';
 import { BITMAP_FONTS, CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
 
-const imageCache = new WeakMap(); // game -> Map<handle, HTMLCanvasElement>
+const imageCache = new WeakMap(); // image set of the game -> Map<handle, HTMLCanvasElement>
 
 export function imageCanvas(game, handle) {
-  let cache = imageCache.get(game);
-  if (!cache) { cache = new Map(); imageCache.set(game, cache); }
+  let cache = imageCache.get(game.images);
+  if (!cache) { cache = new Map(); imageCache.set(game.images ?? game, cache); }
   if (cache.has(handle)) return cache.get(handle);
 
   const img = game.images?.get?.(handle);
@@ -262,6 +263,19 @@ export function bitmapCssFont(bm, italic = false) {
 // Overrides from actions (inst.font = {face,size,bold,italic,underline})
 // win. `lineHeight` is only the nominal cell of a face nothing is known
 // about; textCell() gives the real one.
+// Texts of non-Unicode games are bytes; the character set of the font says
+// which letters they stand for (Polish titles: 238, code page 1250).
+const CODE_PAGES = { 0: 1252, 1: 1252, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
+const decoders = new Map();
+export function textInCharset(text, charSet) {
+  const page = CODE_PAGES[charSet];
+  if (!page || !/[\x80-\xff]/.test(text) || /[^\0-\xff]/.test(text)) return text;
+  if (page === 1252 && !/[\x80-\x9f]/.test(text)) return text;
+  let d = decoders.get(page);
+  if (!d) { d = new TextDecoder(`windows-${page}`); decoders.set(page, d); }
+  return d.decode(Uint8Array.from(text, (c) => c.charCodeAt(0)));
+}
+
 export function fontSpec(game, handle, override = null) {
   const lf = logFont(game, handle);
   const noEntry = lf === DEFAULT_LOGFONT && game?.fontBank instanceof Map;
@@ -270,6 +284,7 @@ export function fontSpec(game, handle, override = null) {
   let italic = !!lf.italic;
   let underline = !!lf.underline;
   let face = lf.faceName;
+  const charSet = game?.unicode || override?.face ? undefined : lf.charSet;
   if (override) {
     if (override.face) face = override.face;
     if (override.size > 0) size = override.size;
@@ -282,7 +297,7 @@ export function fontSpec(game, handle, override = null) {
   const lfHeight = override?.size > 0 ? -override.size : lf.height || -13;
   const stock = !override?.face && noEntry;
   if (stock || (isSystemFace(face) && bitmapFont(face, lfHeight).scale === 1)) {
-    return { css: SYSTEM_FONT.css, size: SYSTEM_FONT.size, lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, underline, face: 'System', bold: true, italic: false, system: true };
+    return { css: SYSTEM_FONT.css, size: SYSTEM_FONT.size, lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, underline, face: 'System', bold: true, italic: false, system: true, charSet };
   }
   const bm = bitmapFont(face, lfHeight, bold);
   if (bm) {
@@ -290,12 +305,12 @@ export function fontSpec(game, handle, override = null) {
     // table again from it); the stand-in is drawn at the table's own
     const px = bm.cell - bm.lead;
     const css = `${italic ? 'italic ' : ''}${bm.heavy ? 'bold ' : ''}${px}px ${BITMAP_STANDIN[bm.family] || SANS}`;
-    return { css, size: lfHeight < 0 ? -lfHeight : px, lineHeight: bm.cell, underline, face: String(face).trim(), bold, italic, system: false, bitmap: bm };
+    return { css, size: lfHeight < 0 ? -lfHeight : px, lineHeight: bm.cell, underline, face: String(face).trim(), bold, italic, system: false, bitmap: bm, charSet };
   }
   size = Math.max(1, Math.round(size));
   face = String(face || '').trim() || 'Arial';
   const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${fontStack(face)}`;
-  return { css, size, lineHeight: Math.ceil(size * 1.15), underline, face, bold, italic, system: false };
+  return { css, size, lineHeight: Math.ceil(size * 1.15), underline, face, bold, italic, system: false, charSet };
 }
 
 // ---------------------------------------------------- Windows line metrics
@@ -595,6 +610,7 @@ function gdiRow(width, line) {
 // vertically: lines that do not fit run on below the box.
 export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fontOverride, flags, cacheKey, clip = false }) {
   const spec = fontSpec(game, fontHandle, fontOverride);
+  text = textInCharset(String(text), spec.charSet);
   const cell = textCell(ctx, spec);
   ctx.fillStyle = rgb(color, '#000');
   const stretch = cell.stretch || 1;
@@ -796,15 +812,18 @@ const INK_COMPOSITE = {
   4: 'multiply',   // AND
   5: 'screen',     // OR
   9: 'lighter',    // ADD
-  11: 'difference', // SUB (approximation)
+  11: 'lighter',   // SUB (between two inversions, see subtract)
 };
 
+// (`alpha` of the layer: set by the Layer extension)
 function applyInk(ctx, item, inst) {
-  const effect = (item?.inkEffect ?? 0) & 0xff;
+  const effect = (inst?.ink ? inst.ink.effect : item?.inkEffect ?? 0) & 0xff;
   let alpha = 1;
-  if (effect === 1) alpha = 1 - Math.min(128, item.inkEffectValue || 0) / 128;
-  if (inst && inst.transparency > 0) alpha *= 1 - Math.min(128, inst.transparency) / 128;
+  if (effect === 1) alpha = 1 - Math.min(128, (inst?.ink ? inst.ink.value : item.inkEffectValue) || 0) / 128;
+  if (!inst && item?.inkEffect & 0x1000) alpha *= item.blend / 255;
   if (inst && inst.alpha != null && inst.alpha < 255) alpha *= Math.max(0, inst.alpha) / 255;
+  const layer = inst?.rt?.frameState?.frame?.layers?.[inst.layer || 0];
+  if (layer?.alpha !== undefined) alpha *= layer.alpha / 255;
   ctx.globalAlpha = alpha;
   const op = INK_COMPOSITE[effect];
   if (op) ctx.globalCompositeOperation = op;
@@ -934,7 +953,7 @@ function drawCounterObject(ctx, game, item, x, y, value, min, max, objectType, s
       ctx.beginPath();
       ctx.rect(bx, by, bw, bh);
       ctx.clip();
-      drawShape(ctx, game, { ...c.shape, shapeType: 2, borderSize: 0 }, x, y, w, h);
+      drawShape(ctx, game, { ...c.shape, ...state?.barColors, shapeType: 2, borderSize: 0 }, x, y, w, h);
       ctx.restore();
     }
     return;
@@ -984,6 +1003,9 @@ export function drawItemAt(ctx, game, item, x, y, state = null) {
     case 3: // Text
       drawTextObject(ctx, game, item, x, y, state);
       return;
+    case 8: // Formatted text
+      drawRtf(ctx, game, item, x, y);
+      return;
     case 5: case 6: case 7: { // Score, Lives, Counter
       const h = game.header || {};
       const value = state?.value ?? (item.objectType === 7 ? (p.counter?.initial ?? 0)
@@ -1000,6 +1022,12 @@ export function drawItemAt(ctx, game, item, x, y, state = null) {
 }
 
 export function drawFrameStill(ctx, game, frame) {
+  const live = game.images;
+  if (game.imagesOf) game.images = game.imagesOf(frame);
+  try { return drawStill(ctx, game, frame); } finally { game.images = live; }
+}
+
+function drawStill(ctx, game, frame) {
   const view = computeView(game, frame, ctx.canvas, 0, 0);
   beginFrame(ctx, game, frame, view);
   const backdrops = [];
@@ -1011,7 +1039,11 @@ export function drawFrameStill(ctx, game, frame) {
     (item.objectType <= 1 ? backdrops : actives).push([inst, item]);
   }
   try {
-    for (const [inst, item] of backdrops) drawItemAt(ctx, game, item, inst.x, inst.y);
+    for (const [inst, item] of backdrops) {
+      applyInk(ctx, item, null);
+      drawItemAt(ctx, game, item, inst.x, inst.y);
+      resetInk(ctx);
+    }
     for (const [inst, item] of actives) drawItemAt(ctx, game, item, inst.x, inst.y);
   } finally {
     ctx.restore();
@@ -1035,22 +1067,54 @@ function instanceVisible(rt, inst) {
     if (phase === (inst.flashStartVisible === false ? 0 : 1)) return false;
   }
   const layer = rt.frameState?.frame?.layers?.[inst.layer || 0];
+  if (layer?.shown !== undefined) return layer.shown;
   if (layer && (layer.visible === false || (layer.visible == null && layer.flags?.visible === false))) return false;
   return true;
 }
 
+// inverts the picture under an object
+function invertUnder(ctx, inst) {
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'difference';
+  ctx.fillStyle = '#fff';
+  const x = Math.floor(inst.x1) - 2, y = Math.floor(inst.y1) - 2;
+  ctx.fillRect(x, y, Math.ceil(inst.x2) + 2 - x, Math.ceil(inst.y2) + 2 - y);
+  ctx.restore();
+}
+
 export function drawInstance(rt, inst) {
   if (!instanceVisible(rt, inst)) return;
+  if (((inst.ink ? inst.ink.effect : inst.item?.inkEffect ?? 0) & 0xff) !== 11) { drawVisible(rt, inst); return; }
+  // SUB: background minus object, not below 0 (canvas has no such operation:
+  // inverted background plus object, inverted again)
+  invertUnder(rt.ctx, inst);
+  try { drawVisible(rt, inst); } finally { invertUnder(rt.ctx, inst); }
+}
+
+function drawVisible(rt, inst) {
   const ctx = rt.ctx;
   const game = rt.game;
   const item = inst.item;
+  if (inst.extDef?.draw) { // extension with a picture (ext-draw.js), in its place in the order
+    applyInk(ctx, item, inst);
+    try { inst.extDef.draw(ctx, inst, rt); } finally { resetInk(ctx); }
+    return;
+  }
   switch (inst.objectType) {
     case 0: case 1:
+      applyInk(ctx, item, inst);
       drawItemAt(ctx, game, item, inst.x, inst.y);
+      resetInk(ctx);
       return;
     case 3:
       applyInk(ctx, item, inst);
       drawTextObject(ctx, game, item, inst.x, inst.y, inst);
+      resetInk(ctx);
+      return;
+    case 8:
+      applyInk(ctx, item, inst);
+      drawRtf(ctx, game, item, inst.x, inst.y);
       resetInk(ctx);
       return;
     case 5: case 6: case 7: {
@@ -1091,12 +1155,12 @@ export function renderRuntime(rt) {
     const layers = fs.frame.layers || [];
     if (layers.length > 1) {
       for (let li = 0; li < layers.length; li++) {
-        for (const inst of fs.backdrops) if ((inst.layer || 0) === li) drawInstance(rt, inst);
-        for (const inst of fs.instances) if ((inst.layer || 0) === li) drawInstance(rt, inst);
+        for (const inst of fs.background) if ((inst.layer || 0) === li) drawInstance(rt, inst);
+        for (const inst of fs.instances) if (!inst.inBackground && (inst.layer || 0) === li) drawInstance(rt, inst);
       }
     } else {
-      for (const inst of fs.backdrops) drawInstance(rt, inst);
-      for (const inst of fs.instances) drawInstance(rt, inst);
+      for (const inst of fs.background) drawInstance(rt, inst);
+      for (const inst of fs.instances) if (!inst.inBackground) drawInstance(rt, inst);
     }
   } finally {
     ctx.restore();

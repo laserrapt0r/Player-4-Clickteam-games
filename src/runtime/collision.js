@@ -27,8 +27,9 @@ export function intersect(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
 // Lazily build (and cache) the collision bitmask for an image handle.
 export function imageMask(game, handle) {
   if (handle == null || !game) return null;
-  let cache = maskCaches.get(game);
-  if (!cache) { cache = new Map(); maskCaches.set(game, cache); }
+  // (per image set: 8-bit games can have one for each palette, mmf1.js)
+  let cache = maskCaches.get(game.images);
+  if (!cache) { cache = new Map(); maskCaches.set(game.images ?? game, cache); }
   let mask = cache.get(handle);
   if (mask !== undefined) return mask;
   const img = game.images?.get?.(handle);
@@ -86,9 +87,9 @@ export function instanceMask(inst) {
     const h = inst.currentImageHandle;
     if (h == null) return null;
     // last mask per instance (the image rarely changes between tests)
-    if (inst._maskHandle === h && inst._maskGame === inst.rt.game) return inst._mask;
+    if (inst._maskHandle === h && inst._maskGame === inst.rt.game.images) return inst._mask;
     const m = imageMask(inst.rt.game, h);
-    inst._maskHandle = h; inst._maskGame = inst.rt.game; inst._mask = m;
+    inst._maskHandle = h; inst._maskGame = inst.rt.game.images; inst._mask = m;
     return m;
   }
   return null;

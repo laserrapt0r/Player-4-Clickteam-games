@@ -31,6 +31,27 @@ const ANIM_ALTERNATIVES = {
 
 let nextId = 1;
 
+// "Replace color": the object's images with other colors, kept in the image
+// bank under a name of their own (images of the bank have numbers)
+function recoloredImage(game, handle, colors) {
+  const key = `${handle}|${colors.map(([a, b]) => `${a}>${b}`).join('|')}`;
+  if (game.images.has(key)) return key;
+  const img = game.images.get(handle);
+  if (!img?.rgba) return handle;
+  const rgba = img.rgba.slice();
+  const table = new Map(colors);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const to = rgba[i + 3] ? table.get((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]) : undefined;
+    if (to === undefined) continue;
+    rgba[i] = to >> 16; rgba[i + 1] = (to >> 8) & 255; rgba[i + 2] = to & 255;
+  }
+  // (own properties only would lose the getters of lazily decoded images)
+  game.images.set(key, {
+    handle: key, width: img.width, height: img.height, hotspotX: img.hotspotX, hotspotY: img.hotspotY, actionX: img.actionX, actionY: img.actionY, rgba,
+  });
+  return key;
+}
+
 export class Instance {
   constructor(rt, item, x, y, layerIndex = 0) {
     this.id = nextId++;
@@ -43,7 +64,9 @@ export class Instance {
     this.layer = layerIndex;
     this.destroying = false;
     this.visible = true;
-    this.transparency = 0;
+    // RGBA effect of Fusion 2.5 (0x1000): opacity in the top byte
+    if (item.inkEffect & 0x1000 && item.blend !== undefined) this.alpha = item.blend;
+    this.ink = null; // { effect, value } set by an action, replaces the object's
     // display transform/font overrides (render.js)
     this.angle = 0;
     this.scaleX = 1;
@@ -57,11 +80,12 @@ export class Instance {
 
     // alterables
     const p = item.properties || {};
-    this.values = (p.values || []).slice();
+    this.values = (p.values?.items ?? p.values ?? []).slice(); // Fusion 2.x: { items, flags }
     while (this.values.length < 26) this.values.push(0);
-    this.strings = (p.strings || []).slice();
+    this.strings = (p.strings?.items ?? p.strings ?? []).slice();
     while (this.strings.length < 10) this.strings.push('');
-    this.flags = new Array(32).fill(false); // alterable flags
+    const bits = p.values?.flags ?? 0;
+    this.flags = Array.from({ length: 32 }, (_, i) => ((bits >>> i) & 1) === 1); // alterable flags
 
     // animation state (Active + others with animations)
     this.animations = p.animations || null;
@@ -102,7 +126,9 @@ export class Instance {
 
   get currentImageHandle() {
     if (!this.currentDir || !this.currentDir.frames.length) return null;
-    return this.currentDir.frames[Math.min(this.frameIndex, this.currentDir.frames.length - 1)];
+    const handle = this.currentDir.frames[Math.min(this.frameIndex, this.currentDir.frames.length - 1)];
+    const colors = this.rt?.recolored?.get(this.handle);
+    return colors ? recoloredImage(this.rt.game, handle, colors) : handle;
   }
 
   currentImage() {
@@ -113,8 +139,11 @@ export class Instance {
   // --- geometry ---
 
   setPosition(x, y) {
-    this.x = x;
-    this.y = y;
+    // Log(0), overflowing powers: the original stores whole numbers, and the
+    // processor turns infinity and NaN into the smallest one. An object
+    // without a position would also never end a pixel-stepped move.
+    this.x = Number.isFinite(x) ? x : -2147483648;
+    this.y = Number.isFinite(y) ? y : -2147483648;
     this.updateBoundingBox();
   }
 

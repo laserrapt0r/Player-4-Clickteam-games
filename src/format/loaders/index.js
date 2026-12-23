@@ -4,7 +4,7 @@
 import { parseAppHeader } from './appheader.js';
 import { parseImageBank } from './imagebank.js';
 import { parseFrame } from './frame.js';
-import { parseFrameItems } from './objects.js';
+import { parseFrameItems, parsePlusHeaders, parsePlusNames, parsePlusProperties } from './objects.js';
 import { parseSoundBank } from './soundbank.js';
 import { parseMusicBank } from './musicbank.js';
 import { parseFontBank } from './fontbank.js';
@@ -46,6 +46,12 @@ export const LOADERS = {
   },
   8739: (gd, r) => { gd.header = parseAppHeader(r); },
   8745: (gd, r) => { gd.frameItems = parseFrameItems(r, settingsOf(gd)); },
+  8787: (gd, r) => { // Fusion 2.5+: headers, names, properties apart
+    gd.plusItems = parsePlusHeaders(r);
+    gd.frameItems = new Map(gd.plusItems.map((item) => [item.handle, item]));
+  },
+  8788: (gd, r) => { parsePlusNames(r, gd.plusItems || [], gd.unicode); },
+  8790: (gd, r) => { parsePlusProperties(r, gd.plusItems || [], settingsOf(gd)); },
   8747: (gd, r) => {
     // Frame handles: one u16 per frame slot
     const handles = [];

@@ -1,6 +1,7 @@
 import { telemetry } from './telemetry.js';
 import { decodeWav, isWav } from './wav.js';
 import { parseSMF, MidiPlayer } from './midi.js';
+import { Tracks } from './tracks.js';
 import { t } from '../i18n.js';
 
 // Sound player with Clickteam runtime semantics (port of the CSoundPlayer
@@ -138,6 +139,7 @@ export class Audio {
     this.musicOn = true;
     this.muted = false;
     this.held = false;             // player UI pause
+    this.tracks = new Tracks(this); // files played by extensions (ext-music.js)
   }
 
   // ------------------------------------------------------------- context
@@ -202,6 +204,7 @@ export class Audio {
 
   dispose() {
     this.stopAll();
+    this.tracks.dispose();
     if (this.gestureHandler && typeof window !== 'undefined') {
       for (const ev of ['pointerdown', 'mousedown', 'keydown', 'touchend']) {
         window.removeEventListener(ev, this.gestureHandler, { capture: true });
@@ -508,6 +511,7 @@ export class Audio {
     this.reap();
     for (const ch of this.channels) if (ch.voice) this.materialize(ch.voice);
     this.materializeMusic();
+    this.tracks.materialize();
   }
 
   dematerialize(v) {
@@ -626,6 +630,7 @@ export class Audio {
   // Player UI mute (independent of the game's own volume settings).
   setMuted(muted) {
     this.muted = !!muted;
+    this.tracks.applyLevel();
     this.applyBusGains();
   }
 
@@ -824,6 +829,7 @@ export class Audio {
   pauseAll() {
     if (this.held) return;
     this.held = true;
+    this.tracks.hold();
     for (const ch of this.channels) {
       const v = ch.voice;
       if (v && !v.paused) { this.pauseVoice(v); v.heldPause = true; }
@@ -835,6 +841,7 @@ export class Audio {
   resumeAll() {
     if (!this.held) return;
     this.held = false;
+    this.tracks.release();
     for (const ch of this.channels) {
       const v = ch.voice;
       if (v && v.heldPause) { v.heldPause = false; this.resumeVoice(v); }

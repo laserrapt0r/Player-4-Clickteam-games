@@ -45,15 +45,18 @@ storage, separately for each game.
 | Klik & Play (1994) | `.gam` with `.img` / `.snd` / `.mus` / `.mtf`, standalone EXEs, K&P installers |
 | The Games Factory, Click & Create, MMF Express | `.gam`, `.cca` (also protected), runtime EXEs, CnC installers |
 | Multimedia Fusion 1.x | `.exe`, `.ccn`, `.scr` |
-| Clickteam Fusion 2.5 | `.exe`, `.mfa` |
+| Multimedia Fusion 2, Clickteam Fusion 2.5 | `.exe`, `.mfa` |
 
 Graphics, sound (WAV incl. ADPCM, MIDI with a built-in synthesizer), events,
 movements, collisions, text/counter/score/lives objects, question objects,
 menu bars, sub-applications, AVI video (Cinepak) and many classic extensions
 (buttons, edit boxes, lists, combo boxes, INI files, file access, pop-up
-messages, drawing, hi-score table, MCI) are emulated.
+messages, drawing, hi-score table, MCI, module music, arrays, text parsers,
+pictures, system boxes, Layer, Mover and others) are emulated.
 
-**Known limits:** Multimedia Fusion 1 *editor* files with the `CnC2` header
+**Known limits:** Jamagic games are not supported; physics movements of Fusion 2.5
+and rarer third-party extensions are missing; module music (MOD/XM/IT/S3M) is
+played by a player of its own, packed `.wgm` music is not read. Multimedia Fusion 1 *editor* files with the `CnC2` header
 are not read (the built games run); WinHelp (F1) is not available; Setup
 Factory 6–8, Inno Setup, NSIS, InstallShield and Wise installers have to be
 installed under Windows/Wine first. The Klik & Play format is undocumented

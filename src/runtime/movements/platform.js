@@ -267,7 +267,7 @@ export class Platform extends MovementPlayer {
   }
 
   ladderAt(x, y) {
-    for (const inst of this.rt.frameState.obstacles()) {
+    for (const inst of this.rt.frameState.obstaclesNear(x, y, x + 1, y + 1)) {
       if (inst.item.properties?.obstacleType !== OBSTACLE.LADDER) continue;
       if (collides(x, y, x + 1, y + 1, inst.x1, inst.y1, inst.x2, inst.y2)) {
         return inst;

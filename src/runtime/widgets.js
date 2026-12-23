@@ -22,7 +22,7 @@ import { bitmapCssFont, bitmapFont, coreFontCell } from './render.js';
 // and Firefox draw them differently).
 const CSS = `
 .knp-widgets { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none;
-  overflow: hidden; font: 11px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; z-index: 2; }
+  overflow: hidden; overflow: clip; font: 11px "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, sans-serif; z-index: 2; }
 .knp-widgets > * { position: absolute; box-sizing: border-box; }
 .knp-w { color: #000; background: #fff; }
 .knp-btn { background: #c0c0c0; border: 1px solid; border-color: #fff #000 #000 #fff;
@@ -458,8 +458,31 @@ export class WidgetHost {
     this.place(inst, el);
   }
 
+  // the controls of a sub-application: a layer of its own in this one, at
+  // the object's place
+  forSubApp(rt, inst) {
+    const host = new WidgetHost(rt, this.canvas);
+    host.frame = { host: this, inst };
+    this.root.appendChild(host.root);
+    return host;
+  }
+
   // overlay over the canvas, then every control at its instance
   layout() {
+    if (this.frame) {
+      const { host, inst } = this.frame;
+      const v = host.rt.view;
+      const st = this.root.style;
+      const box = [inst.x1 - (v?.scrollX ?? 0) + (v?.offX ?? 0), inst.y1 - (v?.scrollY ?? 0) + (v?.offY ?? 0), inst.x2 - inst.x1, inst.y2 - inst.y1].map(Math.round);
+      const key = `${box},${inst.visible}`;
+      if (key !== this.lastBox) {
+        this.lastBox = key;
+        ['left', 'top', 'width', 'height'].forEach((k, i) => { st[k] = `${box[i]}px`; });
+        st.display = inst.visible ? '' : 'none';
+      }
+      this.syncItems();
+      return;
+    }
     const c = this.canvas;
     const box = `${c.offsetLeft},${c.offsetTop},${c.width},${c.height},${c.clientWidth},${c.clientHeight},${c.style.display}`;
     if (box !== this.lastBox) {
@@ -473,6 +496,10 @@ export class WidgetHost {
       st.transform = `scale(${c.clientWidth / c.width || 1}, ${c.clientHeight / c.height || 1})`;
     }
     this.syncMenu();
+    this.syncItems();
+  }
+
+  syncItems() {
     if (!this.items.size) return;
     const alive = new Set(this.rt.frameState?.instances || []);
     for (const [inst, el] of this.items) {

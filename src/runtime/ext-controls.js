@@ -210,6 +210,18 @@ function styleBox(el, s) {
   if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
 }
 
+// scrolls the list only (scrollIntoView also moved the layer that holds all
+// controls when a list stands outside the picture)
+function scrollToRow(list, i) {
+  const row = list.children[i];
+  if (!row) return;
+  const box = list.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const k = list.offsetHeight ? box.height / list.offsetHeight : 1; // zoom of the picture
+  const top = (r.top - box.top) / k - list.clientTop;
+  const below = top + r.height / k - list.clientHeight;
+  if (top < 0) list.scrollTop += top; else if (below > 0) list.scrollTop += Math.min(below, top);
+}
+
 function renderItems(container, s, onPick) {
   container.textContent = '';
   s.lines.forEach((line, i) => {
@@ -305,7 +317,7 @@ const KcList = {
       renderItems(el, s);
     }
     if (s.scrollTo !== undefined && s.scrollTo >= 0) {
-      el.children[s.scrollTo]?.scrollIntoView?.({ block: 'nearest' });
+      scrollToRow(el, s.scrollTo);
       s.scrollTo = undefined;
     }
     if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
@@ -388,7 +400,7 @@ const KcCombo = {
     if (el._simple) {
       if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
       if (el._version !== s.version) { el._version = s.version; renderItems(list, s); }
-      if (s.scrollTo !== undefined && s.scrollTo >= 0) { list.children[s.scrollTo]?.scrollIntoView?.({ block: 'nearest' }); s.scrollTo = undefined; }
+      if (s.scrollTo !== undefined && s.scrollTo >= 0) { scrollToRow(list, s.scrollTo); s.scrollTo = undefined; }
       if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
       return;
     }
@@ -841,6 +853,8 @@ export const CONTROL_EXTENSIONS = {
   kclist: KcList,
   kccombo: KcCombo,
   kcedit: KcEdit,
+  gfedit: KcEdit, // The Games Factory's builds
+  gflist: KcList,
   // CragEdit (quikhtml "Main Text Box"): Editierfeld im KCEDIT-Layout
   // (oldext.js gleicht 2 Zusatzbytes aus) mit denselben ACEs wie KCEDIT
   // (Datei laden/speichern,

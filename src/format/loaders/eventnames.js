@@ -116,6 +116,8 @@ export const conditionSystemNames = {
     [-1]: 'NoAllObjectsInZone', // _Old
   },
   [-4]: {
+    [-8]: 'Every', // Fusion 2.5
+    [-7]: 'TimerEquals', // Fusion 2.5
     [-5]: 'CompareAwayTime',
     [-4]: 'Every',
     [-3]: 'TimerEquals',
@@ -170,6 +172,8 @@ export const conditionObjectNames = {
   [-39]: 'IsUnderline',
   [-38]: 'IsItalic',
   [-37]: 'IsBold',
+  [-45]: 'CompareForObject', // Fusion 2.5: two values, tested per object
+  [-41]: 'OnEachObject', // Fusion 2.5: loop started by ForEach
   [-36]: 'CompareAlterableString',
   [-35]: 'NamedNodeReached',
   [-34]: 'PickRandom',
@@ -215,7 +219,7 @@ export const actionSystemNames = {
     80: 'PasteActive',
     81: 'BringToFront',
     82: 'BringToBack',
-    83: 'AddBackdrop',
+    83: 'PasteActive',
     84: 'ReplaceColor',
     85: 'SetScale',
     86: 'SetXScale',
@@ -346,6 +350,7 @@ export const actionSystemNames = {
   },
   [-5]: {
     0: 'CreateObject',
+    2: 'CreateObjectAt', // Fusion 2.5: x, y, layer as expressions
   },
   [-4]: {
     0: 'SetTimer',
@@ -485,6 +490,7 @@ export const actionObjectNames = {
   59: 'MoveBehind',
   60: 'MoveInFront',
   61: 'MoveToLayer',
+  76: 'ForEach', // Fusion 2.5
   62: 'AddToDebugger',
   63: 'SetEffect',
   64: 'SetEffectParameter',
@@ -683,6 +689,7 @@ export const expressionSystemNames = {
     57: 'TemporaryBinaryFilePath',
     58: 'FloatToString',
     59: 'Atan2',
+    65: 'RandomRange', // Fusion 2.5
   },
 };
 

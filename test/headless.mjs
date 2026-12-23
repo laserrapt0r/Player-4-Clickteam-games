@@ -28,6 +28,8 @@ import { expandInstallers, knpBanksFor, knpGamFor, sfxEntries } from '../src/for
 import { GameData } from '../src/format/gamedata.js';
 import { LOADERS } from '../src/format/loaders/index.js';
 import { RuntimeCore } from '../src/runtime/runtime.js';
+import { Audio } from '../src/runtime/audio.js';
+import { Tracks } from '../src/runtime/tracks.js';
 import { telemetry } from '../src/runtime/telemetry.js';
 import { setLang } from '../src/i18n.js';
 
@@ -56,6 +58,7 @@ export class FakeInput {
     this.down = new Set();
     this.pressed = new Set();
     this.anyPressed = false;
+    this.lastKey = 0;
     this.mouseX = 0;
     this.mouseY = 0;
     this.mouseDown = [false, false, false];
@@ -81,6 +84,9 @@ export class FakeInput {
 
   release(vk) { this.down.delete(vk); }
 
+  pressVk(vk) { this.press(vk); this.lastKey = vk; }
+  releaseVk(vk) { this.release(vk); }
+
   click(x, y, button = 0) {
     this.mouseX = x;
     this.mouseY = y;
@@ -102,13 +108,26 @@ export class FakeInput {
 }
 
 export class FakeAudio {
-  constructor() { this.samples = 0; this.music = 0; this.playing = []; this.musicNames = []; }
+  constructor() {
+    this.samples = 0; this.music = 0; this.playing = []; this.musicNames = [];
+    // files played by extensions (ext-music.js): silent, on simulated time
+    this.running = false; this.muted = false;
+    this.clock = () => (globalThis.__knp?.runtime?.globalTicks ?? 0) / (globalThis.__knp?.runtime?.frameRate || 50);
+    this.tracks = new Tracks(this);
+  }
+  ensureContext() { return null; }
   playSample() { this.samples++; }
   playMusic(ref) { this.music++; this.musicNames.push(ref?.name ?? String(ref?.handle ?? ref)); }
   stopMusic() {}
   stopAllSamples() {}
   stopAll() {}
   musicPlaying() { return false; }
+}
+// everything else the runtime can ask of Audio: silence
+for (const name of Object.getOwnPropertyNames(Audio.prototype)) {
+  if (name === 'constructor' || Object.hasOwn(FakeAudio.prototype, name)) continue;
+  if (typeof Object.getOwnPropertyDescriptor(Audio.prototype, name).value !== 'function') continue;
+  FakeAudio.prototype[name] = () => (/^get/.test(name) ? 0 : undefined);
 }
 
 export function loadGame(buf) {
@@ -218,7 +237,7 @@ export async function attachExternalFiles(gd, file) {
   gd.externalFiles = new Map();
   let names = [];
   const onDisk = !!(await stat(file).catch(() => null));
-  try { if (!onDisk) throw new Error('installer'); names = await readdir(dir); } catch { // inside an archive/installer: its files
+  try { if (!onDisk) throw new Error('installer'); names = await readdir(dir, { recursive: true }); } catch { // inside an archive/installer: its files
     const inst = installerFiles.get(gd);
     const prefix = `${dirname(inst?.file ?? file)}/`;
     for (const s of inst?.sources || []) {
@@ -227,9 +246,14 @@ export async function attachExternalFiles(gd, file) {
     }
     return;
   }
+  let total = 0;
   for (const f of names) {
+    if (total > 96 << 20) break;
     const st = await stat(join(dir, f)).catch(() => null);
-    if (st?.isFile() && st.size <= 16 << 20) gd.externalFiles.set(f, new Uint8Array(await readFile(join(dir, f))));
+    if (st?.isFile() && st.size <= 16 << 20) {
+      gd.externalFiles.set(f, new Uint8Array(await readFile(join(dir, f))));
+      total += st.size;
+    }
   }
 }
 
@@ -268,7 +292,7 @@ export function clickTargets(rt) {
 }
 
 // Auto driver resembling tools/browser-sweep.mjs (menus first, then keys).
-function autoSteps(seconds) {
+export function autoSteps(seconds) {
   const steps = [];
   let t = 1.3;
   const tap = (key, hold = 0.09) => { steps.push({ t, key, hold }); t += hold + 0.12; };

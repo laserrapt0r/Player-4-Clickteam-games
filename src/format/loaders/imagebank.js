@@ -37,7 +37,7 @@
 // (compared after 15/16-bit expansion) gets alpha 0, all others 255.
 
 import { ByteReader } from '../bytereader.js';
-import { inflateZlib } from '../inflate.js';
+import { inflateZlib, lz4Block } from '../inflate.js';
 
 export const IMAGE_FLAGS = {
   RLE: 1,
@@ -206,10 +206,49 @@ export function decodeFlags(flagByte) {
 }
 
 // Read a single image item ("NormalImage") at the reader's position.
+function parsePlusImage(r, handle, settings) {
+  const checksum = r.i32();
+  const references = r.i32();
+  r.skip(4);
+  const dataSize = r.i32();
+  const width = r.i16();
+  const height = r.i16();
+  const gfxMode = r.byte();
+  const flags = decodeFlags(r.byte());
+  r.skip(2);
+  const hotspotX = r.i16();
+  const hotspotY = r.i16();
+  const actionX = r.i16();
+  const actionY = r.i16();
+  const c = r.color();
+  const transparent = { r: c.r, g: c.g, b: c.b };
+  const size = r.i32();
+  const pixels = lz4Block(r.bytes(dataSize - 4), size);
+  let rgba;
+  if (gfxMode === 8) { // B, G, R, A
+    rgba = new Uint8ClampedArray(width * height * 4);
+    for (let o = 0; o < rgba.length; o += 4) {
+      rgba[o] = pixels[o + 2];
+      rgba[o + 1] = pixels[o + 1];
+      rgba[o + 2] = pixels[o];
+      // without the RGBA flag the 4th byte is unused (0): colour key
+      rgba[o + 3] = flags.rgba ? pixels[o + 3]
+        : pixels[o + 2] === c.r && pixels[o + 1] === c.g && pixels[o] === c.b ? 0 : 255;
+    }
+  } else {
+    rgba = decodeToRGBA(pixels, width, height, gfxMode, flags, transparent, settings.palette);
+  }
+  return {
+    handle, checksum, references, width, height, gfxMode, flags,
+    hotspotX, hotspotY, actionX, actionY, transparent, rgba,
+  };
+}
+
 export function parseImageItem(reader, settings = {}) {
   const build = settings.build ?? 292;
   let handle = reader.i32();
   if (build >= 284) handle -= 1;
+  if (settings.twoFivePlus) return parsePlusImage(reader, handle, settings);
 
   const decompressedSize = reader.i32();
   const compSize = reader.i32();

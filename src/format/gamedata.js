@@ -114,7 +114,7 @@ export class GameData {
       case 8763: this.copyright = r.string(this.unicode); break;
       case 8750: {
         this.editorFilename = r.string(this.unicode);
-        if (this.productBuild > 284) {
+        if (this.productBuild > 285) { // Area 52, build 285: old order
           this.decryptor.makeKey(this.name, this.copyright, this.editorFilename);
         } else {
           this.decryptor.makeKey(this.editorFilename, this.name, this.copyright);

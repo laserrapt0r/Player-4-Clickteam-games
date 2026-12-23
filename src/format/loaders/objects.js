@@ -11,6 +11,7 @@
 // Targets Fusion 2.5 build >= 284 "NORMAL" games (e.g. build 292 PAMU);
 // the pre-284 MMF2 layout is also supported.
 
+import { readRtfObject } from '../rtf.js';
 import { ByteReader } from '../bytereader.js';
 import { inflateZlib } from '../inflate.js';
 
@@ -512,14 +513,16 @@ function readText(r, unicode) {
 // ---------------------------------------------------------------------------
 // Sub-application
 
-function readSubApplication(r) {
-  return {
-    width: r.i32(),
-    height: r.i32(),
-    version: r.i16(),
-    startFrame: r.i16(),
-    options: r.i32(),
-  };
+function readSubApplication(r, unicode) {
+  // size of the block, picture size, version, start frame, options, 8 bytes
+  // unused, then the file of an external application
+  r.skip(4);
+  const sa = { width: r.i32(), height: r.i32(), version: r.i16(), startFrame: r.i16(), options: r.i32(), name: '' };
+  try {
+    r.skip(8);
+    if (!(sa.options & 0x4000)) sa.name = r.string(unicode);
+  } catch { /* no name */ }
+  return sa;
 }
 
 // ---------------------------------------------------------------------------
@@ -657,10 +660,14 @@ function readObjectCommon(r, objectType, settings) {
         common.counters = readCounters(r);
         break;
       case OBJECT_TYPE.SUB_APPLICATION:
-        common.subApplication = readSubApplication(r);
+        common.subApplication = readSubApplication(r, unicode);
+        break;
+      case OBJECT_TYPE.RTF:
+        common.rtf = readRtfObject(r);
+        common.width = common.rtf.width; common.height = common.rtf.height;
         break;
       default:
-        break; // RTF and others: not parsed
+        break;
     }
   }
   if (extensionOffset > 0) {
@@ -731,23 +738,57 @@ function readSubChunk(r, settings) {
   return { id, data };
 }
 
+const newItem = () => ({
+  handle: -1,
+  objectType: -1,
+  typeName: '',
+  name: null,
+  flags: null,          // header BitDict: LoadOnCall/Discardable/Global
+  inkEffect: 0,         // low 16 bits of the ink-effect word
+  inkEffectValue: 0,    // full parameter dword
+  transparent: false,   // ink-effect word bit 28
+  antialias: false,     // ink-effect word bit 29
+  rgbCoeff: { r: 255, g: 255, b: 255 },
+  blend: 255,
+  shader: null,
+  properties: null,
+});
+
+function readHeader(item, cr) {
+  item.handle = cr.i16();
+  item.objectType = cr.i16();
+  item.flags = bitDict(HEADER_FLAG_NAMES, cr.u16());
+  cr.skip(2); // reserved
+  const inkWord = cr.u32();
+  const inkParam = cr.u32();
+  item.inkEffect = inkWord & 0xffff;
+  item.transparent = (inkWord & (1 << 28)) !== 0;
+  item.antialias = (inkWord & (1 << 29)) !== 0;
+  item.inkEffectValue = inkParam;
+  if ((inkWord & 0xff) === 1) {
+    // semi-transparent: low byte of the parameter is the coefficient
+    item.inkEffectValue = inkParam & 0xff;
+  } else {
+    item.rgbCoeff = {
+      r: inkParam & 0xff,
+      g: (inkParam >>> 8) & 0xff,
+      b: (inkParam >>> 16) & 0xff,
+    };
+    item.blend = (inkParam >>> 24) & 0xff;
+  }
+  item.typeName = objectTypeName(item.objectType);
+}
+
+function readProperties(item, data, settings) {
+  const pr = new ByteReader(data);
+  if (item.objectType === OBJECT_TYPE.QUICK_BACKDROP) item.properties = readQuickBackdrop(pr);
+  else if (item.objectType === OBJECT_TYPE.BACKDROP) item.properties = readBackdrop(pr);
+  else item.properties = readObjectCommon(pr, item.objectType, settings);
+}
+
 function readObjectInfo(r, settings) {
   const unicode = !!settings.unicode;
-  const item = {
-    handle: -1,
-    objectType: -1,
-    typeName: '',
-    name: null,
-    flags: null,          // header BitDict: LoadOnCall/Discardable/Global
-    inkEffect: 0,         // low 16 bits of the ink-effect word
-    inkEffectValue: 0,    // full parameter dword
-    transparent: false,   // ink-effect word bit 28
-    antialias: false,     // ink-effect word bit 29
-    rgbCoeff: { r: 255, g: 255, b: 255 },
-    blend: 255,
-    shader: null,
-    properties: null,
-  };
+  const item = newItem();
 
   let propertiesData = null;
 
@@ -758,28 +799,7 @@ function readObjectInfo(r, settings) {
     const cr = new ByteReader(data);
     switch (id) {
       case SUBCHUNK_HEADER: {
-        item.handle = cr.i16();
-        item.objectType = cr.i16();
-        item.flags = bitDict(HEADER_FLAG_NAMES, cr.u16());
-        cr.skip(2); // reserved
-        const inkWord = cr.u32();
-        const inkParam = cr.u32();
-        item.inkEffect = inkWord & 0xffff;
-        item.transparent = (inkWord & (1 << 28)) !== 0;
-        item.antialias = (inkWord & (1 << 29)) !== 0;
-        item.inkEffectValue = inkParam;
-        if ((inkWord & 0xff) === 1) {
-          // semi-transparent: low byte of the parameter is the coefficient
-          item.inkEffectValue = inkParam & 0xff;
-        } else {
-          item.rgbCoeff = {
-            r: inkParam & 0xff,
-            g: (inkParam >>> 8) & 0xff,
-            b: (inkParam >>> 16) & 0xff,
-          };
-          item.blend = (inkParam >>> 24) & 0xff;
-        }
-        item.typeName = objectTypeName(item.objectType);
+        readHeader(item, cr);
         break;
       }
       case SUBCHUNK_NAME:
@@ -803,16 +823,7 @@ function readObjectInfo(r, settings) {
     }
   }
 
-  if (propertiesData) {
-    const pr = new ByteReader(propertiesData);
-    if (item.objectType === OBJECT_TYPE.QUICK_BACKDROP) {
-      item.properties = readQuickBackdrop(pr);
-    } else if (item.objectType === OBJECT_TYPE.BACKDROP) {
-      item.properties = readBackdrop(pr);
-    } else {
-      item.properties = readObjectCommon(pr, item.objectType, settings);
-    }
-  }
+  if (propertiesData) readProperties(item, propertiesData, settings);
   return item;
 }
 
@@ -829,6 +840,34 @@ export function parseFrameItems(reader, settings = {}) {
     items.set(item.handle, item);
   }
   return items;
+}
+
+// Fusion 2.5+ keeps the object bank in separate chunks, all in the same
+// order: 8787 headers (16 bytes each), 8788 names (zero-terminated), 8790
+// properties (each u32 size, u32 compressed size, zlib data).
+export function parsePlusHeaders(r) {
+  const list = [];
+  while (r.remaining() >= 16) {
+    const item = newItem();
+    readHeader(item, r);
+    list.push(item);
+  }
+  return list;
+}
+
+export function parsePlusNames(r, list, unicode) {
+  for (const item of list) {
+    if (r.remaining() <= 0) break;
+    item.name = r.string(unicode);
+  }
+}
+
+export function parsePlusProperties(r, list, settings) {
+  for (const item of list) {
+    if (r.remaining() < 8) break;
+    const size = r.i32();
+    readProperties(item, inflateZlib(r.bytes(r.i32()), size), settings);
+  }
 }
 
 // Convenience loader hook for GameData.read({ loaders }).

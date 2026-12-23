@@ -11,6 +11,7 @@ import { ANIM } from '../instance.js';
 import { wrapInstance } from './interpreter.js';
 import { menuParam } from '../menubar.js';
 import { SUBAPP_ACTIONS } from '../subapp.js';
+import { soundFile } from '../vfs.js';
 
 // Anaconda CollidingCommon: Stop/Bounce inside a "leaving playfield" group
 // push the instance back inside the playfield borders.
@@ -236,6 +237,31 @@ function setCounter(interp, inst, value) {
   inst.counterValue = Math.min(max, Math.max(min, value));
 }
 
+const rgbNumber = (c) => ((c?.r & 255) << 16) | ((c?.g & 255) << 8) | (c?.b & 255);
+const colorRef = (v) => ({ r: v & 255, g: (v >> 8) & 255, b: (v >> 16) & 255 });
+// value of a parameter that is either a stored number or an expression
+const indexOrExpr = (interp, e, i) => (Array.isArray(e.params[i]?.value?.items) ? interp.expr(e, i) : interp.val(e, i));
+
+// Directly behind or in front of the first picked object of another type
+// (same layer only; draw order = order of the list)
+function moveNextTo(interp, e, inst, inFront) {
+  const other = interp.getInstances(e, e.params[0]?.value?.objectInfo)[0];
+  if (!other || other === inst || (other.layer | 0) !== (inst.layer | 0)) return;
+  const fs = interp.rt.frameState, list = fs.instances;
+  const from = list.indexOf(inst);
+  if (from < 0) return;
+  list.splice(from, 1);
+  const at = list.indexOf(other);
+  list.splice(at < 0 ? from : at + (inFront ? 1 : 0), 0, inst);
+  fs.version++;
+}
+
+function playFile(interp, e, loops) {
+  const rt = interp.rt;
+  const item = soundFile(rt, interp.expr(e, 0));
+  if (item) rt.audio.playSample(item, { loops, channel: interp.expr(e, 1) - 1, tick: sampleTick(interp) });
+}
+
 export const ACTIONS = {
   ...SUBAPP_ACTIONS,
   // ------------------------------------------------------------- system
@@ -263,20 +289,54 @@ export const ACTIONS = {
       interp.setGlobalString(interp.globalIndex(e, 0), String(interp.expr(e, 1)));
     },
   },
+  ForEach: {
+    execute(interp, e) { interp.forEachObject(interp.expr(e, 0), interp.getInstances(e).slice()); },
+  },
+  SetTimer: {
+    execute(interp, e) { interp.setTimer(interp.timeParam(e, 0)); },
+  },
+  // The keyboard and the gamepad are always both active here, so there is
+  // nothing to switch.
+  ChangeControlType: { execute() {} },
+  ChangeInputKey: {
+    execute(interp, e) {
+      const p = interp.rt.players[e.objectInfo];
+      const name = ['up', 'down', 'left', 'right', 'button1', 'button2', 'button3', 'button4'][interp.expr(e, 0)];
+      const key = interp.val(e, 1);
+      if (p && name && key > 0 && key < 256) p.keys[name] = key;
+    },
+  },
+  StartLoop: {
+    execute(interp, e) { interp.startFastLoop(interp.expr(e, 0), interp.expr(e, 1)); },
+  },
+  StopLoop: {
+    execute(interp, e) {
+      const loop = interp.fastLoop(interp.expr(e, 0));
+      if (loop) loop.running = false;
+    },
+  },
+  SetLoopIndex: {
+    execute(interp, e) {
+      const loop = interp.fastLoop(interp.expr(e, 0));
+      if (loop) loop.index = Math.trunc(Number(interp.expr(e, 1)) || 0);
+    },
+  },
   ActivateGroup: {
     execute(interp, e) {
-      interp.containerForPointer(e.params[0]?.value)?.enable();
+      interp.containerForPointer(e)?.enable();
     },
   },
   DeactivateGroup: {
     execute(interp, e) {
-      interp.containerForPointer(e.params[0]?.value)?.disable();
+      interp.containerForPointer(e)?.disable();
     },
   },
   SetRandomSeed: { execute: () => {} },
 
   // --------------------------------------------------------------- game
   NextFrame: { execute: (interp) => interp.rt.nextFrame() },
+  FullscreenMode: { execute: () => {} }, // the page decides about its size
+  WindowedMode: { execute: () => {} },
   PreviousFrame: { execute: (interp) => interp.rt.previousFrame() },
   RestartFrame: { execute: (interp) => interp.rt.restartFrame() },
   RestartApplication: { execute: (interp) => interp.rt.restartApplication() },
@@ -293,6 +353,8 @@ export const ACTIONS = {
       interp.rt.jumpToFrame(index);
     },
   },
+
+  PauseApplication: { execute: (interp) => interp.rt.pause() },
 
   // ------------------------------------------------------------ speaker
   // Sample/music parameters are passed whole ({handle, flags, name}): the
@@ -312,6 +374,8 @@ export const ACTIONS = {
     execute: (interp, e) => interp.rt.audio.playSample(e.params[0]?.value,
       { loops: interp.expr(e, 2), channel: interp.expr(e, 1) - 1, tick: sampleTick(interp) }),
   },
+  PlayChannelFileSample: { execute: (interp, e) => playFile(interp, e, 1) },
+  PlayLoopingChannelFileSample: { execute: (interp, e) => playFile(interp, e, interp.expr(e, 2)) },
   StopAllSamples: { execute: (interp) => interp.rt.audio.stopAllSamples() },
   StopSample: { execute: (interp, e) => interp.rt.audio.stopSample(e.params[0]?.value) },
   PauseSample: { execute: (interp, e) => interp.rt.audio.pauseSample(e.params[0]?.value) },
@@ -428,6 +492,18 @@ export const ACTIONS = {
     },
   },
 
+  CreateObjectAt: {
+    execute(interp, e) {
+      const o = e.params[0]?.value;
+      const layers = interp.rt.frameState.frame.layers?.length || 1;
+      const layer = Math.min(layers, Math.max(1, Math.trunc(interp.expr(e, 3)) || 1)) - 1;
+      ACTIONS.CreateObject.execute(interp, { ...e, params: [{ value: {
+        objectInfo: o?.objectInfo,
+        position: { flags: 0, objectInfoParent: 0xffff, x: Math.trunc(interp.expr(e, 1)), y: Math.trunc(interp.expr(e, 2)), layer },
+      } }] });
+    },
+  },
+
   // ---------------------------------------------------- object movement
   SetPosition: {
     execute(interp, e) {
@@ -480,6 +556,30 @@ export const ACTIONS = {
   SetSpeed: {
     executeInstance(interp, e, inst) {
       inst.movement?.setSpeed?.(interp.expr(e, 0));
+    },
+  },
+  SetAcceleration: {
+    executeInstance(interp, e, inst) { inst.movement?.setAcceleration?.(interp.expr(e, 0)); },
+  },
+  SetDeceleration: {
+    executeInstance(interp, e, inst) { inst.movement?.setDeceleration?.(interp.expr(e, 0)); },
+  },
+  // 0 = opaque … 128
+  SetSemiTransparency: {
+    executeInstance(interp, e, inst) {
+      inst.ink = { effect: 1, value: Math.max(0, Math.min(128, Math.trunc(Number(interp.expr(e, 0)) || 0))) };
+    },
+  },
+  // 0 = opaque … 255
+  SetAlphaCoefficient: {
+    executeInstance(interp, e, inst) {
+      inst.alpha = 255 - Math.max(0, Math.min(255, Math.trunc(Number(interp.expr(e, 0)) || 0)));
+    },
+  },
+  SetInkEffect: {
+    executeInstance(interp, e, inst) {
+      const p = e.params[0]?.value;
+      inst.ink = { effect: p?.value1 ?? 0, value: p?.value2 ?? 0 };
     },
   },
   SetMaximumSpeed: {
@@ -597,8 +697,51 @@ export const ACTIONS = {
         handle: -100000 - fs.pasteCount, objectType: 1, name: 'pasted', flags: {}, inkEffect: 0,
         properties: { kind: 'backdrop', image: handle, obstacleType, collisionMode: 0, width: img.width, height: img.height },
       };
-      fs.createInstance(item, Math.round(inst.x1), Math.round(inst.y1));
+      fs.createInstance(item, Math.round(inst.x1), Math.round(inst.y1), inst.layer);
       fs.invalidateObstacles?.();
+    },
+  },
+  // pictures pasted into the background, of one layer (1 = lowest; 0 = all)
+  DeleteAllCreatedBackdrops: {
+    execute(interp, e) {
+      const fs = interp.rt.frameState;
+      const layer = Math.trunc(Number(interp.expr(e, 0)) || 0);
+      for (const b of [...fs.backdrops]) if (b.item.name === 'pasted' && (layer <= 0 || (b.layer || 0) === layer - 1)) fs.remove(b);
+      fs.invalidateObstacles();
+    },
+  },
+  MoveBehind: { executeInstance: (interp, e, inst) => moveNextTo(interp, e, inst, false) },
+  MoveInFront: { executeInstance: (interp, e, inst) => moveNextTo(interp, e, inst, true) },
+  AddToDebugger: { executeInstance() {} },
+  SelectMovement: {
+    executeInstance(interp, e, inst) {
+      const i = Math.trunc(indexOrExpr(interp, e, 0));
+      if (i !== (inst.movementIndex ?? 0)) interp.rt.attachMovement(inst, i);
+    },
+  },
+  SetGravity: { // platform movement
+    executeInstance(interp, e, inst) { inst.movement?.setGravity?.(Number(interp.expr(e, 0)) || 0); },
+  },
+  // changes the images of the object, so of all its instances, until the
+  // frame ends
+  ReplaceColor: {
+    execute(interp, e) {
+      const [from, to] = [0, 1].map((i) => rgbNumber(e.params[i]?.value));
+      const all = (interp.rt.recolored ??= new Map());
+      for (const handle of new Set(interp.getInstances(e).map((i) => i.handle))) {
+        const colors = (all.get(handle) ?? []).map(([a, b]) => [a, b === from ? to : b]);
+        if (!colors.some(([a]) => a === from)) colors.push([from, to]);
+        all.set(handle, colors);
+      }
+    },
+  },
+  MoveToLayer: { // 1 = lowest layer; the object becomes the topmost one there
+    executeInstance(interp, e, inst) {
+      const fs = interp.rt.frameState;
+      const layer = Math.trunc(interp.expr(e, 0)) - 1;
+      if (!(layer >= 0 && layer < (fs.frame.layers?.length || 1))) return;
+      inst.layer = layer;
+      ACTIONS.BringToFront.executeInstance(interp, e, inst);
     },
   },
   BringToFront: {
@@ -698,6 +841,8 @@ export const ACTIONS = {
       setCounter(interp, inst, inst.counterValue ?? 0);
     },
   },
+  SetCounterColor1: { executeInstance(interp, e, inst) { (inst.barColors ??= {}).color1 = colorRef(interp.expr(e, 0)); } },
+  SetCounterColor2: { executeInstance(interp, e, inst) { (inst.barColors ??= {}).color2 = colorRef(interp.expr(e, 0)); } },
   SetMaximumValue: {
     executeInstance(interp, e, inst) {
       inst.counterMax = interp.expr(e, 0);

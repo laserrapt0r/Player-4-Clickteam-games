@@ -8,6 +8,7 @@
 // Produces the same GameData-like model as the Fusion 2.5 exe path; the
 // events are converted by oldevents.js.
 
+import { readRtfObject } from './rtf.js';
 import { ByteReader } from './bytereader.js';
 import { inflateClick } from './inflate.js';
 import { decodeToRGBA, decodeFlags } from './loaders/imagebank.js';
@@ -111,7 +112,8 @@ function bits(names, v) {
 }
 
 const NEW_FLAG_NAMES = ['DoNotSaveBackground', 'SolidBackground', 'CollisionBox', 'VisibleAtStart', 'ObstacleSolid', 'ObstaclePlatform', 'AutomaticRotation'];
-const COMMON_FLAG_NAMES = ['Displays', 'Scroll', 'NeverKill', 'NoColl?', 'ManualSleep', 'Values', 'Sprites', 'Internal', 'Movements', 'Animations', 'Background', 'Extension', 'Quick', 'Text', 'Counters', 'NeverSleep'];
+// the same bits as in MMF 2 (loaders/objects.js): KcBoxB carries 386 in both
+const COMMON_FLAG_NAMES = ['DisplayInFront', 'Background', 'Backsave', 'RunBeforeFadeIn', 'Movements', 'Animations', 'TabStop', 'WindowProc', 'Values', 'Sprites', 'InternalBacksave', 'ScrollingIndependant', 'QuickDisplay', 'NeverKill', 'NeverSleep', 'ManualSleep'];
 
 // --------------------------------------------------------------- objects
 
@@ -256,6 +258,9 @@ function readCommon(d, objectType) {
         c.displayTypeName = ['Hidden', 'Numbers', 'VerticalBar', 'HorizontalBar', 'Animation'][c.displayType] ?? String(c.displayType);
         p.counters = c;
         p.width = c.width; p.height = c.height;
+      } else if (objectType === 8) {
+        p.rtf = readRtfObject(r);
+        p.width = p.rtf.width; p.height = p.rtf.height;
       } else if (objectType === 9) {
         r.u32();
         p.subApplication = { width: r.i16(), height: r.i16(), raw: r.bytesCopy(Math.min(r.remaining(), 400)) };
@@ -347,6 +352,39 @@ function readObjectBank(d) {
 
 // ----------------------------------------------------------------- banks
 
+// 256-color images hold indices into the palette of the frame that shows
+// them. Frames can have palettes of their own (Splinter Source: logo frame
+// and game; JonnyRPG: four): the images of such a frame are a second set,
+// decoded when used.
+const palettePixels = new WeakMap(); // image -> index data
+const samePalette = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((c, i) => c.r === b[i].r && c.g === b[i].g && c.b === b[i].b));
+
+function paletteImages(gd, first) {
+  if (!first || gd.frames.every((f) => !f.palette || samePalette(f.palette, first))) return;
+  const sets = [{ palette: first, images: gd.images }];
+  gd.imagesOf = (frame) => {
+    const palette = frame?.palette || first;
+    let set = sets.find((s) => samePalette(s.palette, palette));
+    if (!set) {
+      const images = new Map();
+      for (const [handle, img] of sets[0].images) {
+        const pix = palettePixels.get(img);
+        if (!pix) { images.set(handle, img); continue; }
+        const { r, g, b } = palette[0];
+        const own = { ...img, transparent: { r, g, b } };
+        let rgba = null;
+        Object.defineProperty(own, 'rgba', {
+          enumerable: true, configurable: true,
+          get: () => (rgba ??= decodeToRGBA(pix, img.width, img.height, img.gfxMode, img.flags, own.transparent, palette)),
+        });
+        images.set(handle, own);
+      }
+      sets.push(set = { palette, images });
+    }
+    return set.images;
+  };
+}
+
 function readImages(d, palette) {
   const images = new Map();
   if (!d || d.length < 4) return images;
@@ -375,6 +413,7 @@ function readImages(d, palette) {
         if (c0) img.transparent = { r: c0.r, g: c0.g, b: c0.b };
       }
       img.rgba = decodeToRGBA(pix, width, height, gfxMode, flags, img.transparent, palette);
+      if (gfxMode === 3) palettePixels.set(img, pix);
       images.set(it.handle, img);
     } catch { /* skip broken image */ }
   }
@@ -404,9 +443,9 @@ function readFonts(d) {
       const wide = w32 >= 0 && w32 <= 1000 && w32 % 100 === 0;
       const f = wide
         ? { height: dv.getInt32(B, true), width: dv.getInt32(B + 4, true), weight: w32 || 400,
-          italic: d[B + 20], underline: d[B + 21], strikeOut: d[B + 22] }
+          italic: d[B + 20], underline: d[B + 21], strikeOut: d[B + 22], charSet: d[B + 23] }
         : { height: dv.getInt16(B, true), width: dv.getInt16(B + 2, true), weight: dv.getInt16(B + 8, true) || 400,
-          italic: d[B + 10], underline: d[B + 11], strikeOut: d[B + 12] };
+          italic: d[B + 10], underline: d[B + 11], strikeOut: d[B + 12], charSet: d[B + 13] };
       const fr = new ByteReader(d);
       fr.skip(B + (wide ? 28 : 18));
       f.faceName = fr.ascii(32).replace(/\0[\s\S]*$/, '').trim() || 'Arial';
@@ -485,22 +524,25 @@ function readMusic(d) {
 
 // 1.0 module table 0x2228: u16 count, u16 slots, entries u16 size,
 // u16 slot, u32 stamp, filename (type = 32 + slot).
-// 1.5 list 0x2234: u16 count, u16 high-water, entries u16 type, u16 slot,
+// 1.5 list 0x2234: u16 count, u16 high-water, entries u16 size, u16 slot,
 // u32 stamp, 8 bytes, filename, subtype.
-function readExtensions(d10, d15) {
+export function readExtensions(d10, d15) {
   const list = [];
   if (d15 && d15.length >= 4) {
     const r = new ByteReader(d15);
     const count = r.u16();
     r.u16();
     for (let i = 0; i < count && r.remaining() > 16; i++) {
-      const type = r.u16();
-      r.u16();
+      const start = r.tell();
+      const size = r.u16();
+      const slot = r.u16();
       r.u32();
       r.skip(8);
       const file = cstr(r);
       const subType = cstr(r);
-      if (type >= 32) list[type - 32] = { handle: type - 32, file, name: file.replace(/\.[^.]*$/, ''), subType };
+      list[slot] = { handle: slot, file, name: file.replace(/\.[^.]*$/, ''), subType };
+      if (size < 16) break;
+      r.seek(start + size);
     }
     return list;
   }
@@ -649,6 +691,7 @@ export function parseMmf1(u8) {
   gd.frames = frames;
   gd.frameItems = readObjectBank(data(0x2229));
   gd.images = readImages(data(0x6666), firstPalette);
+  paletteImages(gd, firstPalette);
   gd.fontBank = readFonts(data(0x6667));
   gd.sounds = readSounds(data(0x6668));
   gd.music = readMusic(data(0x6669));

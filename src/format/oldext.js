@@ -42,6 +42,25 @@ function kcbutton(data, flavor) {
   const strings = type === 2 ? Array.from({ length: count }, (_, i) => cstr(src, 10 + 41 * i, 41)) : [cstr(src, 10, 41), ''];
   const full = src.length >= 998;
   const o = new Out();
+  // Newer builds (MMF 1.5): LOGFONT16 directly behind the head, font and
+  // background colour, 16 custom colours, 40 bytes, the three image handles,
+  // 10 bytes, then zero-terminated strings
+  if (flavor === 'mmf1' && !full && src.length > 188 && !dv.getInt16(12, true) && !dv.getInt16(14, true) && !dv.getInt16(16, true)
+    && dv.getInt16(18, true) % 100 === 0 && src[28] > 32) {
+    o.i16(width); o.i16(height); o.i16(type); o.i16(count); o.i32(dv.getUint16(8, true) & 0x1f);
+    for (let k = 0; k < 5; k++) o.i32(dv.getInt16(10 + 2 * k, true));
+    o.raw(src.subarray(20, 68));
+    for (let k = 0; k < 3; k++) o.i16(dv.getInt16(172 + 2 * k, true));
+    o.zero(6);
+    o.i16(0); // align
+    let at = 188;
+    for (let n = type === 2 ? count : 2; n > 0; n--) {
+      const line = cstr(src, at, src.length);
+      o.str(line);
+      at += line.length + 1;
+    }
+    return o.done();
+  }
   o.i16(width); o.i16(height); o.i16(type); o.i16(count); o.i32(dv.getUint16(8, true) & 0x1f);
   // LOGFONT (32-bit fields, ANSI face)
   if (full) {
@@ -112,11 +131,19 @@ function listLike(data, flavor, combo) {
   }
   const at = combo ? 98 : 166;
   o.i32(dv.getInt32(at, true));
-  const count = Math.max(0, Math.min(dv.getUint16(at + 4, true), Math.floor((src.length - at - 6) / 41)));
+  let count = dv.getUint16(at + 4, true);
+  // Newer builds (MMF 1.5): shorter than the line slots would need; 16 bytes
+  // (list: number of the first line; combo: colour; 12 zero) behind the count, then zero-terminated lines
+  const packed = flavor === 'mmf1' && src.length < 1000 && src.length >= at + 22 && src.length !== at + 6 + 41 * count;
+  if (!packed) count = Math.max(0, Math.min(count, Math.floor((src.length - at - 6) / 41)));
   o.i16(count);
-  o.i32(0);                           // 0-based line numbers
+  o.i32(packed && !combo ? dv.getInt32(at + 6, true) : 0); // number of the first line
   o.zero(12);
-  for (let i = 0; i < count; i++) o.str(cstr(src, at + 6 + 41 * i, 41));
+  for (let i = 0, pos = at + 22; i < count; i++) {
+    const line = packed ? cstr(src, pos, src.length) : cstr(src, at + 6 + 41 * i, 41);
+    pos += line.length + 1;
+    o.str(line);
+  }
   return o.done();
 }
 
@@ -126,8 +153,11 @@ const CONVERTERS = {
   kcini,
   gfini: kcini,
   kcedit,
+  gfedit: kcedit,
   cragedit,
+  gfhisc: lead,
   kclist: (d, f) => listLike(d, f, false),
+  gflist: (d, f) => listLike(d, f, false),
   kccombo: (d, f) => listLike(d, f, true),
 };
 

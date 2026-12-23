@@ -219,7 +219,7 @@ export function readKnpFonts(u8) {
       height: dv.getInt16(14, true),
       width: dv.getInt16(16, true),
       weight: dv.getInt16(22, true) || 400,
-      italic: rec[24], underline: rec[25], strikeOut: rec[26],
+      italic: rec[24], underline: rec[25], strikeOut: rec[26], charSet: rec[27],
       faceName: cstr(rec, 32, 32) || 'Arial',
     });
   }

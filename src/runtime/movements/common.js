@@ -239,18 +239,20 @@ export class MovementPlayer {
   // anaconda frame.get_collision_instances: obstacles only take part when
   // the event table has a background-collision condition for the object
   // (Clickteam objects pass through backdrops unless an event stops them)
-  collisionCandidates() {
+  // (near: obstacles left out, the list says in `fixed` that they belong to it)
+  collisionCandidates(near = false) {
     const fs = this.rt.frameState;
     const parent = this.instance;
     // cached while the instance list (fs.version) and obstacles are unchanged
     const c = this.candidateCache;
-    if (c && c.fs === fs && c.version === fs.version && fs.version !== undefined
+    if (c && c.near === near && c.fs === fs && c.version === fs.version && fs.version !== undefined
         && c.obstacles === fs._obstacles) {
       return c.list;
     }
     const out = [];
+    let fixed = false;
     if (this.rt.events?.hasBackgroundCollision?.(parent.handle) ?? true) {
-      for (const b of fs.obstacles()) out.push(b);
+      if (near) fixed = true; else for (const b of fs.obstacles()) out.push(b);
       const actives = fs.obstacleActives ? fs.obstacleActives()
         : fs.instances.filter((i) => i.item.properties?.newFlags?.ObstacleSolid || i.item.properties?.newFlags?.ObstaclePlatform);
       for (const inst of actives) {
@@ -264,8 +266,17 @@ export class MovementPlayer {
         if (inst !== parent) out.push(inst);
       }
     }
-    this.candidateCache = { fs, version: fs.version, obstacles: fs._obstacles, list: out };
+    out.fixed = fixed;
+    this.candidateCache = { near, fs, version: fs.version, obstacles: fs._obstacles, list: out };
     return out;
+  }
+
+  // the candidates, of the obstacles only those near a box
+  candidatesNear(x1, y1, x2, y2) {
+    const fs = this.rt.frameState;
+    if (!fs.obstaclesNear) return this.collisionCandidates();
+    const list = this.collisionCandidates(true);
+    return list.fixed ? fs.obstaclesNear(x1, y1, x2, y2).concat(list) : list;
   }
 
   isObstacle(other) {
@@ -307,10 +318,10 @@ export class MovementPlayer {
     const oldInstances = this.collidingInstances;
     const collidingInstances = new Set();
     this.collidingInstances = collidingInstances;
-    if (instances === null) instances = this.collisionCandidates();
     // box widened by 1 px: never rejects a pair collidesInstances accepts
     const px1 = parent.x1 - 1; const px2 = parent.x2 + 1;
     const py1 = parent.y1 - 1; const py2 = parent.y2 + 1;
+    if (instances === null) instances = this.candidatesNear(px1, py1, px2, py2);
     for (const inst of instances) {
       if (inst === parent || inst.destroying === true) continue;
       if (inst.x1 < px2 && inst.x2 > px1 && inst.y1 < py2 && inst.y2 > py1
@@ -408,7 +419,7 @@ export class MovementPlayer {
 
     // instances possibly touched during this move (swept box)
     const instances = new Set();
-    for (const inst of this.collisionCandidates()) {
+    for (const inst of this.candidatesNear(x1, y1, x2, y2)) {
       if (collides(inst.x1, inst.y1, inst.x2, inst.y2, x1, y1, x2, y2)) {
         instances.add(inst);
       }
@@ -471,7 +482,7 @@ export class MovementPlayer {
     let collided = false;
     const px1 = parent.x1 - 1; const px2 = parent.x2 + 1;
     const py1 = parent.y1 - 1; const py2 = parent.y2 + 1;
-    for (const inst of this.collisionCandidates()) {
+    for (const inst of this.candidatesNear(px1, py1, px2, py2)) {
       if (inst === parent || inst.destroying === true) continue;
       if (!(inst.x1 < px2 && inst.x2 > px1 && inst.y1 < py2 && inst.y2 > py1)) continue;
       if (collidesInstances(inst, parent) && this.instanceCollides(inst)) {
