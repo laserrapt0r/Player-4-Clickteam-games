@@ -10,7 +10,8 @@
 // extension-local as in extensions.js. All code here is written for this
 // player.
 
-import { APP_DRIVE, APP_DIR } from './vfs.js';
+import { ByteReader } from '../format/bytereader.js';
+import { APP_DRIVE, APP_DIR, bytesToText, textToBytes } from './vfs.js';
 import { t } from '../i18n.js';
 import { md5 } from './md5.js';
 
@@ -1047,7 +1048,82 @@ const MovementController = {
   },
 };
 
+// ------------------------------------------------------------ listview
+// "List View" (Windows list with columns): kept as a table; the control
+// itself is not drawn (the only known use, Arvoesine's high scores, keeps it
+// left of the frame). Meaning and file format observed in the unmodified
+// game under Wine with a score file of our own: lines and columns count from
+// 0, sorting is numeric, ascending and stable, text counts as 0.
+// File: "ListView", u16 columns, u16 lines, per column i32 width + name, then
+// all texts line by line; a text is u16 length (with the 0) + bytes + 0.
+const LIST_MAGIC = 'ListView';
+function readListView(r, s) {
+  const text = () => { const b = r.bytes(r.u16()); return bytesToText(b.subarray(0, Math.max(0, b.length - 1))); };
+  if (r.ascii(8) !== LIST_MAGIC) return;
+  const columns = [], rows = [];
+  const n = r.u16(), lines = r.u16();
+  for (let i = 0; i < n; i++) columns.push({ width: r.i32(), name: text() });
+  for (let y = 0; y < lines; y++) rows.push(columns.map(text));
+  s.columns = columns;
+  s.rows = rows;
+}
+function writeListView(s) {
+  const out = [];
+  const u16 = (v) => out.push(v & 255, (v >> 8) & 255);
+  const text = (v) => { const b = textToBytes(v); u16(b.length + 1); out.push(...b, 0); };
+  out.push(...textToBytes(LIST_MAGIC));
+  u16(s.columns.length);
+  u16(s.rows.length);
+  for (const c of s.columns) { u16(c.width); u16(c.width >> 16); text(c.name); }
+  for (const row of s.rows) s.columns.forEach((c, x) => text(row[x] ?? ''));
+  return new Uint8Array(out);
+}
+const ListView = {
+  create(inst, r) {
+    const s = inst.ext = { columns: [], rows: [] };
+    try {
+      inst.x2 = inst.x1 + r.i32();
+      inst.y2 = inst.y1 + r.i32();
+      r.seek(120);
+      const n = r.i32(), lines = r.i32();
+      r.skip(4 + 4 + 12); // 0, colour, three offsets
+      const widths = Array.from({ length: n }, () => r.i16());
+      r.skip(n);
+      s.columns = widths.map((width) => ({ width, name: r.ascii() }));
+      for (let y = 0; y < lines; y++) s.rows.push(widths.map(() => r.ascii()));
+    } catch { /* short data: empty list */ }
+  },
+  conditions: {},
+  actions: {
+    0: act((inst, a) => { // insert line (line, text)
+      const { rows } = inst.ext;
+      rows.splice(Math.max(0, Math.min(rows.length, int(a(0)))), 0, [str(a(1))]);
+    }),
+    1: act((inst, a) => { // set text (line, column, text)
+      const { rows, columns } = inst.ext;
+      const row = rows[int(a(0))], x = int(a(1));
+      if (row && x >= 0 && x < columns.length) row[x] = str(a(2));
+    }),
+    3: act((inst, a) => { const y = int(a(0)); if (y >= 0) inst.ext.rows.splice(y, 1); }), // delete line
+    9: act((inst, a, interp) => { interp.rt.vfs?.write(str(a(0)), writeListView(inst.ext)); }), // save
+    10: act((inst, a, interp) => { // load: replaces the lines
+      const data = interp.rt.vfs?.read(str(a(0)));
+      if (data) try { readListView(new ByteReader(data), inst.ext); } catch { /* damaged file: list stays */ }
+    }),
+    24: act((inst) => { inst.ext.rows = []; }), // delete all lines
+    29: act((inst, a) => { // sort by the numbers of a column
+      const x = int(a(0)), value = (row) => parseFloat(row[x]) || 0;
+      inst.ext.rows.sort((p, q) => value(p) - value(q));
+    }),
+  },
+  expressions: {
+    4: expr(2, (inst, [y, x]) => inst.ext.rows[int(y)]?.[int(x)] ?? ''),
+    10: expr(0, (inst) => inst.ext.rows.length),
+  },
+};
+
 export const DATA_EXTENSIONS = {
+  listview: ListView,
   'clickteam-movement-controller': MovementController,
   move: Mover,
   a2pgv: NumberedValues,

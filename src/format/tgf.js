@@ -616,6 +616,15 @@ export function readCounterParts(c, objectType, width, height) {
 
 const NEW_FLAG_BITS = ['DoNotSaveBackground', 'SolidBackground', 'CollisionBox', 'VisibleAtStart', 'ObstacleSolid', 'ObstaclePlatform', 'AutomaticRotation'];
 
+// Ink effect: bits 10-12 of the head word at 0x26, strength in percent at
+// 0x3C (editor default 50, also stored without an effect). 2 = semi-
+// transparent, 3 inverted, 4 XOR, 5 AND, 6 OR: Fusion's effects 1-5.
+export function readInk(head) {
+  const effect = Math.max(0, ((head[0x27] >> 2) & 7) - 1);
+  const percent = head.length > 0x3d ? Math.min(100, head[0x3c] | (head[0x3d] << 8)) : 0;
+  return { inkEffect: effect, inkEffectValue: effect === 1 ? Math.round(percent * 1.28) : 0 };
+}
+
 function buildItem(key, obj, def, settings = {}) {
   const head = def.head;
   const hdv = new DataView(head.buffer, head.byteOffset, head.byteLength);
@@ -627,7 +636,7 @@ function buildItem(key, obj, def, settings = {}) {
     objectType: t,
     name: obj.name || def.name,
     flags: {},
-    inkEffect: 0, inkEffectValue: 0, transparent: true, antialias: false,
+    ...readInk(head), transparent: true, antialias: false,
     properties: null,
     tgfIndex: obj.index, tgfHeadFlags: head[0x2b],
   };

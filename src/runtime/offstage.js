@@ -1,6 +1,6 @@
 // Fusion 2 looks after objects far away from the screen: it lets them sleep
 // (no movement) or removes them from the frame. Measured on the original
-// (MMF2 build 245, test programs of tools/wine/messprogramm.mjs: moving and
+// (MMF2 build 245, test programs: moving and
 // still objects in all four directions, all combinations of the flags):
 //
 // - Inside the frame, but more than 64 px beside or 16 px above/below the

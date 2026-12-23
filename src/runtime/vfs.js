@@ -37,6 +37,7 @@ export const bytesToText = (b) => {
   for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
   return s;
 };
+export const textToBytes = enc;
 const b64 = (bytes) => btoa(bytesToText(bytes));
 const unb64 = (s) => enc(atob(s));
 

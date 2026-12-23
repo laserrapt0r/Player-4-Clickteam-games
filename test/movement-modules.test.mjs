@@ -4,7 +4,7 @@
 //   node test/movement-modules.test.mjs
 //
 // The paths were written by test programs in the original under Wine
-// (tools/wine/messprogramm.mjs): the position every 6th tick. No game file
+// with the position every 6th tick. No game file
 // is needed here. Around objects with a wall the event "collides with the
 // background -> Bounce" is active.
 

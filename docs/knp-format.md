@@ -293,12 +293,6 @@ Bewegungsarten: nicht gemessen, unverändert (die lose vorliegenden Spiele des
 Korpus haben kein bewegtes Objekt mit mehrbildriger Erscheinen-Animation). Code:
 `movements/ball.js heldByAppearing`.
 
-Messwerkzeug dazu: `tools/wine/knp16/variante.mjs` schreibt eine Kopie der
-`.gam`, in der einzelne Aktionen No-ops sind, Aktions-/Bedingungsnummern oder
-Zeitwerte geändert, Bytes einer Bedingung/Aktion oder des Kopfs überschrieben
-oder Objekte verschoben sind (z. B. alle Objekte bis auf eines aus dem Feld:
-dann ist das Zeichenrechteck je Tick dessen Lage).
-
 ### Samples
 
 Die Laufzeit kennt zwei Arten, Samples abzuspielen; das Kopf-Bit 0x400 des

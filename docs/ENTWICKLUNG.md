@@ -161,13 +161,34 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Bullet, Lens, calldll, ListView, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
+Lens, calldll, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
 Mode7ex, ActiveX, `.wgm`-Musikpakete. Der Bericht (`telemetry`) nennt sie.
+
+Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
+
+- **List View** (`ext-data.js`): Tabelle samt Datei (Laden, Speichern, Zeilen
+  einfügen/löschen, nach Zahlen sortieren). Das Steuerelement wird nicht
+  gezeichnet; der einzige bekannte Nutzer stellt es neben das Spielfeld.
+- **Bullet** (`ext-draw.js`): Funken als Kopien eines Objektbilds. Radius und
+  Deckkraft je Takt sind gemessen. Weniger sicher: Drehsinn der Winkel und
+  Objekte mit anderer Lebensdauer als 20 Takte.
+- **Zeicheneffekte in TGF/CnC-Dateien** (`tgf.js`, `readInk`): Bits 10–12 des
+  Worts bei 0x26, Stärke in Prozent bei 0x3C. „Halbdurchsichtig“ ist am
+  Original (Aquanoid 2) verglichen; Umkehren, XOR, AND und OR folgen nur aus
+  der Nummernfolge.
+
+Offene Beobachtungen, bewusst nicht eingebaut (je nur ein Beleg):
+
+- Aquanoid 2, Vorspann: „Anzahl der Objekte > 8 → zerstören“ nimmt im Original
+  nur das älteste Objekt weg (der Schweif bleibt vollständig), bei uns alle.
+- Out of the Pit, Frame 2: Abgeschossene Objekte verschwinden im Original nach
+  ihrer einmaligen Animation, bei uns bleibt das letzte Bild stehen. In
+  Klik & Play (seawar, Frame 2) bleiben sie auch im Original stehen.
 
 ### Bewegungsmodule und Objekte weit außerhalb (Fusion 2)
 
 Alle Regeln stammen aus Messungen am Original (Lage, Tempo und Richtung je
-Takt, `tools/wine/messprogramm.mjs`), nicht aus dem Code der Module.
+Takt), nicht aus dem Code der Module.
 
 - `movements/extension.js`: Pinball, Vector, Circular, Simple Ellipse,
   InAndOut, SpaceShip. Die Bahnen treffen das Original auf 0–2 px, auch über
@@ -717,7 +738,6 @@ tools/wine/original.sh [--shots "1 8"] [--actions datei] [--client BxH|--offset 
 tools/wine/stapel.sh jobs.tsv <orig>        # viele Spiele (slug, Ordnername, Spielordner, exe), 2 parallel
 tools/browser-sweep.sh --corpus /c --scenario /out/scen   # Player dazu: je Spiel ein Szenario
                                             # {"dir": …, "steps": [], "duration": 9, "seed": 1} -> t01/t08
-node tools/wine/messprogramm.mjs <hülle.exe> <ziel.exe> <plan.json> # Messprogramm für Bewegungen (Plan im Dateikopf)
 tools/wine/vergleich.py <orig> <player> <aus> [--texte <ordner>] [--zeiten 1,8]
                                             # vergleich.tsv, paare/*.png, abzug-NN.png
 node tools/wine/texte.mjs <spiel> [frame]   # Textobjekte eines Frames (Box, Schrift, Ausrichtung)
@@ -732,15 +752,7 @@ Player-Fehler sind: mit Menüleiste ist der Client-Bereich 1 px zu niedrig
 Arial-ähnliche. CnC/TGF-Programme ohne beiliegende `CNCS32.dll`/`Cncs232.dll`
 starten erst, wenn man die DLL aus einem Nachbarordner dazulegt.
 
-Varianten eines Fusion-Spiels für Messreihen (so entstanden Leerzeilen-Regel
-und Fragekasten-Maße) schreibt `tools/wine/fusion-variante.mjs <quelle.exe>
-<ziel.exe> f:<altehöhe>:<neuehöhe>`: In der Schriftbank (Chunk 0x6667) lässt sich die
-LOGFONT-Höhe eines Eintrags ändern; der zlib-Block (12 Bytes Kopf + LOGFONT)
-wurde dabei gleich lang neu gepackt, anderes ist nicht versucht. Änderungen
-vor dem Chunk „Protection“ (0x2242) – Objekte, Frames – nimmt die Laufzeit
-nicht hin: schon ein anders gepackter, inhaltsgleicher Objekt-Chunk lässt das
-Programm ohne Fenster enden (vermutlich eine Prüfsumme in diesem Chunk, das
-Verfahren ist unbekannt); Texte lassen sich so also nicht austauschen. Welche
+Welche
 Zeichenketten das Original ausmisst, zeigt `KNP_WINEDEBUG=+font`
 (`GetTextExtentExPointW … returning BxH` in `wine-debug.log`, ~1,5 MB je
 Lauf).

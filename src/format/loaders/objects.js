@@ -528,7 +528,7 @@ function readSubApplication(r, unicode) {
 // ---------------------------------------------------------------------------
 // ObjectCommon
 
-function readObjectCommon(r, objectType, settings) {
+export function readObjectCommon(r, objectType, settings) {
   const base = r.tell();
   const unicode = !!settings.unicode;
   const build = settings.build ?? 0;

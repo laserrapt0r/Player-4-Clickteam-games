@@ -918,7 +918,72 @@ const Cursor = {
   },
 };
 
+// ---------------------------------------------------------------- bullet
+// Particles of The Games Factory (Aquanoid 2): copies of an object's picture
+// fly away from a point, slow down and fade. Measured on the unmodified game
+// under Wine, every tick of the bursts in its opening sequence (180
+// particles, 2 degrees apart): speed 3000 = 3 pixels per tick at the start,
+// 0.03 less with each tick; drawn at the truncated place, the newest below
+// the others, with a quarter of the opacity at first, falling with the third
+// power of the time left; all at the place of the extension in the drawing
+// order. Whether positive angles turn clockwise is less certain (the bursts
+// are nearly symmetric). EDITDATA: speed at 270, most particles 284,
+// life in ticks 294.
+const BULLET_SLOWDOWN = 0.03;
+const Bullets = {
+  create(inst, r) {
+    const s = inst.ext = { speed: 3, max: 200, life: 20, image: -1, list: [] };
+    try {
+      r.seek(270); s.speed = r.i16() / 1000;
+      r.seek(284); s.max = r.i16();
+      r.seek(294); s.life = Math.max(1, r.i16());
+    } catch { /* short */ }
+  },
+  draw(ctx, inst, rt) {
+    const s = inst.ext;
+    const canvas = s.list.length ? imageCanvas(rt.game, s.image) : null;
+    if (!canvas) return;
+    const { hotspotX = 0, hotspotY = 0 } = rt.game.images.get(s.image);
+    const full = ctx.globalAlpha;
+    for (let i = s.list.length - 1; i >= 0; i--) {
+      const p = s.list[i];
+      ctx.globalAlpha = full * 0.25 * (1 - p.age / s.life) ** 3;
+      ctx.drawImage(canvas, Math.floor(p.x) - hotspotX, Math.floor(p.y) - hotspotY);
+    }
+    ctx.globalAlpha = full;
+  },
+  conditions: {},
+  actions: {
+    0: act((inst) => { // move all particles by one tick
+      const s = inst.ext;
+      for (const p of s.list) {
+        p.age++;
+        const v = Math.max(0, s.speed - BULLET_SLOWDOWN * p.age);
+        p.x += v * p.dx;
+        p.y += v * p.dy;
+      }
+      s.list = s.list.filter((p) => p.age < s.life);
+    }),
+    1: { // fire from a position (position, angle in tenths of a degree)
+      executeInstance(interp, e, inst) {
+        const s = inst.ext, angle = (num(interp.expr(e, 1)) * Math.PI) / 1800;
+        for (const { x, y } of interp.positions(e, e.params[0]?.value)) {
+          if (s.list.length < s.max) s.list.push({ x, y, dx: Math.cos(angle), dy: Math.sin(angle), age: 0 });
+        }
+      },
+    },
+    10: { // take the picture of an object
+      executeInstance(interp, e, inst) {
+        const from = interp.getInstances(e, e.params[0]?.value?.objectInfo)[0];
+        if (from) inst.ext.image = from.currentImageHandle;
+      },
+    },
+  },
+  expressions: {},
+};
+
 export const DRAW_EXTENSIONS = {
+  bullet: Bullets,
   kcboxa: SystemBox,
   kcboxb: SystemBox,
   txtblt: TextBlitter,

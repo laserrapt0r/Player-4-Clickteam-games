@@ -33,8 +33,6 @@
 # Objekte in Fensterkoordinaten. Bewegt sich nur ein Objekt, ist das seine
 # Lage je Tick (so gemessen: Pfadpause und Knotenwechsel in prowler Frame 1):
 #   knp16.sh start <aus> GAMES=prowler SHOTS=5 WINEDEBUG=+timestamp,+bitblt
-# Bewegen sich mehrere Objekte, hilft eine Variante der .gam, in der die
-# übrigen aus dem Feld geschoben oder Aktionen ausgeschaltet sind (variante.mjs).
 #
 # Einmalig: sudo -n docker build -t knp-wine16 tools/wine/knp16
 # Läufe: ohne Netz, als Nutzer, 3 CPUs, 3 GB ohne Swap (KNP16_CPUS/KNP16_MEM), ohne Ton. knps.dll

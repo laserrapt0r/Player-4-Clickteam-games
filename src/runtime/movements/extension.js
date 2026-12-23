@@ -2,7 +2,7 @@
 // Pinball, Vector, Circular, Simple Ellipse, InAndOut, SpaceShip.
 //
 // Every rule here is measured, none is taken from the modules' code: small
-// test programs (tools/wine/messprogramm.mjs) ran in the original under Wine
+// test programs ran in the original under Wine
 // and wrote position, speed and direction of each object per tick. What the
 // measurements did not show an effect of is left out and named at the class.
 
