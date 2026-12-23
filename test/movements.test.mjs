@@ -639,15 +639,16 @@ for (const stops of [false, true]) {
   report('(g3) falling against a wall: about every third tick is lost', still >= 5 && still <= 7, `lost=${still}/18`);
 }
 
-// (h) Klik & Play paths: position per tick, recorded from the original (16-bit
-// runtime under Wine), straight steps of the given lengths
+// (h) paths of the runtimes before Fusion 2: position per tick, recorded from
+// the originals under Wine, straight steps of the given lengths (negative: to
+// the left)
 {
-  const run = (steps, from, n) => {
+  const run = (kind, steps, from, n) => {
     const rt = makeRt(null);
-    rt.game.isOld = 'knp';
+    rt.game.isOld = kind;
     const p = makeActive(rt, 0, 0, 8, 8, { type: 5, player: 1, directionAtStart: 1, data: {
       minimumSpeed: 50, maximumSpeed: 50, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0,
-      steps: steps.map(([speed, length]) => ({ speed, direction: 0, destinationX: length, destinationY: 0, cosinus: 1, sinus: 0, length, pause: 0, name: null })),
+      steps: steps.map(([speed, l]) => ({ speed, direction: l < 0 ? 16 : 0, destinationX: l, destinationY: 0, cosinus: Math.sign(l), sinus: 0, length: Math.abs(l), pause: 0, name: null })),
     } });
     const xs = [];
     for (let i = 0; i < 400; i++) { tick(rt); xs.push(p.x); }
@@ -662,11 +663,19 @@ for (const stops of [false, true]) {
     ['50: 72 x 4 px', rep(50, 4, 72), '72 79 84 91 96 103 108'],
     ['40: 16 x 22 px', rep(40, 22, 16), '60 65 71 76 81 86 91 96 101 106 111 116 121 126 131 137'],
     ['speed changes', [[40, 63], [64, 62], [40, 61], [64, 63], [24, 61], [64, 50]], '60 67 75 83 91 99 107 115 123 132 137'],
+    ['40 and 20 in turn', [[40, 30], [20, 30], [40, 31], [20, 31], [40, 32], [20, 32], [40, 33], [20, 33]],
+      '15 20 25 30 32 35 37 40 42 45 47 50 52 55 57 60 65 70 75 80 85 90 93 95 98 100 103 105 108 110', 'cnc'],
+    ['48 and 24 in turn', [[48, 30], [24, 30], [48, 31], [24, 31], [48, 32], [24, 32]],
+      '18 24 30 33 36 39 42 45 48 51 54 57 60 66 72 78 84 90 94 97 100 103 106 109 112 115 118 121 125 131', 'cnc'],
+    ['65: 600 px', [[65, 600]], '50 67 84 101 118 134 151 168 185 202 219 236 253 269 286 303 320 337 354 371 388 404 421 438', 'cnc'],
+    ['100: 600 px', [[100, 600]], '49 65 82 98 114 131 147 164 180 197 213 229 246 262 279 295 311 328 344 361 377 394 410 426', 'cnc'],
+    ['40: to and fro', [[64, 100], ...Array.from({ length: 20 }, (_, i) => [40, i % 2 ? -11 - i : 11 + i])],
+      '105 110 106 101 102 107 112 107 102 99 104 109 112 107 102 97 102 107 112 111 106 101 96 101 106 111 114 109 104 99 96 101 106 111 116 111 106 101 96 97', 'mmf1'],
   ];
-  for (const [name, steps, want] of cases) {
+  for (const [name, steps, want, kind = 'knp'] of cases) {
     const w = want.split(' ');
-    const got = run(steps, +w[0], w.length);
-    report(`(h) Klik & Play path ${name}`, got === want, got === want ? '' : got);
+    const got = run(kind, steps, +w[0], w.length);
+    report(`(h) ${kind} path ${name}`, got === want, got === want ? '' : got);
   }
 }
 

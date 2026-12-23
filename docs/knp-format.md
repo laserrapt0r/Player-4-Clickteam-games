@@ -154,17 +154,34 @@ Abschnitte bekannter Länge und bekannten Tempos ersetzt ist. v = Tempo/8
 - der Bruchteil der neuen Lage ist der negative der alten (mod 1);
 - erreicht dieser Rest den nächsten Knoten, endet der Tick dort (Abschnitte
   von 2/3/4/5 px bei Tempo 50: 4 / 6 / 6 / 6⅔ px je Tick);
-- über Tempo 64 (8 px) wird der Tick in Stücke von höchstens 8 px zerlegt und
-  ergibt unabhängig vom Tempo rund 16,5 px (65, 70, 80, 90, 100 gemessen:
-  8 + 8 + (1 − Bruchteil von v)). Knoten bei diesen Tempos sind nur an
-  wenigen Stellen gemessen, der Rest dort ist auf 9 px begrenzt.
+- über Tempo 64 (8 px) wird der Tick in Stücke von höchstens 8 px zerlegt,
+  deren Zeit in ganzen 1/256 Ticks zählt (⌊2048/v⌋/256 · v px), und ergibt
+  unabhängig vom Tempo rund 16,5 px: zwei solche Stücke und 1 − Bruchteil
+  von v.
 
 19 Messreihen mit 816 Ticks: 774 exakt, die übrigen bis auf eine Reihe (22 px,
 Tempo 50) höchstens 1 px daneben. Gegenprobe am unveränderten Pfad (72
 Abschnitte, Tempo 50): 391 Ticks statt 387 im Original (zeitgenau 406), im
-Mittel 3,6 px Abweichung (zeitgenau 53 px). Umsetzung: `Path.moveKnp`. Die
-Regel gilt im Player nur für Klik & Play; TGF/CnC sind nicht gemessen und
-laufen wie Fusion zeitgenau.
+Mittel 3,6 px Abweichung (zeitgenau 53 px).
+
+**Spätere Laufzeiten**, ebenso mit ausgetauschten Pfaden gemessen:
+
+- Click & Create (32 Bit, Mr Hankey Saves Christmas Frame 1; Pfade liegen in
+  der `.cca` unkomprimiert): dieselbe Regel, auch bei Tempowechsel. Bis Tempo
+  64 sind 11 von 16 Reihen in jedem Tick exakt (bis 21 Abschnitte, Tempo
+  24–64), 5 laufen nach einzelnen Knoten einige px auseinander (Tempo 13, 37,
+  55, 20/60 im Wechsel und 3/9/13/17 px bei Tempo 50; Ursache offen). Alle
+  sechs geraden Reihen mit Tempo 65–100 sind exakt; Knoten bei diesen Tempos
+  treffen den Rest, nicht immer den Bruchteil (einige px).
+- MMF 1.x (`Mini Man.ccn` an der EXE-Laufzeit von Lazer Lounge, Pfadobjekt als
+  unkomprimierter Chunk eingesetzt): dieselbe Regel; Tempo 40 und 24 über die
+  ganze Bahn exakt, Tempo 50 auf 1 px, 60/20 im Wechsel mit Abweichungen.
+- The Games Factory: keine lauffähige Laufzeit im Korpus, wegen der gleichen
+  Regel davor und danach übernommen.
+- Fusion 2.5: zeitgenau (Vorspänne von South Park Ice Hockey, South Park
+  Arcade 1 und 3 unverändert: höchstens 2 px Abweichung, Tempo 10–95).
+
+Umsetzung: `Path.moveOld`.
 
 ### Platzierungen
 

@@ -12,10 +12,12 @@
 // 40 % slower than the original (Kenny's Quest frame 2). At a node the
 // object sits exactly on the step's destination (dx/dy), between nodes at
 // start + cos/sin * distance.
-// Klik & Play also carries the rest of the tick over a node, but converts it
-// with a rule of its own: see moveKnp.
+// The runtimes before Fusion 2 also carry the rest of the tick over a node,
+// but convert it with a rule of their own: see moveOld.
 
 import { MovementPlayer } from './common.js';
+
+const CARRY_OLD = new Set(['knp', 'tgf', 'cnc', 'mmf1']); // see moveOld
 
 export class Path extends MovementPlayer {
   created() {
@@ -64,7 +66,7 @@ export class Path extends MovementPlayer {
       }
       return;
     }
-    if (this.rt.game?.isOld === 'knp') { this.moveKnp(); return; }
+    if (CARRY_OLD.has(this.rt.game?.isOld)) { this.moveOld(); return; }
     const parent = this.instance;
     let budget = 1; // part of this tick still to be moved
     for (let guard = 0; guard < 512 && budget > 1e-9; guard++) {
@@ -90,27 +92,36 @@ export class Path extends MovementPlayer {
     }
   }
 
-  // Klik & Play: one tick. Between nodes the object keeps the step's speed;
-  // at a node the original turns the pixels beyond it into time at a fixed
-  // 4 px per tick instead of the real speed, so they come out multiplied by
-  // speed / 32. Measured on the original (16-bit runtime under Wine) with the
-  // path of The Jedi's Confrontation frame 6 replaced by straight steps of
-  // known length and speed, position per tick from the redraw bounds: 774 of
-  // 816 ticks in 19 series exact, nearly all others 1 px off; the untouched
-  // path (72 steps) is 3.6 px off on average, 53 px when carried time-exactly.
+  // The runtimes before Fusion 2: one tick. Between nodes the object keeps
+  // the step's speed; at a node the original turns the pixels beyond it into
+  // time at a fixed 4 px per tick instead of the real speed, so they come out
+  // multiplied by speed / 32. Measured under Wine with paths replaced by steps
+  // of known length and speed, position per tick from the redraw bounds:
+  //  - Klik & Play (The Jedi's Confrontation frame 6): 774 of 816 ticks in 19
+  //    series exact, nearly all others 1 px off;
+  //  - Click & Create (Mr Hankey Saves Christmas frame 1): 11 of 16 series up
+  //    to speed 64 and all 6 straight ones above exact in every tick, the
+  //    others a few px off after some nodes;
+  //  - MMF 1.x (Mini Man frame 1): 2 of 4 series exact, 1 within 1 px.
+  // The Games Factory was not available as a runtime; it sits between the
+  // first two. Fusion 2.5 carries time-exactly (three intros within 2 px).
   // With v = speed / 8 px per tick and e = pixels beyond the node:
   //  - e = 0: the object rests on the node, the next tick starts there;
   //  - e >= 1: the rest is floor(floor(e) * v / 4) px at the next step's v;
   //  - 0 < e < 1: a whole extra tick is moved;
   //  - the fraction of the new position is the negative of the old one;
   //  - a second node reached with that rest ends the tick on that node.
-  // Above speed 64 (8 px) a tick is split into parts of at most 8 px and
-  // covers about 16.5 px whatever the speed (65-100 measured: two parts of
-  // 8 px and one of 1 - frac(v)).
-  moveKnp() {
+  // Above speed 64 (8 px) a tick is split into parts of at most 8 px, their
+  // time counted in whole 1/256 ticks, and covers about 16.5 px whatever the
+  // speed: two such parts and one of 1 - frac(v).
+  moveOld() {
     const parent = this.instance;
     const frac = (n) => n - Math.floor(n);
-    const parts = (v) => (v <= 8 ? [v] : [8, 8, 1 - frac(v)]);
+    const parts = (v) => {
+      if (v <= 8) return [v];
+      const part = (Math.floor(2048 / v) * v) / 256;
+      return [part, part, 1 - frac(v)];
+    };
     let todo = parts(this.getMove());
     let resting = false; // moving the rest of a tick beyond a node
     while (todo.length) {
@@ -136,8 +147,7 @@ export class Path extends MovementPlayer {
       this.distanceLeft = Math.max(0, this.step.length - frac(whole ? -beyond : -from));
       const rest = whole ? Math.floor((whole * v) / 4) : v;
       if (rest <= 0) return;
-      // (above 8 px only one case was measured: 10 px came out as 9)
-      todo = [rest <= 8 ? rest : v > 8 ? 9 : rest];
+      todo = [rest];
     }
   }
 
