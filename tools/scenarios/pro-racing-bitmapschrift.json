@@ -1,0 +1,19 @@
+{
+ "dir": "South Park Pro-Racing",
+ "comment": "Frame 1: Windows-Bitmapschrift. „Kenny … Cartman“ verlangt MS Sans Serif -32; GDI nimmt die 20-px-Größe verdoppelt (Zelle 40, Ascent 32), der Text ist 434 px breit (unter Wine mit dessen Nachbau der Schrift gemessen, GetTextExtent). Der Player rechnet mit der Tabelle (bitmapFont in render.js) und zeichnet eine Ersatzschrift Wort für Wort auf die Tabellenbreite gestreckt: die Tinte reicht von der linken Kante bis knapp 434 px. Vorher: Tahoma/Arial 32 px mit Browserbreiten.",
+ "frame": 1,
+ "duration": 1.5,
+ "lang": "en",
+ "steps": [
+  {
+   "t": 0.3,
+   "assert": "(import('./src/runtime/render.js').then((m) => { window.__r5 = m; }), true)"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "(() => { const m = window.__r5, rt = __knp.runtime, g = rt.game; if (!m) return false; const inst = rt.frameState.instances.find((i) => String(i.item?.properties?.text?.paragraphs?.[0]?.value ?? '').startsWith('Kenny')); if (!inst) return false; const p = inst.item.properties.text.paragraphs[0], s = m.fontSpec(g, p.font); if (!(s.bitmap && s.bitmap.cell === 40 && s.bitmap.ascent === 32 && s.bitmap.scale === 2 && m.gdiTextWidth(s.bitmap.widths, p.value) === 434)) return false; const c = document.createElement('canvas'); c.width = 600; c.height = 80; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 80); m.drawTextBox(x, g, { x: 20, y: 10, w: 560, h: 60, text: p.value, color: { r: 0, g: 0, b: 0 }, fontHandle: p.font, flags: {} }); const d = x.getImageData(0, 0, 600, 80).data; let x0 = 600, x1 = -1, y0 = 80, y1 = -1; for (let k = 0; k < d.length; k += 4) if (d[k] < 128) { const px = (k >> 2) % 600, py = ((k >> 2) / 600) | 0; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; } window.__r5ink = [x0, x1, y0, y1]; const wd = x1 - x0 + 1; return x0 >= 20 && x0 <= 27 && wd >= 418 && wd <= 434 && y0 >= 10 && y1 <= 52; })()"
+  ]
+ }
+}

@@ -12,8 +12,12 @@
 //   G:cI.num=V    Bedingung I bekommt die Nummer V (Timer: -1 größer, -2 kleiner, -3 gleich)
 //   G:cI.timer=MS Zeitwert der Bedingung I in Millisekunden
 //   G:cI.anim=N   Animationsnummer der Bedingung I
+//   G:cI@N=hex    Bytes ab Offset N der Bedingung I überschreiben (ebenso G:aI@N=hex für Aktionen),
+//                 z. B. 20:c0@2=ffff00000000 – Typ/Nummer/Objekt/Liste: so wird aus einer Objekt-
+//                 bedingung ohne Parameter „Immer“ (-1/-1) und umgekehrt; die Satzlänge bleibt
 //   G:dump        Rohbytes der Zeile ausgeben
 //   P<satz>=x,y   Platzierungssatz (0-basiert) verschieben
+//   B<offset>=hex Bytes an einem absoluten Dateioffset überschreiben (Kopf; z. B. B0x100=e402)
 //
 // Beispiel (peng: nur ein Pinguin im Feld, keine Musik, kein Stopp):
 //   variante.mjs peng.gam pengG.gam 0 P2=300,200 108=5,6 111=6 112=6
@@ -35,8 +39,12 @@ for (const s of specs.filter((x) => x[0] === 'P')) {
   dv.setInt16(r + 2, x, true); dv.setInt16(r + 4, y, true);
 }
 const size = dv.getUint16(ev + 6, true); const end = ev + 6 + size;
+for (const s of specs.filter((x) => x[0] === 'B')) {
+  const [at, h] = s.slice(1).split('='); const b = h.match(/../g).map((x) => parseInt(x, 16));
+  console.log(`Offset ${at}: ${hex(+at, +at + b.length)} -> ${h}`); u8.set(b, +at);
+}
 const want = new Map();
-for (const s of specs.filter((x) => x[0] !== 'P')) { const g = parseInt(s, 10); (want.get(g) ?? want.set(g, []).get(g)).push(s.slice(String(g).length)); }
+for (const s of specs.filter((x) => x[0] !== 'P' && x[0] !== 'B')) { const g = parseInt(s, 10); (want.get(g) ?? want.set(g, []).get(g)).push(s.slice(String(g).length)); }
 let o = ev + 8, gi = 0;
 while (o + 2 <= end) {
   const gs = dv.getInt16(o, true); if (gs >= 0) break;
@@ -55,6 +63,11 @@ while (o + 2 <= end) {
         acts.forEach((a, i) => console.log(`  a${i} ${hex(a, a + dv.getUint16(a, true))}`));
       } else if ((m = /^:([ac])(\d+)\.num=(-?\d+)$/.exec(sp))) {
         const q = (m[1] === 'a' ? acts : conds)[+m[2]]; console.log(`Zeile ${gi} ${m[1]}${m[2]}: ${dv.getInt8(q + 2)}/${dv.getInt8(q + 3)} -> Nummer ${m[3]}`); dv.setInt8(q + 3, +m[3]);
+      } else if ((m = /^:([ac])(\d+)@(\d+)=([0-9a-fA-F ]+)$/.exec(sp))) {
+        const q = (m[1] === 'a' ? acts : conds)[+m[2]]; const len = dv.getUint16(q, true);
+        const b = m[4].replace(/ /g, '').match(/../g).map((x) => parseInt(x, 16));
+        if (+m[3] + b.length > len) throw new Error(`Zeile ${gi} ${m[1]}${m[2]}: ${b.length} Byte ab ${m[3]} passen nicht in ${len}`);
+        console.log(`Zeile ${gi} ${m[1]}${m[2]}@${m[3]}: ${hex(q + +m[3], q + +m[3] + b.length)} -> ${m[4]}`); u8.set(b, q + +m[3]);
       } else if ((m = /^:c(\d+)\.timer=(\d+)$/.exec(sp))) {
         const q = conds[+m[1]] + 14; console.log(`Zeile ${gi} c${m[1]}: Param ${hex(q, q + dv.getUint16(q, true))} -> ${m[2]} ms`); dv.setInt32(q + 4, +m[2], true);
       } else if ((m = /^:c(\d+)\.anim=(\d+)$/.exec(sp))) {

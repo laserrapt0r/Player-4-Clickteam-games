@@ -1,0 +1,12 @@
+{
+ "match": "tgf-WALKDEMO",
+ "comment": "Meldungsfenster (kcpop) gleich in Chrome und Firefox: mittig auf ganzen Pixeln (keine halben Pixel aus 50 % + translate), feste Zeilenhöhen (Titel 12 px + 4 px Rand, Text 15 px) statt „normal“/1.35 em, die die Browser verschieden runden (vorher 256x109 gegen 256x110, 2 px versetzt).",
+ "duration": 5,
+ "steps": [
+  {
+   "t": 3,
+   "assert": "(() => { const d = document.querySelector('.knp-msgbox'); if (!d) throw new Error('kein Meldungsfenster'); const c = document.querySelector('#stage'); const k = c.getBoundingClientRect().width / c.width; const r = d.getBoundingClientRect(), s = c.getBoundingClientRect(); const x = (r.left - s.left) / k, y = (r.top - s.top) / k, w = r.width / k, h = r.height / k; const near = (a) => Math.abs(a - Math.round(a)) < 0.01; if (!(near(x) && near(y) && near(w) && near(h))) throw new Error('nicht auf ganzen Pixeln: ' + [x, y, w, h].join(',')); if (Math.abs(x - (c.width - w) / 2) > 0.5 || Math.abs(y - (c.height - h) / 2) > 0.5) throw new Error('nicht mittig: ' + [x, y, w, h].join(',')); return d.querySelector('.title').offsetHeight === 16 && getComputedStyle(d.querySelector('.text')).lineHeight === '15px' && d.querySelector('button').offsetHeight === 23; })()"
+  }
+ ],
+ "expect": {}
+}

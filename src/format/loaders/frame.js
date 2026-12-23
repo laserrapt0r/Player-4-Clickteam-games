@@ -149,7 +149,7 @@ function readLayer(r, settings) {
 
 // Transition (fade in/out). Offsets are relative to the start of the
 // transition data (== start of the sub-chunk payload).
-function readTransition(r, settings) {
+export function readTransition(r, settings = {}) {
   const base = r.tell();
   const module = r.ascii(4);
   const name = r.ascii(4);

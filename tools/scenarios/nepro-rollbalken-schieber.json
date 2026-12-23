@@ -1,0 +1,129 @@
+{
+ "match": "tgf-nepro",
+ "comment": "Rollbalken im Windows-9x-Aussehen als eigene Elemente (widgets.js ScrollBars), gleich in Chrome und Firefox: Net-Edit PRO, Eingabefeld „Main Area“ (640x454, beide Balken). Mit 120 langen Zeilen: beide Balken liegen 16 px breit innen am Rahmen (Eckfeld unten rechts), die Balken des Browsers sind weg (Inhalt 620x434), der Schieber ist so lang wie der sichtbare Anteil. Klick auf den Pfeil rollt eine Zeile (waagerecht: eine Zeichenbreite), Klick in die Spur eine Seite (sichtbarer Teil weniger eine Zeile), Ziehen des Schiebers rollt anteilig; am Ende steht der Schieber am Spurende. Das Feld behält dabei den Fokus nicht (kein Klick ins Spiel). Dazu die Klappliste der Combo-Box (Balken nur, wenn die Liste nicht in ihren Platz passt): geöffnet ohne Balken; mit 60 Einträgen mit Balken, und ein Mausklick auf den Balken schließt die Liste nicht.",
+ "frame": 2,
+ "duration": 15,
+ "steps": [
+  {
+   "t": 4.0,
+   "assert": "(() => { (() => { const q = (b, s) => b.querySelector(s); const mk = (e) => { const box = e.nextElementSibling; return { e, box, v: q(box, '.knp-sbar.v'), h: q(box, '.knp-sbar.h'), vt: q(box, '.knp-sbar.v .th'), ht: q(box, '.knp-sbar.h .th'), vtr: q(box, '.knp-sbar.v .tr'), htr: q(box, '.knp-sbar.h .tr') }; }; const eq = (name, a, b, tol = 0.5) => { if (!(Math.abs(a - b) <= tol)) throw new Error(name + ': ' + a + ' statt ' + b); return true; }; const on = (bar) => { const r = bar.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || hit.closest('.knp-sbar') !== bar) throw new Error('Balken nicht oben: ' + (hit && hit.className)); return true; }; const drag = (bar, thumb, vert, by) => { const r = thumb.getBoundingClientRect(), k = vert ? r.height / thumb.offsetHeight : r.width / thumb.offsetWidth; const x = r.left + r.width / 2, y = r.top + r.height / 2; const ev = (t, dx, dy) => new PointerEvent(t, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 77, clientX: x + dx, clientY: y + dy }); thumb.dispatchEvent(ev('pointerdown', 0, 0)); bar.dispatchEvent(ev('pointermove', vert ? 0 : by * k, vert ? by * k : 0)); bar.dispatchEvent(ev('pointerup', vert ? 0 : by * k, vert ? by * k : 0)); }; window.__sb = { mk, eq, on, drag }; })(); const e = [...document.querySelectorAll('textarea.knp-edit')].find((x) => x.offsetWidth === 640); e.value = Array.from({ length: 120 }, (_, i) => 'Zeile ' + (i + 1) + ' ' + 'x'.repeat(400)).join('\\n'); e.dispatchEvent(new Event('input')); e.scrollTop = 0; e.scrollLeft = 0; const t = window.__t = __sb.mk(e); t.lh = parseFloat(getComputedStyle(e).lineHeight); return !!(t.v && t.h && t.vt && t.ht); })()"
+  },
+  {
+   "t": 4.5,
+   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return getComputedStyle(e).scrollbarWidth === 'none' && q('Inhalt B', e.clientWidth, 620) && q('Inhalt H', e.clientHeight, 434) && q('Kasten x', t.box.offsetLeft, e.offsetLeft) && q('Kasten B', t.box.offsetWidth, 640) && q('Kasten H', t.box.offsetHeight, 454) && q('v B', t.v.offsetWidth, 16) && q('v x', t.v.offsetLeft, 620) && q('v H', t.v.offsetHeight, 434) && q('h H', t.h.offsetHeight, 16) && q('h y', t.h.offsetTop, 434) && q('h B', t.h.offsetWidth, 620) && q('Spur v', t.vtr.offsetHeight, 402) && q('Spur h', t.htr.offsetWidth, 588) && __sb.on(t.v) && __sb.on(t.h) && q('Schieber v oben', t.vt.offsetTop, 0) && q('Schieber v Länge', t.vt.offsetHeight, e.clientHeight / e.scrollHeight * 402, 0.51) && q('Schieber h links', t.ht.offsetLeft, 0) && q('Schieber h Länge', t.ht.offsetWidth, e.clientWidth / e.scrollWidth * 588, 0.51) && getComputedStyle(t.vtr).backgroundImage.includes('conic') && getComputedStyle(t.vt).backgroundColor === 'rgb(192, 192, 192)'; })()"
+  },
+  {
+   "t": 5.0,
+   "click": [
+    630,
+    454
+   ]
+  },
+  {
+   "t": 5.4,
+   "assert": "__sb.eq('Pfeil unten: eine Zeile', __t.e.scrollTop, __t.lh) && __t.vt.offsetTop >= 1 && document.activeElement !== __t.e"
+  },
+  {
+   "t": 5.6,
+   "click": [
+    630,
+    400
+   ]
+  },
+  {
+   "t": 6.0,
+   "assert": "__sb.eq('Spur: eine Seite', __t.e.scrollTop, __t.lh + (434 - __t.lh)) && __sb.eq('Schieber folgt', __t.vt.offsetTop, Math.trunc(__t.e.scrollTop * (402 - __t.vt.offsetHeight) / (__t.e.scrollHeight - 434)))"
+  },
+  {
+   "t": 6.2,
+   "click": [
+    630,
+    36
+   ]
+  },
+  {
+   "t": 6.6,
+   "assert": "__sb.eq('Pfeil oben: eine Zeile zurück', __t.e.scrollTop, 434 - __t.lh)"
+  },
+  {
+   "t": 6.8,
+   "click": [
+    614,
+    470
+   ]
+  },
+  {
+   "t": 7.2,
+   "assert": "(() => { const t = __t; t.cw = t.e.scrollLeft; return t.cw >= 4 && t.cw <= 16 && t.ht.offsetLeft >= 1; })()"
+  },
+  {
+   "t": 7.4,
+   "click": [
+    560,
+    470
+   ]
+  },
+  {
+   "t": 7.8,
+   "assert": "__sb.eq('Spur waagerecht: eine Seite', __t.e.scrollLeft, __t.cw + (620 - __t.cw))"
+  },
+  {
+   "t": 8.2,
+   "assert": "(() => { const t = __t, e = t.e; e.scrollTop = e.scrollHeight; e.scrollLeft = e.scrollWidth; return true; })()"
+  },
+  {
+   "t": 8.6,
+   "assert": "__sb.eq('Schieber v am Ende', __t.vt.offsetTop + __t.vt.offsetHeight, 402) && __sb.eq('Schieber h am Ende', __t.ht.offsetLeft + __t.ht.offsetWidth, 588)"
+  },
+  {
+   "t": 9.0,
+   "assert": "(() => { const t = __t; t.top0 = t.vt.offsetTop; t.left0 = t.ht.offsetLeft; __sb.drag(t.v, t.vt, true, -100); __sb.drag(t.h, t.ht, false, -60); return true; })()"
+  },
+  {
+   "t": 9.4,
+   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return q('Ziehen v: Schieber', t.vt.offsetTop, t.top0 - 100, 1) && q('Ziehen v: Inhalt', e.scrollTop, (t.top0 - 100) / (402 - t.vt.offsetHeight) * (e.scrollHeight - 434), 1) && q('Ziehen h: Schieber', t.ht.offsetLeft, t.left0 - 60, 1) && q('Ziehen h: Inhalt', e.scrollLeft, (t.left0 - 60) / (588 - t.ht.offsetWidth) * (e.scrollWidth - 620), 1); })()"
+  },
+  {
+   "t": 9.8,
+   "assert": "(() => { const t = __t, e = t.e; e.value = 'kurz'; e.dispatchEvent(new Event('input')); return true; })()"
+  },
+  {
+   "t": 10.2,
+   "assert": "getComputedStyle(__t.vt).display === 'none' && getComputedStyle(__t.ht).display === 'none' && __t.v.offsetHeight === 434 && __t.e.clientWidth === 620"
+  },
+  {
+   "t": 10.6,
+   "assert": "(() => { const c = document.querySelector('.knp-widgets .knp-combo'); const t = __t; t.c = c; t.ci = __knp.runtime.frameState.instances.find((q) => q.widget === c); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); return !!t.ci; })()"
+  },
+  {
+   "t": 11.0,
+   "assert": "(() => { const t = __t, l = t.c._list, b = l.nextElementSibling; t.cl = l; t.cb = b; return t.ci.ext.open && l.offsetHeight > 0 && b.classList.contains('knp-sbox') && l.scrollHeight <= l.clientHeight && __sb.eq('Klappliste ohne Balken', l.offsetWidth - l.clientWidth, 4) && b.querySelector('.knp-sbar.v').offsetWidth === 0; })()"
+  },
+  {
+   "t": 11.2,
+   "assert": "(() => { const s = __t.ci.ext; s.lines = Array.from({ length: 60 }, (_, n) => 'Eintrag ' + (n + 1)); s.version++; return true; })()"
+  },
+  {
+   "t": 11.6,
+   "assert": "(() => { const t = __t, l = t.cl, b = t.cb, v = b.querySelector('.knp-sbar.v'), th = v.querySelector('.th'); const q = __sb.eq; const ok = l.scrollHeight > l.clientHeight && q('Klappliste mit Balken', l.offsetWidth - l.clientWidth, 20) && q('Balken B', v.offsetWidth, 16) && q('Kasten auf der Liste', b.offsetTop, l.offsetTop) && q('Kasten H', b.offsetHeight, l.offsetHeight) && __sb.on(v) && q('Schieber Länge', th.offsetHeight, l.clientHeight / l.scrollHeight * v.querySelector('.tr').offsetHeight, 0.51); const d = v.querySelector('.down'), r = d.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, button: 0, clientX: r.left + 8, clientY: r.top + 8, pointerId: 78 }; d.dispatchEvent(new PointerEvent('pointerdown', o)); d.dispatchEvent(new MouseEvent('mousedown', o)); d.dispatchEvent(new PointerEvent('pointerup', o)); t.row = l.children[0].offsetHeight; return ok; })()"
+  },
+  {
+   "t": 12.0,
+   "assert": "__t.ci.ext.open && __t.cl.offsetHeight > 0 && __sb.eq('Pfeil in der Klappliste: eine Zeile', __t.cl.scrollTop, __t.row)"
+  },
+  {
+   "t": 12.2,
+   "assert": "(() => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); return true; })()"
+  },
+  {
+   "t": 12.6,
+   "assert": "!__t.ci.ext.open && __t.cl.offsetHeight === 0 && __t.cb.offsetHeight === 0"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "js": [
+   "getComputedStyle(__t.vt).display === 'none' && __t.v.offsetWidth === 16 && __t.e.clientWidth === 620 && __t.e.clientHeight === 434"
+  ]
+ }
+}

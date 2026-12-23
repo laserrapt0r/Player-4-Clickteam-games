@@ -67,4 +67,31 @@ assert(song.events.every((e, i, a) => i === 0 || a[i - 1].time <= e.time), 'even
 const on = counts.noteOn || 0, off = counts.noteOff || 0;
 assert(on > 0, 'no noteOn events');
 assert(Math.abs(on - off) <= on * 0.05, `noteOn/noteOff mismatch (${on} on vs ${off} off)`);
+
+// Länge, Schleifenpunkt und „Musik beendet“: die Länge ist das Ende der
+// längsten Spur (End of Track, auch nach der letzten Note) über die
+// Tempo-Karte; gegen eine unabhängige Rechnung an 991 Stücken des Korpus
+// geprüft (989 gleich auf 2 ms, 2 beschädigte Dateien).
+if (!file) {
+  // oben: 384 Ticks bei 120 bpm (1,0 s), danach 150 bpm bis Tick 864 (2,5 Viertel = 1,0 s)
+  assert(Math.abs(song.duration - 2.0) < 1e-9, `Format 1 mit Tempowechsel: Dauer ${song.duration} statt 2,0 s`);
+  const vlq = (n) => { const out = [n & 0x7f]; while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80); return out; };
+  const chunk = (id, data) => [...Buffer.from(id), 0, 0, (data.length >>> 8) & 255, data.length & 255, ...data];
+  // Format 0, 96 Ticks/Viertel, 100 bpm: Note 0..96, End of Track erst bei Tick 288 (1,8 s)
+  const f0 = new Uint8Array([...chunk('MThd', [0, 0, 0, 1, 0, 96]),
+    ...chunk('MTrk', [0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0, 0, 0x99, 36, 100, 0, 0x90, 60, 100, 96, 0x80, 60, 0, 0, 0x89, 36, 0, ...vlq(192), 0xff, 0x2f, 0])]);
+  const s0 = parseSMF(f0);
+  assert(s0.format === 0 && Math.abs(s0.duration - 1.8) < 1e-9, `Format 0: Dauer ${s0.duration} statt 1,8 s (End of Track nach der letzten Note)`);
+  assert(s0.events.some((e) => e.type === 'noteOn' && e.channel === 9), 'Schlagzeugkanal 10 fehlt');
+  const { Audio } = await import('../src/runtime/audio.js');
+  const { telemetry } = await import('../src/runtime/telemetry.js');
+  let now = 0;
+  telemetry.audio.protokoll = [];
+  const au = new Audio({ sounds: [], music: [{ handle: 1, name: 'f0', data: f0 }], header: { flags: {}, newFlags: {} } }, { clock: () => now, createContext: () => null });
+  au.playMusic({ handle: 0, flags: 0, name: 'f0' }, 2);
+  now = 3.59; assert(au.musicPlaying(), 'zwei Durchläufe von 1,8 s laufen bei 3,59 s noch');
+  now = 3.61; assert(!au.musicPlaying(), '„Musik beendet“ nach 2 × 1,8 s');
+  assert(telemetry.audio.protokoll.filter((e) => e.art === 'musik-ende').length === 1, 'ein „musik-ende“');
+  telemetry.audio.protokoll = [];
+}
 if (process.exitCode !== 1) console.log('OK');

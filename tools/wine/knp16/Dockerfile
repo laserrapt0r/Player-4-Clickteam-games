@@ -10,6 +10,9 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       xdotool x11-apps x11-utils x11-xserver-utils imagemagick fonts-wine \
  && rm -rf /var/lib/apt/lists/*
+# Bitmapschriften dorthin verweisen, wo dieses Wine sie sucht (siehe
+# tools/wine/Dockerfile) - vor dem Anlegen des Präfixes.
+RUN ln -s /usr/share/wine/fonts/*.fon /usr/share/wine/wine/
 RUN mkdir -p /opt/tpl && chown 1000:1000 /opt/tpl
 USER 1000:1000
 RUN export HOME=/opt/tpl WINEPREFIX=/opt/tpl/wp WINEARCH=win32 WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" DISPLAY=:98; \

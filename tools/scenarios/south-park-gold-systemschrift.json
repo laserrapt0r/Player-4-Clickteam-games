@@ -1,6 +1,6 @@
 {
  "dir": "South Park Gold",
- "comment": "Frame 1: vier zentrierte Texte in Systemschrift mit festem Umbruch in 63 px breiten Boxen. Mit den Breiten der Windows-Schrift „System“ passt „Damien's“ (62 px) in die Box: zwei Zeilen direkt untereinander, 16 px Abstand, keine Leerzeile. (Die Leerzeile nach einem zu breiten Wort vor festem Umbruch – unter Wine mit dessen breiterer Ersatzschrift zu sehen – prüft test/original.test.mjs.)",
+ "comment": "Frame 1: vier zentrierte Texte in Systemschrift mit festem Umbruch in 63 px breiten Boxen. Mit den Breiten der Windows-Schrift „System“ passt „Damien's“ (62 px) in die Box: zwei Zeilen direkt untereinander, 16 px Abstand, keine Leerzeile. So auch im Original unter Wine mit der echten Systemschrift („Damien's“ Tinte 60 px breit ab Spalte 1, zweite Zeile 16 px tiefer). (Die Leerzeile nach einem zu breiten Wort vor festem Umbruch prüft test/original.test.mjs.)",
  "frame": 1,
  "duration": 3,
  "lang": "en",

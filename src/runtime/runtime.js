@@ -23,6 +23,7 @@ import { parseGameBytes } from './subapp.js';
 import { oldFormatKind } from '../format/oldgame.js';
 import { videoCanvas } from './ext-apps.js';
 import { t } from '../i18n.js';
+import { frameTransition, createTransitionRun } from './transitions.js';
 
 export class RuntimeCore {
   constructor(game, { input, audio, log = console.log } = {}) {
@@ -64,6 +65,7 @@ export class RuntimeCore {
     this.vfs = new VirtualFS(game.externalFiles, game.name || 'game');
     this.menu = new MenuState(game); // Menüleiste (menubar.js)
     this.isSub = false;              // Unteranwendung (subapp.js): keine Telemetrie
+    this.transition = null;          // laufender Frame-Übergang (transitions.js)
   }
 
   resetGlobals() {
@@ -83,8 +85,14 @@ export class RuntimeCore {
 
   // Synchronous frame switch. Returns false when the index is outside the
   // frame list (application ends, like the Clickteam runtime).
+  // restartAfterFadeIn (set by tick): this is the start that follows the
+  // frame's fade-in program; it is the same frame start for telemetry and
+  // log, and the frame has not ended in between.
   startFrame(index) {
-    if (this.events && this.frameState) {
+    const afterFadeIn = this.restartAfterFadeIn === true;
+    this.restartAfterFadeIn = false;
+    this.transition = null;
+    if (this.events && this.frameState && !afterFadeIn) {
       // anaconda set_frame: "end of frame" is generated before detaching
       try { this.events.endOfFrame(); } catch (e) { telemetry.error('endOfFrame', e); }
     }
@@ -144,8 +152,11 @@ export class RuntimeCore {
       telemetry.error('populate', e);
     }
     this.running = true;
+    if (afterFadeIn) return true;
     if (!this.isSub) telemetry.frameStarted(index, frame.name);
     this.log(t('rt.frameStarted', { n: index + 1, name: frame.name }));
+    const fadeIn = this.isSub ? null : frameTransition(frame, 'in');
+    if (fadeIn) this.transition = { kind: 'in', index, frame, spec: fadeIn, run: null };
     return true;
   }
 
@@ -282,7 +293,43 @@ export class RuntimeCore {
     return false;
   }
 
+  // Frame transitions (transitions.js; what is measured on the original
+  // and what is assumed is told apart there).
+  // Fade-in program of The Games Factory / Click & Create: the frame runs
+  // its first loop - that is the picture the wipe reveals, and what the
+  // loop started to play is cut off again -, then only the program runs,
+  // tick by tick, and when it ends the frame starts once more from the
+  // beginning.
+  // Timed transition (Multimedia Fusion): the frame stands still for the
+  // stored duration - before its first loop (fade in) or after the loop
+  // that asked for another frame (fade out).
   tick() {
+    const tr = this.transition;
+    if (!tr) { this.frameTick(); return; }
+    if (tr.kind === 'in' && !tr.run) {
+      if (tr.spec.events) {
+        this.transition = null;
+        this.frameTick();
+        // the first loop left the frame, ended the game or opened a dialog:
+        // no wipe
+        if (this.transition || !this.running || this.frameState?.frame !== tr.frame
+            || this.events?.suspended || this.question || this.textPrompt || this.popup) return;
+        this.audio.frameChanged?.();
+        this.transition = tr;
+      }
+      tr.run = createTransitionRun(this, tr.frame, tr.spec, 'in');
+      this.transitionStarted?.(tr);
+      if (tr.spec.events) return;
+    }
+    const more = tr.run.tick();
+    this.input.endTick();
+    if (more) return;
+    this.transition = null;
+    if (tr.kind === 'out') this.changeFrame(tr.target);
+    else if (tr.spec.events) { this.restartAfterFadeIn = true; this.changeFrame(tr.index); }
+  }
+
+  frameTick() {
     if (this.events?.suspended) return; // waiting for a modal dialog
     if (this.question) {
       // modal question (anaconda pause(-2)): nothing else runs
@@ -353,7 +400,14 @@ export class RuntimeCore {
     if (this.pendingFrameJump !== null) {
       const target = this.pendingFrameJump;
       this.pendingFrameJump = null;
-      this.changeFrame(target);
+      const frame = this.frameState?.frame;
+      const fadeOut = this.isSub || !this.running ? null : frameTransition(frame, 'out');
+      if (fadeOut) {
+        this.transition = { kind: 'out', target, frame, spec: fadeOut, run: createTransitionRun(this, frame, fadeOut, 'out') };
+        this.transitionStarted?.(this.transition);
+      } else {
+        this.changeFrame(target);
+      }
     }
     this.input.endTick();
   }
@@ -389,22 +443,37 @@ export class RuntimeCore {
 
   // --- question object ---
 
-  // text width in px for a font spec; the browser runtime measures exactly
-  measureText(text, spec) { return String(text).length * spec.size * 0.55; }
+  // text width in px for a font spec: the GDI widths where a table has the
+  // face (System, bitmap and core faces), else an estimate; the browser
+  // runtime measures those
+  measureText(text, spec) {
+    const gdi = spec.system ? systemCharWidths() : gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic);
+    return gdi ? gdiTextWidth(gdi, String(text)) : String(text).length * spec.size * 0.55;
+  }
   // line height (Windows tmHeight) of a font spec
   textLineHeight(spec) {
-    const c = spec.system ? null : coreFontCell(spec.face, spec.size, spec.bold, spec.italic);
+    // (System and the other bitmap faces: the cell of the size GDI picks -
+    // "Courier" is a bitmap face there, not Courier New)
+    const c = spec.system || spec.bitmap ? null : coreFontCell(spec.face, spec.size, spec.bold, spec.italic);
     return c ? c.ascent + c.descent : spec.lineHeight;
   }
 
-  // Layout of the question box, measured on the original (Tic-Tac-Cartman:
-  // Arial 21/27 px; AWESOME-O and South Park Ultra: System font), from the
-  // line heights tq/ta of question and answers: question strip 3/2 tq high
-  // with a groove below it, buttons 3/2 ta high and that/4 apart, at least
-  // 64 px (+ 8) wide; left of the buttons 3/2 gap + 10 px, right of them one
-  // pixel less (Tic-Tac-Cartman 28/27 around 249 px buttons = 304, AWESOME-O
-  // 19/18 around 72 = 109, measured with GDI text widths); a wider question
-  // (+ strip height + 10) widens the box. (x, y) is its top left corner.
+  // Layout of the question box, measured on the original under Wine with
+  // the real fonts (South Park Ultra frames 2, 58, 64 and AWESOME-O: System
+  // font; Tic-Tac-Cartman: Arial 21/27 px and copies of it with other sizes
+  // in the font bank, answers 4-48 px, question 4-21 px). From the line
+  // heights tq/ta of question and answers and the width X of the letter "X"
+  // in the answer font (the original measures exactly that):
+  //  - question strip 3/2 tq high with a groove below it, buttons 3/2 ta
+  //    high (1 px less drawn) and a quarter of that apart;
+  //  - margin unit m = 3 * (X / 2 + 1), whole numbers: System 15, Arial
+  //    27 px 27, 16 px 18, 40 px 42. A button is its widest text + 2 m wide,
+  //    at least 64 (1 px less drawn); m + 1 px left of it and m right;
+  //  - a question wider than that widens box and buttons: text + 2 tq - 2.
+  // Ultra frame 2: 189 px question -> 219 wide, buttons 188; frame 58:
+  // 225 px answer -> 285, buttons 254; AWESOME-O: 94, buttons 63;
+  // Tic-Tac-Cartman: 258 px question -> 304, buttons 249 with 28/27 px
+  // beside them. (x, y) is its top left corner.
   askQuestion(inst, x, y) {
     const paragraphs = inst.item.properties?.text?.paragraphs || [];
     if (!paragraphs.length) return;
@@ -421,11 +490,10 @@ export class RuntimeCore {
     const answerLabels = labels.slice(1);
     const hq = Math.floor(question.h * 3 / 2);
     const hb = Math.floor(Math.max(0, ...answerLabels.map((l) => l.h)) * 3 / 2);
-    const gap = Math.max(4, hb >> 2);
-    const left = Math.floor(3 * gap / 2) + 10;
-    const right = left - 1;
-    const wb = Math.max(64, Math.ceil(Math.max(0, ...answerLabels.map((l) => l.w)))) + 8;
-    const width = Math.max(Math.ceil(question.w) + hq + 10, left + wb + right);
+    const gap = Math.max(2, hb >> 2);
+    const m = 3 * (Math.floor(Math.round(this.measureText('X', aSpec)) / 2) + 1);
+    const wb = Math.max(64, Math.ceil(Math.max(0, ...answerLabels.map((l) => l.w))) + 2 * m);
+    const width = Math.max(Math.ceil(question.w) + 2 * question.lh - 2, wb + 2 * m);
     const height = 5 + hq + gap + answerLabels.length * (hb + gap);
     question.y = y + 3 + Math.floor((hq - question.h) / 2) - 1;
     inst.visible = true;
@@ -436,7 +504,7 @@ export class RuntimeCore {
       l.y = top + Math.floor((hb - l.h) / 2) - 2;
       return {
         ...l, id, correct: !!paragraphs[id + 1].flags?.Correct,
-        box: [x + left, top, x + width - right, top + hb - 1],
+        box: [x + m + 1, top, x + width - m, top + hb - 1],
       };
     });
     this.question = { inst, x, y, width, height, hq, label: question, answers, over: null };
@@ -597,6 +665,116 @@ export class Runtime extends RuntimeCore {
     this.startFrame(target).catch((e) => telemetry.error('startFrame', e));
   }
 
+  // A transition begins (RuntimeCore.tick). The screen keeps the picture
+  // it shows; for a fade in the frame's picture is drawn once and kept
+  // beside it.
+  transitionStarted(tr) {
+    const copy = () => {
+      const c = document.createElement('canvas');
+      c.width = this.canvas.width;
+      c.height = this.canvas.height;
+      c.getContext('2d').drawImage(this.canvas, 0, 0);
+      return c;
+    };
+    const draw = () => {
+      try {
+        renderRuntime(this);
+        this.drawExtensions();
+      } catch (e) { telemetry.error('render', e); }
+    };
+    // fade out: from the frame's last picture
+    if (tr.kind !== 'in') draw();
+    tr.old = copy();
+    if (tr.kind === 'in') {
+      draw();
+      tr.picture = copy();
+      this.paintWhole(tr.old, 1);
+      // controls of the frame appear when the transition is over
+      this.widgets.clear();
+    }
+    if (tr.spec.events) return;
+    // timed transition: the two sides - the stored colour when the
+    // transition asks for one (flag 1), else the picture on screen (fade
+    // in) or black (fade out) - and the picture it works on
+    const c = (tr.spec.flags & 1) && tr.spec.color;
+    const colour = c ? `rgb(${c.r},${c.g},${c.b})` : '#000';
+    tr.from = tr.kind === 'in' && c ? colour : tr.old;
+    tr.to = tr.kind === 'in' ? tr.picture : colour;
+    tr.stage = copy();
+    this.putSide(tr.stage.getContext('2d'), tr.from, 0, 0, tr.stage.width, tr.stage.height);
+  }
+
+  // a part of one side of a timed transition (a colour or a picture)
+  putSide(ctx, side, x, y, w, h, alpha = 1) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    if (typeof side === 'string') {
+      ctx.fillStyle = side;
+      ctx.fillRect(x, y, w, h);
+    } else {
+      ctx.drawImage(side, x, y, w, h, x, y, w, h);
+    }
+    ctx.restore();
+  }
+
+  paintWhole(source, alpha) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = alpha >= 1 ? 'copy' : 'source-over';
+    if (typeof source === 'string') {
+      ctx.fillStyle = source;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      ctx.drawImage(source, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  renderTransition() {
+    const tr = this.transition;
+    if (!tr.run) return;
+    if (!tr.spec.events) {
+      // timed (transitions.js says which effects are measured)
+      const W = tr.stage.width;
+      const H = tr.stage.height;
+      const sctx = tr.stage.getContext('2d');
+      const st = tr.run.step(W, H);
+      if (st.rects) {
+        for (const [x, y, w, h] of st.rects) this.putSide(sctx, tr.to, x, y, Math.min(w, W - x), Math.min(h, H - y));
+      } else if (st.zoom) {
+        const [back, small] = st.zoom === 'to' ? [tr.from, tr.to] : [tr.to, tr.from];
+        this.putSide(sctx, back, 0, 0, W, H);
+        if (st.w >= 1 && st.h >= 1) {
+          const x = (W - st.w) >> 1;
+          const y = (H - st.h) >> 1;
+          sctx.save();
+          sctx.imageSmoothingEnabled = false;
+          if (typeof small === 'string') { sctx.fillStyle = small; sctx.fillRect(x, y, st.w, st.h); } else sctx.drawImage(small, 0, 0, W, H, x, y, st.w, st.h);
+          sctx.restore();
+        }
+      } else {
+        this.putSide(sctx, tr.from, 0, 0, W, H);
+        this.putSide(sctx, tr.to, 0, 0, W, H, st.blend);
+      }
+      this.paintWhole(tr.stage, 1);
+      return;
+    }
+    // fade-in program: what the transition objects swept over since the
+    // last picture now shows the new frame
+    const v = this.view;
+    const dx = (v?.offX ?? 0) - (v?.scrollX ?? 0);
+    const dy = (v?.offY ?? 0) - (v?.scrollY ?? 0);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    for (const [x, y, w, h] of tr.run.take()) ctx.drawImage(tr.picture, x + dx, y + dy, w, h, x + dx, y + dy, w, h);
+    ctx.restore();
+  }
+
   endApplication() {
     super.endApplication();
     this.stopTicker();
@@ -664,6 +842,7 @@ export class Runtime extends RuntimeCore {
   // --- rendering (src/runtime/render.js) ---
 
   render() {
+    if (this.transition) { this.renderTransition(); return; }
     renderRuntime(this);
     this.drawExtensions();
     if (this.question) this.drawQuestion();

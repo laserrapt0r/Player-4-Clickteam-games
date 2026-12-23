@@ -166,6 +166,17 @@ export class Path extends MovementPlayer {
           this.setStep(0);
         } else {
           this.rt.events?.notifyPathFinished?.(this.instance);
+          // Klik & Play runs the actions of a "path finished" line twice in
+          // the tick the path ends. Measured on the original (16-bit
+          // runtime under Wine) with the line's sound action replaced by
+          // "subtract n lives" and another line turned into "no more lives
+          // -> next frame / end": with 3 lives, 2 end the game in the same
+          // tick as 3 do, 1 never does (prowler frame 1, The Jedi's
+          // Confrontation frame 6, Delmore's Vacation frame 3 - there the
+          // line destroys the object first); the same action in a "start
+          // of frame" line counts once. Not measured: paths that turn
+          // round or loop, and the later runtimes.
+          if (this.rt.game?.isOld === 'knp') this.rt.events?.notifyPathFinished?.(this.instance);
           this.stop();
         }
         return;

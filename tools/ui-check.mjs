@@ -14,6 +14,12 @@
 //   - Tastatur: VK-Codes, Seitenmodifier, Loslassen bei Fokusverlust
 //   - Erweiterungs-Steuerelemente (HTML über dem Canvas): Lage in allen
 //     Skalierungen, verschoben und im Vollbild; Tippen erreicht das Spiel nicht
+//   - Rollbalken der Steuerelemente (eigene Elemente, widgets.js ScrollBars):
+//     sichtbar und 16 px breit am Feld, Schieber proportional; Ziehen mit der
+//     Maus, gehaltener Pfeil, Mausrad (über Feld und Balken) und Tasten rollen
+//     den Inhalt, der Schieber folgt – auch bei gebrochener Skalierung
+//   - Canvas, Menüleiste und Steuerelemente liegen auf ganzen Pixeln, auch
+//     wenn der Platz um den Canvas ungerade ist
 //   - Tastenbelegung (⌨): Knopf öffnet/schließt die Einblendung (auch Esc),
 //     Inhalt für Sonic 3D (Frame 1 wartet auf Feuer 2 = S), Tasten erreichen
 //     das Spiel nicht, solange sie offen ist; danach wieder; Neustart schließt
@@ -111,6 +117,18 @@ async function chromeDriver() {
       await sleep(30);
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
     },
+    // press at x1,y1, hold, move to x2,y2 in steps, release
+    async drag(x1, y1, x2, y2, holdMs = 60) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(holdMs);
+      for (let i = 1; i <= 4; i++) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1 + ((x2 - x1) * i) / 4, y: y1 + ((y2 - y1) * i) / 4, button: 'left', buttons: 1 });
+        await sleep(20);
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 });
+    },
+    wheel: (x, y, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }),
     keyDown: (k) => send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...keyParams(k), ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) }),
     keyUp: (k) => send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyParams(k) }),
     async screenshot() {
@@ -157,6 +175,11 @@ async function firefoxDriver() {
     preload: (source) => page.preload(source),
     eval: (expression) => page.eval(expression),
     click: (x, y, button) => page.click(x, y, button, 30),
+    drag: (x1, y1, x2, y2, holdMs = 60) => page.pointer([{ type: 'pointerMove', x: Math.round(x1), y: Math.round(y1), duration: 0 }, { type: 'pause', duration: 40 },
+      { type: 'pointerDown', button: 0 }, { type: 'pause', duration: holdMs },
+      ...[1, 2, 3, 4].map((i) => ({ type: 'pointerMove', x: Math.round(x1 + ((x2 - x1) * i) / 4), y: Math.round(y1 + ((y2 - y1) * i) / 4), duration: 20 })),
+      { type: 'pointerUp', button: 0 }]),
+    wheel: (x, y, deltaY) => page.actions([{ type: 'wheel', id: 'rad', actions: [{ type: 'scroll', x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY }] }]),
     keyDown: (k) => page.keyDown(k),
     keyUp: (k) => page.keyUp(k),
     screenshot: () => page.screenshot(),
@@ -195,6 +218,7 @@ const K = {
   F2: { key: 'F2', code: 'F2', vk: 113 }, Num8: { key: '8', code: 'Numpad8', vk: 104 },
   S: { key: 's', code: 'KeyS', vk: 83 }, Esc: { key: 'Escape', code: 'Escape', vk: 27 },
   A: { key: 'a', code: 'KeyA', vk: 65, text: 'a' },
+  PageDown: { key: 'PageDown', code: 'PageDown', vk: 34 },
 };
 // counts pending requestAnimationFrame callbacks (= live rAF chains) and
 // open AudioContexts; installed before the page scripts run
@@ -264,6 +288,112 @@ async function widgetAlignment(label) {
   const limit = 0.5 * (res[0]?.k ?? 1) + 0.6;
   ok(res.length > 0 && worst <= limit,
     `Steuerelemente ${label}: ${res.length} HTML-Elemente auf ihren Objekten, max. Abweichung ${worst.toFixed(2)} px (Grenze ${limit.toFixed(2)})`);
+}
+
+// Scroll bars of the extension controls: real mouse, wheel and keys.
+async function scrollBarChecks(folder) {
+  await setFiles('#dirinput', [folder]).catch((e) => console.log(`(Ordner-Upload: ${e.message})`));
+  // the installer holds several applications (list of games): the one whose
+  // second frame has the 640 px wide edit box with bars
+  const TA = `[...document.querySelectorAll('textarea.knp-edit')].find((x) => x.offsetWidth === 640)`;
+  await waitFor('document.querySelectorAll("#gamelist .entry").length > 1', 15000);
+  const entries = await evalJs('document.querySelectorAll("#gamelist .entry").length');
+  let found = false;
+  for (let i = 0; i < entries && !found; i++) {
+    await evalJs(`window.__rtBefore = __knp.runtime; document.querySelectorAll('#gamelist .entry')[${i}].click()`);
+    if (!(await waitFor(`__knp.runtime !== window.__rtBefore && ${running}`, 8000))) continue;
+    if ((await evalJs('__knp.game?.frames ?? 0')) < 2) continue;
+    await evalJs('(async () => { await __knp.play(1); })()');
+    found = await waitFor(`!!(${TA})?.nextElementSibling?.classList.contains('knp-sbox')`, 3000);
+  }
+  if (!ok(found, `Net-Edit PRO aus dem Installer-Ordner (${entries} Anwendungen): Eingabefeld mit Rollbalken gefunden`)) return;
+  // whole pixels: whatever the rest of the room, the canvas' corner lies on
+  // a pixel, the menu bar ends where the canvas begins and the overlay of
+  // the controls starts with it (app.js fitCanvas; half pixels are rounded
+  // differently by the browsers)
+  const grid = [];
+  for (const [w, h, mode] of [[1000, 700, 'int'], [1001, 701, 'int'], [1002, 703, '1'], [1003, 700, '1']]) {
+    await viewport(w, h);
+    await evalJs(`__knp.ui.setScale('${mode}')`);
+    await sleep(200);
+    const g = await evalJs(`(() => { const c = document.querySelector('#stage').getBoundingClientRect(), m = document.querySelector('.knp-menubar')?.getBoundingClientRect(),
+      o = document.querySelector('.knp-widgets').getBoundingClientRect(); return { l: c.left, t: c.top, mb: m ? m.bottom : c.top, ml: m ? m.left : c.left, ol: o.left, ot: o.top }; })()`);
+    if (g.l % 1 || g.t % 1 || g.mb !== g.t || g.ml !== g.l || g.ol !== g.l || g.ot !== g.t) grid.push(`${w}x${h} ${mode}: Canvas ${g.l},${g.t}, Menü bis ${g.mb} ab ${g.ml}, Steuerelemente ${g.ol},${g.ot}`);
+  }
+  ok(!grid.length, `Canvas, Menüleiste und Steuerelemente auf ganzen Pixeln bei gerader und ungerader Fenstergröße${grid.length ? ` — ${grid.join('; ')}` : ''}`);
+  await viewport(1000, 700);
+  await evalJs(`__knp.ui.setScale('fill')`);
+  await sleep(300);
+  // state of the box: content metrics, thumb (own px), page rectangles
+  const state = `(() => { const e = ${TA}, box = e.nextElementSibling;
+    const v = box.querySelector('.knp-sbar.v'), h = box.querySelector('.knp-sbar.h');
+    const vt = v.querySelector('.th'), vtr = v.querySelector('.tr'), ht = h.querySelector('.th');
+    const R = (x) => { const r = x.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+    const hit = (x) => { const r = x.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.knp-sbar') === x; };
+    return { k: e.getBoundingClientRect().width / e.offsetWidth, top: e.scrollTop, left: e.scrollLeft, max: e.scrollHeight - e.clientHeight,
+      ch: e.clientHeight, sh: e.scrollHeight, cw: e.clientWidth, lh: parseFloat(getComputedStyle(e).lineHeight),
+      native: getComputedStyle(e).scrollbarWidth, e: R(e), v: R(v), h: R(h), vt: R(vt), up: R(v.querySelector('.up')), down: R(v.querySelector('.down')),
+      tpos: vt.offsetTop, tlen: vt.offsetHeight, track: vtr.offsetHeight, hpos: ht.offsetLeft, shown: getComputedStyle(vt).display !== 'none',
+      onTop: hit(v) && hit(h), focus: document.activeElement === e }; })()`;
+  await evalJs(`(() => { const e = ${TA}; e.value = Array.from({ length: 120 }, (_, i) => 'Zeile ' + (i + 1) + ' ' + 'x'.repeat(400)).join('\\n');
+    e.dispatchEvent(new Event('input')); e.scrollTop = 0; e.scrollLeft = 0; })()`);
+  await sleep(150);
+  const s0 = await evalJs(state);
+  const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+  // thumb where Chrome puts the thumb of a scroll bar (see ScrollBars.update)
+  const follows = (s) => near(s.tlen, (s.ch / s.sh) * s.track, 0.51)
+    && near(s.tpos, s.top > s.max - 1 ? s.track - s.tlen : Math.trunc((s.top * (s.track - s.tlen)) / s.max), 1);
+  ok(s0.native === 'none' && s0.cw === 620 && s0.ch === 434 && s0.onTop && s0.shown && near(s0.v.w, 16 * s0.k, 0.6) && near(s0.h.h, 16 * s0.k, 0.6)
+    && near(s0.v.r, s0.e.r - 2 * s0.k) && near(s0.h.b, s0.e.b - 2 * s0.k) && near(s0.v.t, s0.e.t + 2 * s0.k) && s0.tpos === 0 && follows(s0),
+    `Rollbalken (${browserName}, Skalierung ${s0.k.toFixed(3)}): eigene Balken ${s0.v.w.toFixed(1)} px breit am rechten und unteren Rand, Browser-Balken aus (${s0.native}), Inhalt ${s0.cw}x${s0.ch}, Schieber ${s0.tlen}/${s0.track} px bei ${s0.ch}/${s0.sh} px sichtbar`);
+  await screenshot('06-rollbalken');
+  // drag the thumb 60 own pixels down with the mouse
+  const cx = s0.vt.l + s0.vt.w / 2, cy = s0.vt.t + s0.vt.h / 2;
+  await drv.drag(cx, cy, cx + 3, cy + 60 * s0.k);
+  await sleep(200);
+  const s1 = await evalJs(state);
+  ok(near(s1.tpos, 60, 1.5) && near(s1.top, (s1.tpos / (s1.track - s1.tlen)) * s1.max, s1.max / (s1.track - s1.tlen) + 1) && follows(s1) && !s1.focus,
+    `Schieber mit der Maus 60 px gezogen: Schieber bei ${s1.tpos} px, Inhalt bei ${s1.top.toFixed(0)}/${s1.max} px, Feld ohne Fokus`);
+  // arrow held down: one line at once, more after the repeat delay
+  await evalJs(`(${TA}).scrollTop = 0`);
+  const dx = s0.down.l + s0.down.w / 2, dy = s0.down.t + s0.down.h / 2;
+  await click(dx, dy);
+  await sleep(150);
+  const s2 = await evalJs(state);
+  await drv.drag(dx, dy, dx, dy, 900);
+  await sleep(150);
+  const s3 = await evalJs(state);
+  await sleep(300);
+  const s3b = await evalJs(state);
+  ok(near(s2.top, s2.lh, 0.5) && s3.top >= s2.top + 3 * s2.lh && near(s3.top % s2.lh, 0, 0.5) && s3b.top === s3.top && follows(s3),
+    `Pfeil unten: Klick eine Zeile (${s2.top} px bei Zeilenhöhe ${s2.lh}), 0,9 s gehalten ${((s3.top - s2.top) / s2.lh).toFixed(0)} Zeilen weiter, nach dem Loslassen Ruhe`);
+  // wheel over the box and over the bar
+  await evalJs(`(${TA}).scrollTop = 0`);
+  await drv.wheel(s0.e.l + s0.e.w / 2, s0.e.t + s0.e.h / 2, 120);
+  await sleep(700);
+  const s4 = await evalJs(state);
+  await drv.wheel(s0.v.l + s0.v.w / 2, s0.v.t + s0.v.h / 2, 120);
+  await sleep(700);
+  const s5 = await evalJs(state);
+  ok(s4.top > 0 && follows(s4) && s5.top > s4.top && follows(s5),
+    `Mausrad über dem Feld rollt (${s4.top.toFixed(0)} px), über dem Balken weiter (${s5.top.toFixed(0)} px), Schieber folgt (${s5.tpos} px)`);
+  // keys in the focused box
+  await click(s0.e.l + 40 * s0.k, s0.e.t + 40 * s0.k);
+  await sleep(100);
+  await drv.keyDown(K.PageDown);
+  await drv.keyUp(K.PageDown);
+  await sleep(400);
+  const s6 = await evalJs(state);
+  ok(s6.focus && s6.top > s5.top && follows(s6), `Bild-ab im Feld rollt weiter (${s6.top.toFixed(0)} px), Schieber folgt (${s6.tpos} px)`);
+  // click into the track below the thumb: one page
+  const tx = s0.v.l + s0.v.w / 2, ty = s0.down.t - 6 * s0.k;
+  await click(tx, ty);
+  await sleep(150);
+  const s7 = await evalJs(state);
+  ok(near(s7.top, Math.min(s7.max, s6.top + s7.ch - s7.lh), 1) && follows(s7), `Klick in die Spur: eine Seite (${(s7.top - s6.top).toFixed(0)} px bei ${s7.ch} px sichtbar)`);
+  await screenshot('06b-rollbalken-gerollt');
+  await evalJs(`__knp.ui.setScale('int')`);
+  await viewport(1280, 900);
 }
 
 // Interface language (src/i18n.js): automatic from the browser languages
@@ -610,6 +740,12 @@ async function main() {
   } else {
     ok(false, 'mcad (Steuerelemente) nicht geladen');
   }
+
+  // 11b. scroll bars of the controls (own elements in the Windows 9x look,
+  // src/runtime/widgets.js ScrollBars; the same in Chrome and Firefox):
+  // Net-Edit PRO (TGF installer folder tgf/nepro), frame 2, the edit box
+  // "Main Area" with both bars, at a fractional scale
+  await scrollBarChecks(mcad.replace(/mcad$/, 'nepro'));
 
   // 12. controls overlay ("Tastenbelegung"): Sonic 3D (Klik & Play
   // installer folder), frame 1 waits for fire 2 = S

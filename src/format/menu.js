@@ -144,3 +144,48 @@ export function menuCommands(menu) {
   walk(menu?.items);
   return out;
 }
+
+// Has a Windows program (PE or 16-bit NE) a MENU resource? null = not such
+// a program. The stand-alone runtimes of The Games Factory / Click & Create
+// carry their standard menu as MENU resource 350 (with ACCELERATORS 550);
+// see menubar.js.
+const RT_MENU = 4;
+export function exeHasMenuResource(u8) {
+  if (!u8 || u8.length < 0x40 || u8[0] !== 0x4d || u8[1] !== 0x5a) return null;
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const u16 = (o) => (o + 2 <= u8.length ? dv.getUint16(o, true) : 0);
+  const u32 = (o) => (o + 4 <= u8.length ? dv.getUint32(o, true) : 0);
+  const h = u32(0x3c);
+  if (h + 0x40 > u8.length) return null;
+  if (u8[h] === 0x50 && u8[h + 1] === 0x45 && !u8[h + 2] && !u8[h + 3]) {
+    const sections = u16(h + 6);
+    const opt = h + 24;
+    const first = opt + u16(h + 20);
+    const magic = u16(opt);
+    const rva = u32(opt + (magic === 0x20b ? 112 : 96) + 16); // data directory 2: resources
+    if (!rva) return false;
+    for (let i = 0; i < sections; i++) {
+      const o = first + 40 * i;
+      const vsize = u32(o + 8), va = u32(o + 12), rsize = u32(o + 16), raw = u32(o + 20);
+      if (rva < va || rva >= va + Math.max(vsize, rsize)) continue;
+      const dir = raw + rva - va;
+      const count = u16(dir + 12) + u16(dir + 14);
+      for (let k = 0; k < count; k++) if (u32(dir + 16 + 8 * k) === RT_MENU) return true;
+      return false;
+    }
+    return false;
+  }
+  if (u8[h] === 0x4e && u8[h + 1] === 0x45) {
+    const table = h + u16(h + 0x24);
+    if (table === h + u16(h + 0x26)) return false; // no resource table
+    let o = table + 2;
+    while (o + 8 <= u8.length) {
+      const type = u16(o);
+      if (!type) break;
+      if (type === (0x8000 | RT_MENU)) return true;
+      o += 8 + 12 * u16(o + 2);
+    }
+    return false;
+  }
+  return null;
+}

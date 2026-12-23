@@ -663,6 +663,7 @@ function buildItem(key, obj, def, settings = {}) {
       const first = p.text.paragraphs[0];
       for (const q of p.text.paragraphs.slice(1)) {
         if (q.font !== 0xffff || first.font === 0xffff) continue;
+        q.inherited = { color: { ...q.color }, flags: q.flags.value }; // what the file stores
         q.font = first.font;
         q.color = { ...first.color };
         for (const n of ['HorizontalCenter', 'RightAligned', 'VerticalCenter', 'BottomAligned']) q.flags[n] = first.flags[n];
@@ -804,11 +805,12 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     fonts: [],
     extensions: readExtensionList(seg(4)),
     // Win32-Menüvorlage (menu.js); ohne gespeicherte Vorlage zeigt die
-    // Laufzeit ihr Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt
-    // (offen: The Pyro Guy v2 und Legends of the Darkstone laufen im Original
-    // unter Wine trotz dieses Bits ohne Leiste; die Regel dahinter ist
-    // unbekannt, deshalb gibt es dafür keine Ausnahme)
+    // Laufzeit ihr Standardmenü, wenn der Kopf "Menüleiste" (0x100) setzt.
+    // Das Standardmenü ist eine Ressource der Laufzeit-EXE: fehlt sie dort
+    // (The Pyro Guy v2, Legends of the Darkstone), gibt es keine Leiste -
+    // menuFromRuntime merkt das vor, runtime/menubar.js prüft die EXE.
     menuData: seg(9)?.length ? seg(9) : ((dv.getUint16(0x100, true) & 0x100) ? defaultMenuData(family) : null),
+    menuFromRuntime: !seg(9)?.length,
     warnings: [],
   };
 
@@ -839,7 +841,8 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
   levelSegs.forEach((ls, li) => {
     const L = ls.data;
     let blocks;
-    try { blocks = levelBlocks(L).blocks; } catch (e) { gd.warnings.push(`Level ${li + 1}: ${e.message}`); return; }
+    let headSize;
+    try { ({ blocks, start: headSize } = levelBlocks(L)); } catch (e) { gd.warnings.push(`Level ${li + 1}: ${e.message}`); return; }
     const blk = (id) => blocks.find((b) => b.id === id)?.data || null;
     const ldv = new DataView(L.buffer, L.byteOffset, L.byteLength);
     const objs = readObjectList(blk(2), false);
@@ -918,7 +921,7 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     } catch (e) {
       gd.warnings.push(`Level ${li + 1} Events: ${e.message}`);
     }
-    splitTransition(frame);
+    splitTransition(frame, L.subarray(0, headSize));
     levelItems[gd.frames.length] = itemKeys;
     gd.frames.push(frame);
   });
@@ -928,19 +931,29 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
 }
 
 // Frame transitions ("fade in/out") of TGF/CnC are small programs the
-// editor stores inside the frame: event rows with group flag 0x20 or 0x40
-// (in the corpus always whole canned sets: "set position at start",
-// "destroy when outside", "all destroyed -> next frame") plus the objects
-// they move. They are not part of the frame's own events - their "next
-// frame" ends the transition, not the frame. Original (Click & Create
-// 32 bit, Twig frame 2, rows 17/18 with flags 0x1020): the title menu is
-// still there 7 s after the frame started and no curtain object is on
-// screen; played as ordinary events the 20 curtain strips cross the screen
-// and "all destroyed" leaves the frame after 1.7 s. The transitions
-// themselves are not played: the rows are set aside (frame.
-// tgfTransitionEvents) and the instances of objects only they use are not
-// created.
-const TRANSITION_GROUP = 0x60;
+// editor stores inside the frame: event rows with group flag 0x20 (fade in)
+// or 0x40 (fade out) - in the corpus always whole canned sets like "set
+// position at start", "destroy when outside", "all destroyed -> next frame"
+// - plus the active objects they move (bars, blocks; ball movement). The
+// names of the chosen effects stand in the level head of unprotected files
+// (char[32] at 0x78 fade in, at 0x98 fade out: "8 vertical bar - left to
+// right", "cross rain from top of bottom", ...). The rows are not part of
+// the frame's own events - their "next frame" ends the transition, not the
+// frame - and their objects are not objects of the frame.
+//
+// Measured on the original (Click & Create 32 bit under Wine, Twig frame 2,
+// blit log): the transition objects are never drawn. Fade in: the picture
+// of the previous frame stays, and each tick the runtime copies the new
+// frame's first picture into the rectangle every transition object covered
+// before and after its move (20x40 blocks at speed 100: 32/33x40 px per
+// tick, 12.5 px further each time); with the rows' flag patched from 0x1020
+// to 0x1040 the same frame starts without any wipe - the flag alone says
+// which of the two a row belongs to. The fade in is played by
+// runtime/transitions.js; fade-out programs are kept (frame.transitionOut)
+// but not played - how the original shows them is not measured.
+const FADE_IN_ROWS = 0x20;
+const FADE_OUT_ROWS = 0x40;
+const TRANSITION_GROUP = FADE_IN_ROWS | FADE_OUT_ROWS;
 function eventObjects(groups, out = new Set()) {
   const walk = (v, depth) => {
     if (!v || typeof v !== 'object' || depth > 8) return;
@@ -952,15 +965,27 @@ function eventObjects(groups, out = new Set()) {
   return out;
 }
 
-function splitTransition(frame) {
+function splitTransition(frame, head) {
   const groups = frame.parsedEvents?.groups;
   if (!groups?.some((g) => g.flags & TRANSITION_GROUP)) return;
   const transition = groups.filter((g) => g.flags & TRANSITION_GROUP);
   const own = groups.filter((g) => !(g.flags & TRANSITION_GROUP));
-  frame.parsedEvents.groups = own;
-  frame.tgfTransitionEvents = transition;
   const used = eventObjects(own);
   const only = new Set([...eventObjects(transition)].filter((oi) => !(oi & 0x8000) && !used.has(oi)));
+  const program = (bit, nameAt) => {
+    const rows = groups.filter((g) => g.flags & bit);
+    if (!rows.length) return null;
+    const objects = eventObjects(rows);
+    return {
+      name: head && head.length >= nameAt + 32 ? cstr(head, nameAt, 32) : '',
+      events: { ...frame.parsedEvents, groups: rows },
+      instances: frame.instances.filter((i) => only.has(i.objectInfo) && objects.has(i.objectInfo)),
+    };
+  };
+  frame.transitionIn = program(FADE_IN_ROWS, 0x78);
+  frame.transitionOut = program(FADE_OUT_ROWS, 0x98);
+  frame.parsedEvents.groups = own;
+  frame.tgfTransitionEvents = transition;
   frame.instances = frame.instances.filter((i) => !only.has(i.objectInfo));
 }
 
@@ -970,9 +995,15 @@ function splitTransition(frame) {
 // (Wine, 24-bit screen): Web Invaders frame 2 draws index 30 white and 111
 // black (frame palette; game palette: 51,0,0 and 0,0,119), The Pyro Guy
 // frame 1 the logo indices 38-44 orange (frame palette 255,127..203,0; game
-// palette blue). The image bank is shared, so each image is decoded with
-// the palette of the first frame whose objects use it; images no frame
-// uses keep the game palette.
+// palette blue). The rule is applied to every picture a frame shows, also
+// the three pictures of a bitmap button (KcButton/GFBUTTON extension data);
+// for buttons it is not measured separately - in no program of the corpus
+// do the two palettes give a button picture different colours.
+// The image bank is shared, so an image is decoded with the palette of the
+// first frame whose objects use it; a later frame whose palette gives the
+// image other colours gets its own decoded copy under a new handle, and the
+// objects of that frame point to the copy (frame items are per level).
+// Images no frame uses keep the game palette.
 function samePalette(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -980,33 +1011,81 @@ function samePalette(a, b) {
   return true;
 }
 
-function itemImages(props, out) {
-  if (!props) return out;
-  const add = (h) => { if (Number.isInteger(h) && h >= 0 && h !== 0xffff) out.add(h); };
-  add(props.image);
-  add(props.shape?.image);
+// bitmap button: the three image handles (i16) in the converted extension
+// data (oldext.js kcbutton: 12-byte head, LOGFONT 60, two colours)
+const BUTTON_IMAGES_AT = 80;
+const isButton = (item, gd) => /^(kcbutton|gfbutton)$/i.test(gd.extensions?.[item.objectType - 32]?.name || '');
+
+// calls map(handle) for every image handle of a frame item and stores what
+// it returns
+function mapItemImages(item, gd, map) {
+  const props = item?.properties;
+  if (!props) return;
+  const ok = (h) => Number.isInteger(h) && h >= 0 && h !== 0xffff;
+  if (ok(props.image)) props.image = map(props.image);
+  if (props.shape && ok(props.shape.image)) props.shape.image = map(props.shape.image);
   for (const a of props.animations?.values?.() || []) {
-    for (const d of a.directions) for (const f of d?.frames || []) add(f);
+    for (const d of a.directions) if (d?.frames) d.frames = d.frames.map((f) => (ok(f) ? map(f) : f));
   }
-  for (const f of props.counters?.frames || []) add(f);
-  return out;
+  if (props.counters?.frames) props.counters.frames = props.counters.frames.map((f) => (ok(f) ? map(f) : f));
+  const data = props.extension?.data;
+  if (item.objectType >= 32 && data && data.length >= BUTTON_IMAGES_AT + 6 && isButton(item, gd)) {
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    for (let k = 0; k < 3; k++) {
+      const h = dv.getInt16(BUTTON_IMAGES_AT + 2 * k, true);
+      if (ok(h)) dv.setInt16(BUTTON_IMAGES_AT + 2 * k, map(h), true);
+    }
+  }
 }
+
+const sameBytes = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 function applyFramePalettes(gd, levelItems, imageRecords, gamePalette) {
   if (!gamePalette) return;
-  const claimed = new Set();
+  const variants = new Map(); // bank handle -> [{ palette, handle }]
+  let free = 0;
+  for (const h of gd.images.keys()) free = Math.max(free, h + 1);
+  let copies = 0;
   gd.frames.forEach((frame, fi) => {
-    const own = frame.palette && !samePalette(frame.palette, gamePalette);
-    const used = new Set();
-    for (const key of levelItems[fi] || []) itemImages(gd.frameItems.get(key)?.properties, used);
-    for (const h of used) {
-      if (claimed.has(h)) continue;
-      claimed.add(h);
+    const pal = frame.palette || gamePalette;
+    const map = (h) => {
       const rec = imageRecords.get(h);
-      if (!own || !rec || BPP[rec[14]] !== 1) continue;
-      try { gd.images.set(h, decodeTgfImage(rec, h, frame.palette)); } catch { /* keep */ }
-    }
+      if (!rec || BPP[rec[14]] !== 1) return h;
+      let list = variants.get(h);
+      if (!list) {
+        // first frame that shows the image
+        variants.set(h, list = [{ palette: pal, handle: h }]);
+        if (!samePalette(pal, gamePalette)) {
+          try { gd.images.set(h, decodeTgfImage(rec, h, pal)); } catch { /* keep */ }
+        }
+        return h;
+      }
+      let v = list.find((x) => samePalette(x.palette, pal));
+      if (!v) {
+        let img = null;
+        try { img = decodeTgfImage(rec, h, pal); } catch { /* keep */ }
+        // same colours for the indices this image uses: no copy needed
+        const same = img && list.find((x) => sameBytes(gd.images.get(x.handle)?.rgba, img.rgba));
+        if (same || !img || free > 0x7ffe) {
+          v = { palette: pal, handle: (same || list[0]).handle };
+        } else {
+          img.handle = free;
+          gd.images.set(free, img);
+          v = { palette: pal, handle: free++ };
+          copies++;
+        }
+        list.push(v);
+      }
+      return v.handle;
+    };
+    for (const key of levelItems[fi] || []) mapItemImages(gd.frameItems.get(key), gd, map);
   });
+  gd.oldFormat.paletteCopies = copies;
 }
 
 // Extension list segment: u16 count, then fixed 276-byte entries: u16 use

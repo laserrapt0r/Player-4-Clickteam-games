@@ -1,0 +1,22 @@
+{
+ "dir": "tgf-twigsetup",
+ "comment": "Einblend-Übergang von The Games Factory / Click & Create (Twig, Frame 2, „Regen“ aus 20×40-Blöcken von rechts): Im Original (Wine, Blit-Protokoll) bleibt das alte Bild stehen, und je Tick wird das Bild des neuen Frames in den Rechtecken aufgedeckt, die die Übergangsobjekte überstrichen haben; danach beginnt der Frame von vorn. Geprüft: mitten im Übergang (das alte Bild ist hier der sehr ähnliche Frame 1) zeigt die Bühne teils das neue, teils das alte Bild und nichts Drittes; danach läuft Frame 2 ohne Übergang weiter.",
+ "frame": 2,
+ "duration": 4,
+ "clock": "ticks",
+ "steps": [
+  {
+   "t": 0.5,
+   "assert": "(() => { const tr = __knp.runtime.transition; if (!tr || tr.kind !== 'in' || !tr.picture || !tr.old) throw new Error('kein laufender Einblend-Übergang'); const cv = document.querySelector('#stage'); const px = (c) => c.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; const a = px(cv), n = px(tr.picture), o = px(tr.old); let neu = 0, alt = 0, sonst = 0; for (let i = 0; i < a.length; i += 4) { const eqN = a[i] === n[i] && a[i + 1] === n[i + 1] && a[i + 2] === n[i + 2]; const eqO = a[i] === o[i] && a[i + 1] === o[i + 1] && a[i + 2] === o[i + 2]; if (eqN && !eqO) neu++; else if (eqO && !eqN) alt++; else if (!eqN && !eqO) sonst++; } if (neu > 200 && alt > 200 && sonst === 0) return true; throw new Error(`neu ${neu}, alt ${alt}, weder noch ${sonst}, Schritt ${tr.run.ticks}`); })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   1
+  ],
+  "js": [
+   "!__knp.runtime.transition && __knp.runtime.frameIndex === 1 && __knp.runtime.tickCount > 20"
+  ]
+ }
+}

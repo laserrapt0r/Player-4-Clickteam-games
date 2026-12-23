@@ -26,7 +26,43 @@ export const ACCELERATORS = [
   64.859375, 71.28125, 77.703125, 84.0, 100.0, 100.0,
 ];
 
-const DEG = Math.PI / 180;
+// Direction tables of the original: cosine/sine of the 32 directions,
+// rounded to 1/256 (y grows downward). Measured from the blits of the
+// originals under Wine: a ball keeps to x = floor(F + n * speed/8 *
+// COS32/256) with one start fraction F for whole straight runs (up to 143
+// ticks, directions 2..29 in three games); with exact cosines the same runs
+// break after 8-38 ticks (about 2 px per 100 ticks).
+export const COS32 = [
+  256, 251, 236, 212, 181, 142, 97, 49, 0, -49, -97, -142, -181, -212, -236,
+  -251, -256, -251, -236, -212, -181, -142, -97, -49, 0, 49, 97, 142, 181,
+  212, 236, 251,
+];
+export const SIN32 = [
+  0, -49, -97, -142, -181, -212, -236, -251, -256, -251, -236, -212, -181,
+  -142, -97, -49, 0, 49, 97, 142, 181, 212, 236, 251, 256, 251, 236, 212,
+  181, 142, 97, 49,
+];
+
+// slope |x| * 256 / |y| (integer) -> direction in the quadrant right/down;
+// pairs [threshold, direction]
+const SLOPE_DIRECTIONS = [
+  2599, 0, 844, 31, 479, 30, 312, 29, 210, 28, 137, 27, 78, 26, 25, 25, 0, 24,
+];
+
+// Direction (0..31) of the vector (x, y), y downward - the original's
+// integer slope table (nearest of the 32 directions).
+export function directionFromSlope(x, y) {
+  if (x === 0) return y >= 0 ? 24 : 8;
+  if (y === 0) return x >= 0 ? 0 : 16;
+  const left = x < 0; const up = y < 0;
+  const d = Math.floor((Math.abs(x) * 256) / Math.abs(y));
+  let i = 0;
+  while (d < SLOPE_DIRECTIONS[i]) i += 2;
+  let dir = SLOPE_DIRECTIONS[i + 1];
+  if (up) dir = (32 - dir) & 31;
+  if (left) dir = (48 - dir) & 31;
+  return dir;
+}
 
 // anaconda common.pyx get_direction: 8-way key state -> direction (or null)
 export function getDirection(up, down, left, right) {
@@ -80,6 +116,8 @@ export class MovementPlayer {
     this.ySpeed = 0;
     this.collided = false;
     this.breakMovement = false;
+    this.fracX = 0;                       // carried pixel fractions (moveObject)
+    this.fracY = 0;
     this.collisions = new Set();          // instances overlapped last check
     this.collidingInstances = new Set();  // instances actively blocking
     this._tick = 0;
@@ -114,8 +152,8 @@ export class MovementPlayer {
     }
     direction = ((Math.round(direction) % 32) + 32) % 32;
     this.breakMovement = true;
-    this.xSpeed = Math.cos(direction * 11.25 * DEG);
-    this.ySpeed = Math.sin(direction * -11.25 * DEG);
+    this.xSpeed = COS32[direction] / 256;
+    this.ySpeed = SIN32[direction] / 256;
     this.instance.setDirection(direction, false);
     this.directionChanged();
   }
@@ -327,6 +365,12 @@ export class MovementPlayer {
 
   // anaconda move_object: pixel-stepped movement with per-axis collision
   // stop. Returns [collidedX, collidedY].
+  //
+  // The position of the instance is the whole pixel, the fraction is
+  // carried here (the original keeps a 16.16 position and places the object
+  // at its whole part, rounded down). Measured from the blits of the
+  // originals: ball (three games), eight directions, race car and platform
+  // all show floor(F + sum of steps), also while moving left/up.
   moveObject(addX, addY) {
     const parent = this.instance;
     if (addX === 0 && addY === 0) return [false, false];
@@ -334,12 +378,20 @@ export class MovementPlayer {
 
     let collidedX = false;
     let collidedY = false;
-    const x = parent.x;
-    const y = parent.y;
-    const startX = Math.trunc(x);
-    const endX = Math.trunc(x + addX);
-    const startY = Math.trunc(y);
-    const endY = Math.trunc(y + addY);
+    const startX = Math.floor(parent.x);
+    const startY = Math.floor(parent.y);
+    let endX = startX;
+    let endY = startY;
+    if (addX) {
+      const f = (parent.x - startX) + this.fracX + addX;
+      endX = startX + Math.floor(f);
+      this.fracX = f - Math.floor(f);
+    }
+    if (addY) {
+      const f = (parent.y - startY) + this.fracY + addY;
+      endY = startY + Math.floor(f);
+      this.fracY = f - Math.floor(f);
+    }
 
     let x1; let x2; let xStep;
     if (addX > 0) {
@@ -367,7 +419,7 @@ export class MovementPlayer {
       let oldX = startX;
       for (;;) {
         if (newX === endX) {
-          parent.setPosition(x + addX, parent.y);
+          parent.setPosition(endX, parent.y);
           break;
         }
         oldX = newX;
@@ -390,7 +442,7 @@ export class MovementPlayer {
       let oldY = startY;
       for (;;) {
         if (newY === endY) {
-          parent.setPosition(parent.x, y + addY);
+          parent.setPosition(parent.x, endY);
           break;
         }
         oldY = newY;

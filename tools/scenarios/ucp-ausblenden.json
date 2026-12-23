@@ -1,0 +1,23 @@
+{
+ "dir": "tgf-ucp",
+ "comment": "Ausblend-Übergang von Multimedia Fusion 1.x (UCP, Frame 1, „FADE“, 970 ms): Im Original (Wine, Bildfolge) wird das Bild in dieser Zeit gleichmäßig dunkler, der Frame steht dabei, danach folgt Frame 2. Geprüft: nach 0,5 s Spielzeit läuft das Ausblenden und die Bühne ist dunkler als das letzte Bild des Frames; danach läuft Frame 2.",
+ "frame": 1,
+ "duration": 3,
+ "clock": "ticks",
+ "steps": [
+  {
+   "t": 0.5,
+   "assert": "(() => { const tr = __knp.runtime.transition; if (!tr || tr.kind !== 'out' || !tr.old) return false; const p = tr.run.progress; const cv = document.querySelector('#stage'); const sum = (c) => { const d = c.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s; }; const a = sum(cv), o = sum(tr.old); return p > 0.2 && p < 0.9 && o > 0 && a < o * 0.9 && a > o * 0.05; })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   0,
+   1
+  ],
+  "js": [
+   "!__knp.runtime.transition && __knp.runtime.frameIndex === 1"
+  ]
+ }
+}

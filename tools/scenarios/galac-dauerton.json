@@ -1,0 +1,19 @@
+{
+ "dir": "relive-galac",
+ "comment": "Klik & Play mit Kopf-Bit 0x400 (Samples mischen): 'Immer -> Sample in Schleife' (Frame 2) startet das Sample im Original (Wine, tools/wine/ton, Mitschnitt gegen das Sample gelegt) nicht jeden Tick neu. Stimme 1 beginnt sofort, die Aufträge der nächsten drei Ticks kommen als Stimmen 2-4 gemeinsam 0,6 s später dazu, alle weiteren verfallen; der Ton läuft durch. Vorher: Neustart in jedem Tick (Stottern).",
+ "clock": "ticks",
+ "frame": 2,
+ "duration": 4,
+ "steps": [
+  {
+   "t": 3,
+   "assert": "(() => { const p = __knp.audio.protokoll.filter((e) => e.name === 'bridge'); const s = p.filter((e) => e.art === 'start'); return s.length === 4 && s.filter((e) => Math.abs(e.ab - s[0].t - 600) <= 1).length === 3 && !p.some((e) => e.art === 'stopp') && p.some((e) => e.art === 'verworfen' && e.grund === 'mischer-voll' && e.mal > 100); })()"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "running": true
+ }
+}

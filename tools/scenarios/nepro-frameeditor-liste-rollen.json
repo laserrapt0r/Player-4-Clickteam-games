@@ -1,0 +1,76 @@
+{
+ "match": "tgf-nepro",
+ "comment": "Rollbalken der Listbox (widgets.js ScrollBars), gleich in Chrome und Firefox: Net-Edit PRO > Frame Editor (F4), Liste 201x212 mit senkrechtem Balken. Leer: Balken da, ohne Schieber. Mit 60 Einträgen: Schieber so lang wie der sichtbare Anteil; Pfeil rollt eine Zeile, Klick in die Spur eine Seite, Ziehen anteilig; ein Klick auf einen Eintrag wählt ihn weiter aus, und die Auswahl per Taste (Ende) rollt die Liste samt Schieber ans Ende.",
+ "frame": 2,
+ "duration": 14,
+ "steps": [
+  {
+   "t": 3.0,
+   "key": "F4"
+  },
+  {
+   "t": 6.0,
+   "assert": "(() => { (() => { const q = (b, s) => b.querySelector(s); const mk = (e) => { const box = e.nextElementSibling; return { e, box, v: q(box, '.knp-sbar.v'), h: q(box, '.knp-sbar.h'), vt: q(box, '.knp-sbar.v .th'), ht: q(box, '.knp-sbar.h .th'), vtr: q(box, '.knp-sbar.v .tr'), htr: q(box, '.knp-sbar.h .tr') }; }; const eq = (name, a, b, tol = 0.5) => { if (!(Math.abs(a - b) <= tol)) throw new Error(name + ': ' + a + ' statt ' + b); return true; }; const on = (bar) => { const r = bar.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || hit.closest('.knp-sbar') !== bar) throw new Error('Balken nicht oben: ' + (hit && hit.className)); return true; }; const drag = (bar, thumb, vert, by) => { const r = thumb.getBoundingClientRect(), k = vert ? r.height / thumb.offsetHeight : r.width / thumb.offsetWidth; const x = r.left + r.width / 2, y = r.top + r.height / 2; const ev = (t, dx, dy) => new PointerEvent(t, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 77, clientX: x + dx, clientY: y + dy }); thumb.dispatchEvent(ev('pointerdown', 0, 0)); bar.dispatchEvent(ev('pointermove', vert ? 0 : by * k, vert ? by * k : 0)); bar.dispatchEvent(ev('pointerup', vert ? 0 : by * k, vert ? by * k : 0)); }; window.__sb = { mk, eq, on, drag }; })(); const e = [...document.querySelectorAll('.knp-list')].find((x) => x.offsetWidth === 201); const t = window.__t = __sb.mk(e); t.inst = __knp.runtime.frameState.instances.find((q) => q.widget === e); return getComputedStyle(e).scrollbarWidth === 'none' && e.clientWidth === 181 && __sb.eq('v x', t.v.offsetLeft, 181) && __sb.eq('v H', t.v.offsetHeight, 208) && __sb.eq('Spur', t.vtr.offsetHeight, 176) && __sb.on(t.v) && getComputedStyle(t.vt).display === 'none' && !t.h; })()"
+  },
+  {
+   "t": 6.3,
+   "assert": "(() => { const s = __t.inst.ext; s.lines = Array.from({ length: 60 }, (_, n) => 'Eintrag ' + (n + 1)); s.version++; return true; })()"
+  },
+  {
+   "t": 6.8,
+   "assert": "(() => { const t = __t, e = t.e; t.row = e.children[0].offsetHeight; return e.children.length === 60 && __sb.eq('Schieber oben', t.vt.offsetTop, 0) && __sb.eq('Schieber Länge', t.vt.offsetHeight, e.clientHeight / e.scrollHeight * 176, 0.51) && getComputedStyle(t.vt).display === 'block'; })()"
+  },
+  {
+   "t": 7.0,
+   "click": [
+    583,
+    298
+   ]
+  },
+  {
+   "t": 7.4,
+   "assert": "__sb.eq('Pfeil unten: eine Zeile', __t.e.scrollTop, __t.row) && __t.vt.offsetTop >= 1"
+  },
+  {
+   "t": 7.6,
+   "click": [
+    583,
+    270
+   ]
+  },
+  {
+   "t": 8.0,
+   "assert": "__sb.eq('Spur: eine Seite', __t.e.scrollTop, __t.row + (208 - __t.row))"
+  },
+  {
+   "t": 8.2,
+   "clickText": "Eintrag 20"
+  },
+  {
+   "t": 8.6,
+   "assert": "__t.inst.ext.sel === 19 && __sb.eq('Klick auf Eintrag rollt nicht', __t.e.scrollTop, 208)"
+  },
+  {
+   "t": 8.8,
+   "assert": "(() => { const t = __t; t.top0 = t.vt.offsetTop; __sb.drag(t.v, t.vt, true, 40); return true; })()"
+  },
+  {
+   "t": 9.2,
+   "assert": "__sb.eq('Ziehen: Schieber', __t.vt.offsetTop, __t.top0 + 40, 1) && __sb.eq('Ziehen: Inhalt', __t.e.scrollTop, (__t.top0 + 40) / (176 - __t.vt.offsetHeight) * (__t.e.scrollHeight - 208), 1)"
+  },
+  {
+   "t": 9.4,
+   "assert": "(() => { __t.e.focus(); __t.e.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })); return true; })()"
+  },
+  {
+   "t": 10.0,
+   "assert": "__t.inst.ext.sel === 59 && __sb.eq('Ende: Liste unten', __t.e.scrollTop, __t.e.scrollHeight - 208, 1) && __sb.eq('Ende: Schieber unten', __t.vt.offsetTop + __t.vt.offsetHeight, 176)"
+  }
+ ],
+ "expect": {
+  "js": [
+   "/Frame Editor\\.cca$/i.test(__knp.game?.file || '')",
+   "__t.e.clientWidth === 181 && __t.e.offsetWidth === 201"
+  ]
+ }
+}

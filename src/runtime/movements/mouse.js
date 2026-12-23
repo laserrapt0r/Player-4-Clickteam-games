@@ -20,8 +20,11 @@ export class Mouse extends MovementPlayer {
   move() {
     const parent = this.instance;
     const input = this.rt.input;
-    const movedX = (input.mouseX ?? parent.x) - parent.x;
-    const movedY = (input.mouseY ?? parent.y) - parent.y;
+    // the pointer is at a whole pixel (it can lie between pixels on a
+    // scaled canvas); moveObject carries fractions, a fractional target
+    // would make the object swing by one pixel
+    const movedX = Math.floor(input.mouseX ?? parent.x) - parent.x;
+    const movedY = Math.floor(input.mouseY ?? parent.y) - parent.y;
     const speed = Math.min(250, (Math.abs(movedX) + Math.abs(movedY)) * 4);
     this.setSpeed(speed);
     if (movedX === 0 && movedY === 0) return;

@@ -14,6 +14,8 @@ import { t } from '../i18n.js';
 //   by another sample on their channel; the new sample is dropped instead.
 // - Loop counts: 0 (and negative values, which are huge as unsigned) loop
 //   forever, n plays n times.
+// - Klik & Play with header bit 0x400 (`header.blockMixer`) mixes instead:
+//   see playMixed.
 // - One music at a time; PlayMusic replaces the running one.
 // - At frame change everything stops unless "play samples over frames".
 //
@@ -33,6 +35,10 @@ import { t } from '../i18n.js';
 // tools/wine/ton (Messung am Original).
 
 export const NCHANNELS = 32;
+// Klik-&-Play-Mischer (playMixed): Stimmen, Blocklänge [s], Blöcke Vorlauf
+export const MIX_VOICES = 4;
+export const MIX_BLOCK = 0.2;
+const MIX_AHEAD = 2;
 const INFINITE = Infinity;
 
 const wallClock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
@@ -115,6 +121,8 @@ export class Audio {
     const flags = game?.header?.flags || {};
     const newFlags = game?.header?.newFlags || {};
     this.multipleSounds = !!flags.multiSamples;
+    this.blockMixer = !!game?.header?.blockMixer;
+    this.mixStart = 0;
     this.samplesOverFrames = !!newFlags.samplesOverFrames;
 
     this.channels = Array.from({ length: NCHANNELS }, () => ({ voice: null, locked: false, volume: 100, pan: 0 }));
@@ -376,6 +384,7 @@ export class Audio {
     const prio = uninterruptible ?? ((typeof ref === 'object' && ref) ? (ref.flags & 1) !== 0 : false);
     this.ensureContext();
     this.reap();
+    if (this.blockMixer) { this.playMixed(item, sound, loops); return; }
 
     let ch = Math.trunc(channel);
     if (!this.multipleSounds) ch = 0;
@@ -412,9 +421,54 @@ export class Audio {
     this.materialize(v);
   }
 
+  // Klik & Play mit Kopf-Bit 0x400: die Laufzeit mischt bis zu vier Stimmen
+  // in 0,2-s-Blöcke, von denen immer drei beim Tongerät liegen. Am Original
+  // gemessen (tools/wine/ton, Mitschnitt gegen das Sample gelegt):
+  // - Läuft nichts, beginnt das Sample sofort; nach dem Ende der letzten
+  //   Stimme schließt das Gerät, das nächste Sample beginnt wieder sofort.
+  // - Läuft etwas, kommt jeder weitere Auftrag als eigene Stimme dazu – auch
+  //   dasselbe Sample noch einmal; nichts wird neu gestartet oder ersetzt.
+  //   Zu hören ist die Stimme ab dem nächsten Block, den der Mischer füllt:
+  //   nächste Blockgrenze seit Gerätestart + 0,4 s („Immer → Sample“: Stimme 1
+  //   sofort, Stimmen 2–4 gemeinsam 0,6 s später, dreifacher Pegel).
+  // - Sind vier Stimmen belegt, verfällt der Auftrag.
+  playMixed(item, sound, loops) {
+    const now = this.clock();
+    const slots = this.channels.slice(0, MIX_VOICES);
+    const name = item.name || String(item.handle);
+    let delay = 0;
+    if (!slots.some((c) => c.voice)) this.mixStart = now;
+    else {
+      const rel = now - this.mixStart;
+      delay = (Math.ceil(rel / MIX_BLOCK - 1e-6) + MIX_AHEAD) * MIX_BLOCK - rel;
+    }
+    const ch = slots.findIndex((c) => !c.voice);
+    if (ch < 0) {
+      // „Immer → Sample“ verwirft 50-mal je Sekunde: im Protokoll zusammenfassen
+      const last = telemetry.audio.protokoll?.at(-1);
+      if (last && last.art === 'verworfen' && last.grund === 'mischer-voll' && last.name === name) last.mal = (last.mal || 1) + 1;
+      else this.note('verworfen', { name, grund: 'mischer-voll' });
+      return;
+    }
+    const v = new Voice(this, item.handle, item, sound, loopCount(loops), false);
+    v.channel = ch;
+    v.base = now + delay;
+    slots[ch].voice = v;
+    slots[ch].volume = 100;
+    slots[ch].pan = this.mainPan;
+    if (this.held) { v.rebase(); v.paused = true; v.heldPause = true; }
+    telemetry.audioEvent('sample', name);
+    this.noteVoice('start', v, {
+      schleifen: v.loops === INFINITE ? 0 : v.loops, lautst: 100, pan: slots[ch].pan,
+      hz: sound.sampleRate || 0, bits: item.format?.bitsPerSample || 0, spuren: item.format?.channels || 0,
+      dauer: Math.round(v.duration * 1000), ...(delay ? { ab: Math.round((now + delay) * 1000) } : {}),
+    });
+    this.materialize(v);
+  }
+
   materialize(v) {
     if (v.node || v.paused || !this.running || v.sound.pending) return;
-    const pos = v.position();
+    const pos = v.position();   // negativ: die Stimme setzt erst noch ein (playMixed)
     if (v.total !== INFINITE && pos >= v.total) return;
     const ctx = this.ctx;
     const buf = this.bufferFor(v.sound);
@@ -437,8 +491,8 @@ export class Audio {
     }
     src.connect(gain);
     out.connect(this.sampleBus);
-    const offset = v.duration > 0 ? pos % v.duration : 0;
-    src.start(0, offset);
+    const offset = pos > 0 && v.duration > 0 ? pos % v.duration : 0;
+    src.start(pos < 0 ? ctx.currentTime - pos / v.rate : 0, offset);
     if (multi && v.total !== INFINITE) src.stop(ctx.currentTime + (v.total - pos) / v.rate);
     src.onended = () => {
       if (v.node !== src) return;
@@ -601,7 +655,7 @@ export class Audio {
   isChannelPaused(n) { const v = this.channelVoice(n); return !!v && v.paused; }
   getChannelVolume(n) { return this.channels[Math.trunc(n)]?.volume ?? 0; }
   getChannelPan(n) { return this.channels[Math.trunc(n)]?.pan ?? 0; }
-  getChannelPosition(n) { const v = this.channelVoice(n); return v && v.duration ? Math.round((v.position() % v.duration) * 1000) : 0; }
+  getChannelPosition(n) { const v = this.channelVoice(n); return v && v.duration ? Math.round((Math.max(0, v.position()) % v.duration) * 1000) : 0; }
   getChannelDuration(n) { const v = this.channelVoice(n); return v ? Math.round(v.duration * 1000) : 0; }
   getChannelFrequency(n) { const v = this.channelVoice(n); return v ? Math.round((v.sound.sampleRate || 0) * v.rate) : 0; }
   firstVoice(ref) { return this.voicesOf(ref)[0] || null; }

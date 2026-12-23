@@ -1,6 +1,6 @@
 {
  "dir": "Tic-Tac-Cartman",
- "comment": "Frame 2: Frage „What will the 1st player be?“ (Arial 21 px, Antworten Arial 27 px) per Ereignis bei (37,109) gestellt. Maße des Originals (unter Wine gemessen): Kasten 304×173, Knöpfe 249×47 im 60-px-Raster, Rand links 28 und rechts 27 px (mit GDI-Textbreiten). Das zweite Frage-Objekt des Frames („What would you like to do now?“, nicht „sichtbar beim Start“) stellt sich nicht von selbst.",
+ "comment": "Frame 2: Frage „What will the 1st player be?“ (Arial 21 px, Antworten Arial 27 px) per Ereignis bei (37,109) gestellt. Maße des Originals (unter Wine mit den echten Schriften gemessen, GDI-Textbreiten): Kasten 304×173 (Frage 258 px + 2 × Zeilenhöhe 24 - 2), Knöpfe 249×47 im 60-px-Raster, Rand links 28 und rechts 27 px (3 × (halbe Breite des „X“ = 8 + 1) + 1). Das zweite Frage-Objekt des Frames („What would you like to do now?“, nicht „sichtbar beim Start“) stellt sich nicht von selbst.",
  "frame": 2,
  "duration": 2.5,
  "lang": "en",

@@ -20,7 +20,8 @@
 // MenuSelected-Ereignissen behandelt (sf2 nutzt 1020 "Play Sounds" für
 // seinen Mixer).
 
-import { parseMenu, menuCommands } from '../format/menu.js';
+import { parseMenu, menuCommands, exeHasMenuResource } from '../format/menu.js';
+import { isTgfRuntimeExe } from '../format/tgf.js';
 
 export const MENU_CMD = {
   QUIT: 1009, NEW: 1010, PASSWORD: 1011, PAUSE: 1012, PLAYERS: 1013,
@@ -33,7 +34,32 @@ export function menuParam(e) {
   return Number(v && typeof v === 'object' ? (v.id ?? v.value) : v);
 }
 
+// The standard menu of The Games Factory / Click & Create is not in the game
+// file: it is MENU resource 350 (with ACCELERATORS 550) of the stand-alone
+// runtime EXE. Runtimes built without that resource show no menu bar unless
+// the game stores a menu of its own. Measured on the originals under Wine:
+//  - The Pyro Guy v2 and Legends of the Darkstone (no menu in the game,
+//    no MENU resource in the EXE): no bar, although the head asks for one;
+//  - South Park Master Mind (no menu in the game, MENU 350 in the EXE): bar;
+//    with the resource renamed to 351 in a copy of the EXE: no bar, the
+//    window keeps its outer size (the playfield area grows by the bar);
+//  - Quest for the Wonton Soup II (menu in the game, no MENU resource): bar
+//    with the game's own entries.
+// The player only knows the runtime EXE when it lies beside the game
+// (game.externalFiles); without it the head flag decides as before.
+function runtimeWithoutMenu(game) {
+  if (!game?.menuFromRuntime || !game.externalFiles) return false;
+  let found = false;
+  for (const [name, data] of game.externalFiles) {
+    if (!/\.exe$/i.test(name) || !isTgfRuntimeExe(data)) continue;
+    if (exeHasMenuResource(data) !== false) return false;
+    found = true;
+  }
+  return found;
+}
+
 export function menuDisplayed(game) {
+  if (runtimeWithoutMenu(game)) return false;
   const f = game?.header?.flags || {};
   if (typeof f.menuBar === 'boolean') return f.menuBar && !f.dontDisplayMenu;
   const v = f.value ?? game?.header?.menuFlagsWord;

@@ -18,7 +18,8 @@
 #           docker build --build-arg WINE_BASE=knp-wine16 -t knp-ton16 tools/wine/ton
 # Das 32-Bit-Präfix ist das von tools/wine/original.sh (KNP_WINE_PREFIX); der
 # Tontreiber wird nur in der Kopie des Laufs eingeschaltet. Läufe ohne Netz,
-# als Nutzer, 2 CPUs, 2 GB ohne Swap. KNP_TON_ROH=1 legt zusätzlich das
+# als Nutzer, 2 CPUs, 2 GB ohne Swap (KNP_TON_CPUS, KNP_TON_MEM; 1g genügt
+# den Klik-&-Play-Läufen). KNP_TON_ROH=1 legt zusätzlich das
 # ungefilterte Protokoll ab (groß). Immer nur ein Lauf gleichzeitig, sonst
 # stimmen die Zeiten nicht. ton.wav wird nach der Auswertung gelöscht
 # (KNP_TON_WAV=1 behält den Mitschnitt).
@@ -57,7 +58,8 @@ else
   MOUNTS+=(-v "$PREFIX":/prefix:ro)
   ENVS+=(-e EXE="$EXE" -e SCREEN="${SCREEN:-1024x768}")
 fi
-"${DOCKER_CMD[@]}" run --rm --network none --cpus 2 --memory 2g --memory-swap 2g \
+"${DOCKER_CMD[@]}" run --rm --network none --cpus "${KNP_TON_CPUS:-2}" \
+  --memory "${KNP_TON_MEM:-2g}" --memory-swap "${KNP_TON_MEM:-2g}" \
   --user "$(id -u):$(id -g)" "${MOUNTS[@]}" "${ENVS[@]}" "$IMAGE" bash /w/im-container.sh
 "${DOCKER_CMD[@]}" run --rm --network none --cpus 1 --memory 512m --memory-swap 512m \
   --user "$(id -u):$(id -g)" -e BEHALTEN="${KNP_TON_WAV:-}" -v "$(realpath "$OUT")":/out -v "$HERE":/w:ro "$IMAGE" \

@@ -38,7 +38,7 @@ Kopf (absolute Offsets): `char name[80]` @6, `author[80]` @0x56,
 `company[80]` @0xA6, u16 Grafikmodus @0xF6 (3 = 256 Farben, 5 = 16
 Farben, 6 = 15 Bit, wie der Bildmodus der Bänke), u16 Fensterbreite/-höhe
 @0xF8/0xFA, RGB0 Randfarbe @0xFC, u16 Anwendungs-Flags @0x100 (siehe
-„Menüleiste“), u16 Steuerungsart[4]
+„Menüleiste“; 0x400 = Samples mischen, siehe „Samples“), u16 Steuerungsart[4]
 @0x108, u16 Tasten[4][6] @0x110 (hoch, runter, links, rechts, Feuer 1,
 Feuer 2), i32 Leben @0x140 (+min/max), i32 Punkte @0x14C (+min/max),
 u32 Offset der Spielpalette @0x158 (zeigt auf die Vorschau-DIB: 40-Byte-
@@ -144,6 +144,17 @@ zeitgenau (prowler: ~3 px beim Wechsel 35 → 57, ~9 px bei 36 → 68; „space�
 Frame 1: 0,2 s Vorsprung nach einer Runde von 13,8 s) – das bildet der
 Player nicht nach.
 
+Genauer vermessen an The Jedi's Confrontation Frame 6 (ein Pfad, 72
+Abschnitte, durchgehend Tempo 50, rechnerisch 405,8 Ticks; Objektlage je
+Tick aus dem Zeichenprotokoll, Bildabstand gleichmäßig 20 ms): Zwischen den
+Knoten läuft das Original genau im Tempo des Players. Beim ersten Bild ist
+es rund 3–5 Ticks voraus. An jedem Knoten gewinnt es etwas dazu, meist rund
+0,1–0,3 Ticks, an etwa jedem vierten Knoten einen ganzen Tick (z. B. 13 px
+statt 6,25 px im Knotentick), zusammen rund 17 Ticks. Das Pfadende kommt
+deshalb nach 7,73 s statt 8,12 s. Wann der ganze Tick dazukommt, ließ sich
+weder auf den verbrauchten Tickanteil noch auf Länge oder Richtung der
+Abschnitte zurückführen; ohne belegte Regel bleibt der Player zeitgenau.
+
 ### Platzierungen
 
 u16 Tabellenanzahl, u32 Tabelle[n], dann 32-Byte-Sätze: u16 Objekt, i16 x,
@@ -222,14 +233,17 @@ ein per SetPosition/SetX/SetY komplett aus dem Spielfeld gesetztes Objekt
 (−72,223) neben einer Erdbeere als Farbtausch-Marker trotz „verlässt →
 zerstören“; Kirby, War, Shaolin, Bagman parken Objekte ebenso).
 
-Zeichenreihenfolge (nur Klik & Play gemessen): Text, Punkte und Zähler –
-im Player ebenso Leben und Frage – liegen **hinter allen Actives**, egal wo
-sie in der Platzierungsliste stehen. Am Original: der Millennium Falke von
+Zeichenreihenfolge (nur Klik & Play gemessen): Text, Punkte, Zähler und
+Leben – im Player ebenso die Frage (nicht gemessen) – liegen **hinter allen
+Actives**, egal wo sie in der Platzierungsliste stehen. Am Original: der Millennium Falke von
 hansolor (erster Satz der Liste) fliegt vor den Titeltexten; die Steine von
 colorz verdecken das darüber platzierte „GAME OVER“, bis das Spielende sie
 zerstört; ein auf die Zähler geschobenes Active (Logo, blauer Stein)
 verdeckt deren Ziffern, der auf den Punktestand geschobene Quit-Knopf von
-tictacto dessen Ziffer. Actives untereinander: Listenreihenfolge, erzeugte
+tictacto dessen Ziffer; die auf das Spielerschiff geschobene Leben-Anzeige
+von klkaPD (Satz 10, das Schiff ist Satz 3) liegt hinter dem Schiff (734
+von 764 Bildpunkten des Schiffs unverändert, der Rest ist seine
+Flammen-Animation). Actives untereinander: Listenreihenfolge, erzeugte
 obenauf. Die u32-Tabelle vor den Platzierungssätzen (Satzoffsets, 0xFFFFFFFF
 = frei, in peng auch negative Werte) ist keine Zeichenreihenfolge. Code:
 `FrameState.spriteBase`.
@@ -242,13 +256,82 @@ genauso wie ganz ohne Stopp-Aktion. Ein Stopp aus der Zeit der Animation hält
 also nicht; ein einzelner Stopp danach („Timer gleich 2 s“) hält dauerhaft.
 Die Pinguine sind deshalb schon bei 2 s im Spielfeld, obwohl „Timer > 3 s →
 Start“ erst später kommt. Per Event erzeugte Objekte und andere
-Bewegungsarten: nicht gemessen, unverändert. Code:
+Bewegungsarten: nicht gemessen, unverändert (die lose vorliegenden Spiele des
+Korpus haben kein bewegtes Objekt mit mehrbildriger Erscheinen-Animation). Code:
 `movements/ball.js heldByAppearing`.
 
 Messwerkzeug dazu: `tools/wine/knp16/variante.mjs` schreibt eine Kopie der
 `.gam`, in der einzelne Aktionen No-ops sind, Aktions-/Bedingungsnummern oder
-Zeitwerte geändert oder Objekte verschoben sind (z. B. alle Objekte bis auf
-eines aus dem Feld: dann ist das Zeichenrechteck je Tick dessen Lage).
+Zeitwerte geändert, Bytes einer Bedingung/Aktion oder des Kopfs überschrieben
+oder Objekte verschoben sind (z. B. alle Objekte bis auf eines aus dem Feld:
+dann ist das Zeichenrechteck je Tick dessen Lage).
+
+### Samples
+
+Die Laufzeit kennt zwei Arten, Samples abzuspielen; das Kopf-Bit 0x400 des
+Worts @0x100 wählt sie (in den späteren Produkten heißt dasselbe Bit
+„mehrere Samples“). Gemessen mit `tools/wine/ton` (Aufrufe der
+Tonschnittstelle mit Zeitstempel; für den Mischer zusätzlich der Mitschnitt,
+mit `tools/wine/ton/abgleich.mjs` gegen das Sample gelegt) an Varianten von
+galac (0x0664) und helico (0x02E4):
+
+**Ohne 0x400** ersetzt jeder Abspielauftrag das laufende Sample sofort, auch
+wenn es dasselbe ist. „Dauerbedingung → Sample“ beginnt deshalb in jedem Tick
+neu: helico Frame 1 (`im Spielfeld → Sample in Schleife`) öffnet das Tongerät
+444-mal in 10 s, mit `Immer` statt der Objektbedingung 402-mal in 8 s, und
+galac Frame 2 (`Immer → Sample in Schleife`) tut mit gelöschtem Bit dasselbe
+(185 Gerätestarts in 4,2 s). Die Bedingung spielt keine Rolle.
+
+**Mit 0x400** mischt die Laufzeit bis zu **vier Stimmen** in Blöcke von
+0,2 s, von denen immer drei beim Tongerät liegen:
+
+- Läuft nichts, beginnt das Sample sofort. Endet die letzte Stimme, schließt
+  das Gerät; das nächste Sample beginnt wieder sofort (`Alle 3 s → Sample`:
+  Start nach 3,000 s, Gerät 0,80 s offen für 0,78 s Sample).
+- Läuft etwas, kommt jeder Auftrag als weitere Stimme dazu – auch dasselbe
+  Sample noch einmal; nichts wird neu gestartet oder ersetzt. Die Stimme ist
+  ab dem nächsten Block zu hören, den der Mischer füllt: nächste Blockgrenze
+  (ab Gerätestart) + 0,4 s. Auftrag 3,0 s nach dem Start einer Schleife:
+  hörbar ab 3,40 s, die Schleife läuft unverändert weiter.
+- Sind vier Stimmen belegt, verfällt der Auftrag.
+
+`Immer → Sample in Schleife` (galac Frame 2) ergibt so: Stimme 1 sofort, die
+Aufträge der Ticks 2–4 als Stimmen 2–4 gemeinsam 0,6 s später, alles Weitere
+verfällt. Im Mitschnitt läuft das Sample ohne Neustart durch; 0,6 s lang mit
+einfachem Pegel (Korrelation 1,00), danach mit gut dreifachem (drei Stimmen
+deckungsgleich, eine 0,6 s voraus). Mit `Einmal` statt `Immer` bleibt es bei
+einer Stimme mit einfachem Pegel. `Immer → Sample` (ohne Schleife, 2,19 s)
+spielt durch und beginnt alle 2,20 s neu; ein zweites Sample alle 0,1 s kommt
+daneben nie zum Zug (alle Stimmen belegt). helico öffnet mit gesetztem Bit
+das Gerät ebenfalls nur noch einmal. Code: `knp.js` (`header.blockMixer`), `audio.js
+playMixed`. Mehrere Aufträge desselben Samples im selben Tick sind nicht
+gemessen (der Player startet dann wie bisher einmal).
+
+Fusion 2.5 (32 Bit, ohne „mehrere Samples“; Town of the Dead 2, Frame 2
+`Immer → Sample`) startet das Sample in jedem Durchlauf neu (242 Starts in
+4 s) – dort gilt die Regel „ohne 0x400“. TGF/CnC mit so einer Zeile: nicht
+gemessen.
+
+„Pfad beendet → Sample“ (prowler Frame 1) führt die Aktion im Original
+**zweimal im selben Tick** aus (zwei Gerätestarts im Abstand von 3–4 ms,
+dazwischen kein Bildaufbau; Ticks liegen 20 ms auseinander). `Start des
+Frames` und `Alle …` feuern einmal. Ob auch andere Aktionen einer solchen
+Zeile doppelt laufen, ist nicht gemessen. Das Sample kommt im Original zwei
+Ticks früher als im Player, weil die Laufzeit an Pfadknoten etwas weiter
+kommt als zeitgenau (siehe „Pfadbewegung“).
+
+Musik ist unter Wine nicht hörbar. Rechnerisch geprüft: die Länge eines
+Stücks ist das Ende seiner längsten Spur (End of Track, auch wenn es nach der
+letzten Note liegt) über die Tempo-Karte; nach n Durchläufen dieser Länge
+meldet der Player „Musik beendet“, dort liegt auch der Schleifenpunkt. Eine
+unabhängige Rechnung stimmt bei 989 von 991 Stücken des Korpus (80 Format 0,
+909 Format 1, 2 Format 2; 169 mit Tempowechseln; .mus-Bänke und EXE-Bänke)
+auf 2 ms überein, die beiden übrigen sind beschädigte Dateien (Mülldaten in
+einer Spur). Bei 116 Stücken liegt das Spurende mehr als 1 s hinter der
+letzten Note (in einem Fall 11 min Stille vor der Wiederholung) – ob das Original
+dort früher wiederholt, ist nicht messbar. Programmwechsel, Lautstärke
+(Controller 7 und 11), Pan, Pitch-Bend samt Bereich und der Schlagzeugkanal
+10 werden ausgewertet.
 
 Die alten Laufzeiten begrenzen die Objektanzahl (mind. 300); Spiele
 verlassen sich darauf (Sparky the Dog: Feuerbälle schießen Feuerbälle).

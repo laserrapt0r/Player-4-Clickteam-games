@@ -23,6 +23,7 @@ und im Player. `gleich` = 1: gleich viele Zeilen und jede gleich breit (bis auf
 max(6 px, 4 %): ein Wort mehr oder weniger fällt auf, Hinting nicht);
 `dlinks`/`dbreite`: größte Abweichung von Zeilenanfang und Zeilenbreite in px.
 Nur Objekte mit Tinte auf beiden Seiten zählen; die Bilanz steht am Ende.
+Dazu die Bilanz je Zeitpunkt und Schriftklasse (Kern-, System-, Bitmap-, Fremdschrift).
 Merker: GROESSE (Fenster mit Rahmen, Client-Größe ungleich Spielfeld), VOLLBILD
 (Original füllt den Bildschirm, Spielfeld liegt darin: Spalte lage), MENUE
 (Menüleiste nur auf einer Seite), BEWEGUNG (nur eine Seite ändert sich),
@@ -160,6 +161,22 @@ def text_zeilen(arr, x, y, w, h, farbe, tol):
                 out.append((start + y0 - y, i - 1 + y0 - y, int(xs.min()) + x0 - x, int(xs.max()) + 1 + x0 - x))
                 start = None
     return out
+
+
+KERNSCHRIFTEN = {'arial', 'helvetica', 'times new roman', 'times', 'courier new', 'comic sans ms', 'verdana', 'georgia',
+                 'trebuchet ms', 'impact', 'arial black'}
+BITMAPSCHRIFTEN = {'ms sans serif', 'small fonts', 'courier', 'fixedsys', 'helv'}
+
+
+def schriftklasse(name):
+    """Kernschrift (Tabelle aus den Schriftdateien), Systemschrift (Font-Handle ohne Eintrag oder „System“),
+    Bitmap-Schrift (Tabelle aus Wines Nachbauten), sonst Fremdschrift (Wine ersetzt sie wie der Player)"""
+    n = name.strip().lower()
+    if n in ('<system>', 'system'):
+        return 'Systemschrift'
+    if n in BITMAPSCHRIFTEN:
+        return 'Bitmap-Schrift'
+    return 'Kernschrift' if n in KERNSCHRIFTEN else 'Fremdschrift'
 
 
 def umbruch_vergleich(tsv, ao, ap):
@@ -306,6 +323,13 @@ def main():
         txt = [r['abw_txt'] for r in rows if isinstance(r.get('abw_txt'), float)]
         print('Textobjekte mit Tinte auf beiden Seiten: %d, Umbruch gleich: %d (%.1f %%); Abweichung in Textbereichen im Mittel %.4f (%d Aufnahmen)'
               % (n, g, 100 * g / n if n else 0, sum(txt) / len(txt) if txt else 0, len(txt)))
+        # dasselbe je Schriftklasse und Zeitpunkt
+        for t in sorted({u[1] for u in umbruch}):
+            for klasse in ('Kernschrift', 'Systemschrift', 'Bitmap-Schrift', 'Fremdschrift'):
+                us = [u for u in umbruch if u[1] == t and schriftklasse(u[6]) == klasse]
+                if us:
+                    gk = sum(u[12] for u in us)
+                    print('  t=%s %-14s %3d Texte, Umbruch gleich %3d (%.1f %%)' % (t, klasse, len(us), gk, 100 * gk / len(us)))
 
 
 if __name__ == '__main__':

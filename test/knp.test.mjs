@@ -181,6 +181,18 @@ async function detailCheck() {
     (gd) => pathOf(gd, 0, "Hélicoptère d'assaut").map((s) => s.pause).join() === '0,0,50,50,50,50,50');
   await check('Pfadpause 1/10 s -> 1/50 s (K&P, prowler 2 s)', 'relive/Relive/prowler.gam',
     (gd) => pathOf(gd, 0, 'Active object 3')[0].pause === 100);
+  // "path finished": the line's actions run twice in the tick the path ends
+  // (measured with "subtract lives" in place of the sound, movements/path.js)
+  await check('„Pfad beendet“ führt die Aktionen zweimal aus (K&P, prowler)', 'relive/Relive/prowler.gam', (gd) => {
+    const plays = [];
+    const audio = new FakeAudio();
+    const rt = new RuntimeCore(gd, { input: new FakeInput(), audio, log: () => {} });
+    audio.playSample = (ref) => plays.push(`${rt.tickCount}:${ref?.name}`);
+    rt.startFrame(0);
+    for (let n = 0; n < 260 && rt.frameIndex === 0; n++) rt.tick();
+    const hits = plays.filter((x) => x.endsWith(':hitthem'));
+    return hits.length === 2 && hits[0] === hits[1] && plays.filter((x) => x.endsWith(':wirlout')).length === 1;
+  });
   await check('Pfadpause 1/10 s -> 1/50 s (TGF)', 'tgf/tgfcnc/kentx2',
     (gd) => pathOf(gd, 1, 'Active object 2')[0].pause === 50);
   // picture/animation frames: display time in seconds @0x3C
@@ -196,6 +208,9 @@ async function detailCheck() {
     return gd.frames[pic].knpKind === 2 && firstCond(gd, pic).parameters[0].value.timer === 10000
       && gd.frames[anim].knpSeconds === 0 && firstCond(gd, anim).objectType === 2 && firstCond(gd, anim).num === -2;
   });
+  // header bit 0x400: the runtime mixes samples (audio.js playMixed)
+  await check('Kopf-Bit 0x400 = Samples mischen (galac)', 'relive/Relive/galac.gam', (gd) => gd.header.blockMixer === true);
+  await check('ohne Kopf-Bit 0x400: ein Sample ersetzt das andere (helico)', 'relive/Relive/helico.gam', (gd) => gd.header.blockMixer === false);
   await check('Bildframe mit 0: wartet auf Klick', 'relive/Relive/galac.gam', (gd) => {
     const f = gd.frames.find((x) => x.name === 'energene');
     return f.knpKind === 2 && f.parsedEvents.groups.length === 1 && f.parsedEvents.groups[0].conditions[0].objectType === -6;

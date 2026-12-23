@@ -769,7 +769,14 @@ function fitCanvas() {
   }
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
-  canvas.style.marginTop = menuH ? `${menuH}px` : '';
+  // The canvas' corner on whole device pixels: centred in a room with an odd
+  // rest it would sit on half a pixel, and browsers resolve that differently
+  // (Chrome rounds offsetTop up, Firefox down: menu bar and controls 1 px
+  // apart; the scaled picture is snapped each its own way). A margin of
+  // twice the missing fraction moves the centred canvas onto the next pixel.
+  const snap = (room, size) => { const at = (room - size) / 2; return 2 * (Math.ceil(at * dpr - 1e-6) / dpr - at); };
+  canvas.style.marginLeft = `${snap(wrap.clientWidth, cssW)}px`;
+  canvas.style.marginTop = `${menuH + snap(wrap.clientHeight, cssH + menuH)}px`;
   runtime?.widgets?.layout();
 }
 window.addEventListener('resize', fitCanvas);

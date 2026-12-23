@@ -33,9 +33,104 @@ Windows-Schrift (Kopf wie Windows: Höhe 16, Ascent 13, Internal Leading 3,
 mittlere Breite 7; A–Z + a–z = 429 px, daraus die Dialogeinheit 8 wie unter
 Windows). Die Zahlen stehen unten fest; `fon_breiten(pfad)` liest sie neu
 aus einer .fon.
+
+Dazu die übrigen Windows-Bitmapschriften (BITMAP_FONTS): MS Sans Serif,
+Small Fonts, Courier, Fixedsys und System mit allen Größen, die es gibt
+(Zellenhöhe, Ascent, Internal Leading, Gewicht, Zeichenbreiten). Quelle sind
+WINES NACHBAUTEN dieser Schriften (Paket fonts-wine: sserife.fon, smalle.fon,
+coure.fon, vgafix.fon, vgasys.fon), nicht die Dateien von Windows: Wine
+bringt von MS Sans Serif nur 13, 16 und 20 px mit (Windows dazu 24, 29, 37),
+von Small Fonts nur 11 px, von Courier nur 13 px; MS Serif und Terminal
+fehlen ganz. Die Zahlen stehen unten fest (BITMAP_SCHRIFTEN);
+
+  tools/fontmetrics.py --fon <ordner mit .fon>   liest sie neu aus den Dateien
+  tools/fontmetrics.py --bitmap                  gibt nur diesen Abschnitt aus
 """
 import struct
 import sys
+
+# ------------------------------------------------- Windows-Bitmapschriften
+
+B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
+# Familie -> Größen [Zellenhöhe, Ascent, Internal Leading, Gewicht, Breiten];
+# Breiten: je Zeichen (Windows-1252 32..126, 161..255) eine Ziffer zur Basis
+# 36, bei fester Breite eine Zahl. Aus Wines Nachbauten (siehe oben).
+BITMAP_SCHRIFTEN = {
+    'ms sans serif': [
+        [13, 11, 2, 400, '33576862334633356666666666336666b7778768835769887887787b7773536636666636622628666635366855542473666626394663864633366333468886777777a7777733338888888688888776666666a6666624446666666666666565'],
+        [16, 13, 3, 400, '33577c93445734347777777777337777e999a98aa3787baa9aa99a9d898444774887883873373b788847377967653593777737485774874744477344579997999999d9999933339aaaaaa7aaaaa998888888d7888833338788888787777787'],
+        [20, 16, 4, 400, '44699eb3556945449999999999449999gbbbcbadc58a9dbcaccb9cbfbba444795998995993383d999958597b778555949999595b6995b9595558845569ccc9bbbbbbgbbbbb5555cbccccc9cccccbaa999999f8999933339999999999999797'],
+    ],
+    'small fonts': [
+        [11, 9, 2, 400, '2246676233342323535555555522555597777667725659777776666866633345355555355225285655353556444323525554254735527524333542323566657777779655553333667777757666666655555585555523335566666465555454'],
+    ],
+    'courier': [[13, 11, 0, 400, 8]],
+    'fixedsys': [[15, 12, 3, 400, 8]],
+    'system': [[16, 13, 3, 700, None]],  # Breiten: SYSTEM_FONT_WIDTHS
+}
+FON_DATEIEN = {'ms sans serif': 'sserife.fon', 'small fonts': 'smalle.fon', 'courier': 'coure.fon', 'fixedsys': 'vgafix.fon', 'system': 'vgasys.fon'}
+ZEICHEN_CODES = list(range(32, 127)) + list(range(161, 256))
+
+
+def fon_schriften(pfad):
+    """alle Größen einer .fon (NE-Datei, FNT 2.0/3.0) als [Höhe, Ascent, Internal Leading, Gewicht, Breiten]"""
+    b = open(pfad, 'rb').read()
+    ne = struct.unpack('<I', b[0x3c:0x40])[0]
+    rt = ne + struct.unpack('<H', b[ne + 0x24:ne + 0x26])[0]
+    shift = struct.unpack('<H', b[rt:rt + 2])[0]
+    p = rt + 2
+    aus = []
+    while True:
+        tid, cnt = struct.unpack('<HH', b[p:p + 4])
+        if not tid:
+            break
+        p += 8
+        for _ in range(cnt):
+            off, ln = struct.unpack('<HH', b[p:p + 4])
+            p += 12
+            if tid != 0x8008:
+                continue
+            f = b[off << shift:(off + ln) << shift]
+            ver = struct.unpack('<H', f[:2])[0]
+            ascent, il = struct.unpack('<HH', f[74:78])
+            weight = struct.unpack('<H', f[83:85])[0]
+            pixw, pixh = struct.unpack('<HH', f[86:90])
+            first, last = f[95], f[96]
+            tab, schritt = (118, 4) if ver == 0x200 else (148, 6)
+            w = {first + i: struct.unpack('<H', f[tab + schritt * i:tab + schritt * i + 2])[0] for i in range(last - first + 1)}
+            breiten = pixw if pixw else ''.join(B36[w[c]] for c in ZEICHEN_CODES)
+            aus.append([pixh, ascent, il, weight, breiten])
+    return sorted(aus, key=lambda g: g[0])
+
+
+def bitmap_js():
+    z = ['',
+         '// Windows-Bitmapschriften: je Schrift die vorhandenen Größen als',
+         '// [Zellenhöhe, Ascent, Internal Leading, Gewicht, Breiten] (Breiten: Zeichen',
+         '// wie oben, je Zeichen eine Ziffer zur Basis 36; eine Zahl = feste Breite).',
+         '// Aus WINES NACHBAUTEN der Schriften (fonts-wine), nicht aus Windows selbst:',
+         '// MS Sans Serif hat dort nur 13/16/20 px, Small Fonts 11 px, Courier 13 px.',
+         'export const BITMAP_FONTS = {']
+    for fam, groessen in BITMAP_SCHRIFTEN.items():
+        teile = []
+        for h, a, il, gew, br in groessen:
+            b = 'SYSTEM_FONT_WIDTHS' if br is None else (str(br) if isinstance(br, int) else f"'{br}'")
+            teile.append(f'[{h}, {a}, {il}, {gew}, {b}]')
+        if len(teile) > 1:
+            z.append(f"  '{fam}': [\n    " + ',\n    '.join(teile) + ',\n  ],')
+        else:
+            z.append(f"  '{fam}': [{teile[0]}],")
+    z.append('};')
+    return '\n'.join(z)
+
+
+if len(sys.argv) > 2 and sys.argv[1] == '--fon':
+    for fam, datei in FON_DATEIEN.items():
+        print(f'    {fam!r}: {fon_schriften(sys.argv[2].rstrip("/") + "/" + datei)!r},')
+    sys.exit(0)
+if len(sys.argv) > 1 and sys.argv[1] == '--bitmap':
+    print(bitmap_js())
+    sys.exit(0)
 
 ORDNER = (sys.argv[1] if len(sys.argv) > 1 else '/usr/share/fonts/truetype/msttcorefonts').rstrip('/') + '/'
 # Familie -> Dateien für normal, fett, kursiv, fett-kursiv (fehlende Schnitte: normal)
@@ -294,3 +389,4 @@ print()
 print('// Zeichenbreiten der Windows-Systemschrift „System“ (Bitmapschrift, Zelle')
 print('// 13 + 3 px, fett), Zeichen wie oben; je Zeichen eine Ziffer zur Basis 36.')
 print(f"export const SYSTEM_FONT_WIDTHS = '{SYSTEM_BREITEN}';")
+print(bitmap_js())

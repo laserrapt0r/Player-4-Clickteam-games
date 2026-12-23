@@ -255,6 +255,10 @@ export function parseKnp(u8, { banks = {}, name: fileName = '' } = {}) {
       // 0x100 menu bar, 0x80 menu hidden, 0x200 maximized, 0x01 heading
       // when maximized
       menuFlagsWord: dv.getUint16(0x100, true),
+      // 0x400: die Laufzeit mischt Samples (bis zu vier Stimmen, auch
+      // dasselbe Sample mehrfach) statt jedes neue das laufende ersetzen
+      // zu lassen – audio.js playMixed, docs/knp-format.md „Samples“
+      blockMixer: (dv.getUint16(0x100, true) & 0x400) !== 0,
       mode: dv.getUint16(0xf6, true),
     },
     globalValues: { items: [] }, globalStrings: { items: [] },

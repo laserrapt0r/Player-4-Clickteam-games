@@ -13,7 +13,7 @@
 //
 // Without a WidgetHost (Node) the objects keep their state only.
 
-import { cssColor, cssFont } from './widgets.js';
+import { cssColor, setFont, ScrollBars } from './widgets.js';
 import { imageCanvas } from './render.js';
 import { t } from '../i18n.js';
 
@@ -204,7 +204,7 @@ function userSelect(inst, index) {
 }
 
 function styleBox(el, s) {
-  el.style.font = cssFont(s.font);
+  setFont(el, s.font);
   el.style.color = cssColor(s.fontColor, '#000');
   if (!s.flags.SystemColor && s.backColor) el.style.background = cssColor(s.backColor, '#fff');
   if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
@@ -229,7 +229,7 @@ function createSimpleCombo(inst, s, rt) {
   el.className = 'knp-w';
   el.tabIndex = 0;
   Object.assign(el.style, { pointerEvents: 'auto', display: 'flex', flexDirection: 'column', background: 'transparent', outline: 'none', userSelect: 'none' });
-  el.style.font = cssFont(s.font);
+  setFont(el, s.font);
   el.style.color = cssColor(s.fontColor, '#000');
   const back = !s.flags.SystemColor && s.backColor ? cssColor(s.backColor, '#fff') : '#fff';
   const txt = document.createElement('div');
@@ -238,6 +238,7 @@ function createSimpleCombo(inst, s, rt) {
   list.className = 'knp-list';
   Object.assign(list.style, { flex: '1 1 0', minHeight: '0', boxSizing: 'border-box', background: back, overflowY: s.flags.VerticalScrollbar ? 'scroll' : 'hidden' });
   el.append(txt, list);
+  if (s.flags.VerticalScrollbar) new ScrollBars(list, { v: 'scroll' });
   el.addEventListener('mousedown', (e) => {
     e.stopPropagation();
     const it = e.target.closest?.('.knp-item');
@@ -275,7 +276,7 @@ const KcList = {
     // PRO Frame Editor): the empty 201x212 list shows a 16 px bar inside its
     // border; without the flag there is none.
     el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
-    if (s.flags.VerticalScrollbar) el.classList.add('knp-sb');
+    if (s.flags.VerticalScrollbar) new ScrollBars(el, { v: 'scroll' });
     styleBox(el, s);
     el.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -358,7 +359,10 @@ const KcCombo = {
       s.open = false;
     });
     stopKeys(list);
-    const outside = (e) => { if (!el.contains(e.target) && !list.contains(e.target)) s.open = false; };
+    // the opened list scrolls when it is higher than its room (own bar,
+    // widgets.js ScrollBars: next to the list, not inside it)
+    const bars = new ScrollBars(list, { v: 'auto' });
+    const outside = (e) => { if (!el.contains(e.target) && !list.contains(e.target) && !bars.box.contains(e.target)) s.open = false; };
     el.addEventListener('mousedown', (e) => { e.stopPropagation(); s.open = !s.open; });
     el.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -521,7 +525,7 @@ const KcEdit = {
     if (!s.flags.Multiline) el.type = s.flags.Password ? 'password' : 'text';
     el.spellcheck = false;
     el.autocomplete = 'off';
-    el.style.font = cssFont(s.font);
+    setFont(el, s.font);
     el.style.color = cssColor(s.fontColor, '#000');
     el.style.background = s.flags.Transparent ? 'transparent' : (s.flags.SystemColor ? '#fff' : cssColor(s.backColor, '#fff'));
     el.style.textAlign = s.flags.AlignCenter ? 'center' : s.flags.AlignRight ? 'right' : 'left';
@@ -534,7 +538,7 @@ const KcEdit = {
       el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
       el.style.overflowX = s.flags.HorizontalScrollbar ? 'scroll' : 'hidden';
       if (s.flags.HorizontalScrollbar) { el.wrap = 'off'; el.style.whiteSpace = 'pre'; }
-      if (s.flags.VerticalScrollbar || s.flags.HorizontalScrollbar) el.classList.add('knp-sb');
+      if (s.flags.VerticalScrollbar || s.flags.HorizontalScrollbar) new ScrollBars(el, { v: s.flags.VerticalScrollbar && 'scroll', h: s.flags.HorizontalScrollbar && 'scroll' });
     }
     el.addEventListener('input', () => {
       let v = el.value;
@@ -782,7 +786,7 @@ export function buttonWidget(inst, rt) {
   const s = inst.ext;
   const el = document.createElement('div');
   el.className = `knp-w knp-btn${s.buttonType === RADIO ? ' radio' : s.buttonType === CHECK ? ' check' : ''}${s.buttonType === BITMAP ? ' bitmap' : ''}`;
-  el.style.font = cssFont(s.font);
+  setFont(el, s.font);
   el.style.color = cssColor(s.fontColor, '#000');
   if (s.buttonType !== BITMAP && s.buttonType !== RADIO && s.buttonType !== CHECK && !s.flags?.SystemColor) {
     el.style.backgroundColor = cssColor(s.backColor, '#c0c0c0');

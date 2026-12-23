@@ -117,6 +117,48 @@ function unitTests() {
   now = 3.01;
   assert.equal(a.samplesPlaying(), false, 'sample ended on the logical clock (no AudioContext at all)');
 
+  // Klik & Play mit Kopf-Bit 0x400 (Blockmischer, am Original gemessen):
+  // vier Stimmen, dasselbe Sample mehrfach, Zugänge im 0,2-s-Blockraster
+  now = 0;
+  telemetry.audio.protokoll = [];
+  a = new Audio({ sounds, music: [], header: { flags: {}, newFlags: {}, blockMixer: true } }, { clock, createContext: () => null });
+  const m1 = { handle: 0, flags: 0, name: 's1' }, m2 = { handle: 1, flags: 0, name: 's2' }, m3 = { handle: 2, flags: 0, name: 's3' };
+  a.playSample(m1, { tick: 'f:1' });
+  a.playSample(m1, { tick: 'f:1' });                             // selber Tick: wie bisher einmal
+  assert.equal(a.channels.filter((c) => c.voice).length, 1, 'Mischer: ein Start je Tick');
+  for (const [i, t] of [0.02, 0.04, 0.06].entries()) { now = t; a.playSample(m1, { tick: `f:${i + 2}` }); }
+  assert.deepEqual(a.channels.slice(0, 4).map((c) => c.voice && +c.voice.base.toFixed(3)), [0, 0.6, 0.6, 0.6],
+    'Mischer: Stimme 1 sofort, Stimmen 2-4 gemeinsam 0,6 s nach dem Start');
+  now = 0.08; a.playSample(m2); a.playSample(m1, { tick: 'f:5' }); now = 0.1; a.playSample(m1, { tick: 'f:6' });
+  assert.equal(a.isSamplePlaying(m2), false, 'Mischer: fünfte Stimme verfällt');
+  assert.equal(a.channels.filter((c) => c.voice).length, 4);
+  assert.deepEqual(telemetry.audio.protokoll.filter((e) => e.art === 'verworfen' && e.grund === 'mischer-voll').map((e) => [e.name, e.mal || 1]),
+    [['s2', 1], ['s1', 2]], 'Mischer: verworfene Aufträge zusammengefasst');
+  now = 1.01;                                                   // Stimme 1 (1 s) ist zu Ende, 2-4 laufen bis 1,6
+  assert.equal(a.channels.filter((c) => c.voice && !c.voice.ended()).length, 3, 'Mischer: nichts neu gestartet oder ersetzt');
+  a.playSample(m2);                                             // nächste Blockgrenze 1,2 + 0,4
+  assert.equal(+a.channels[0].voice.base.toFixed(3), 1.6, 'Mischer: Zugang ab dem nächsten gefüllten Block');
+  assert.equal(a.isSamplePlaying(m2), true, 'wartende Stimme gilt als laufend');
+  now = 1.61;
+  assert.equal(a.isSamplePlaying(m1), false);
+  now = 3.61;
+  assert.equal(a.samplesPlaying(), false, 'Mischer: alle Stimmen zu Ende');
+  a.playSample(m3);
+  assert.equal(+a.channels[0].voice.base.toFixed(3), 3.61, 'Mischer: nach Stille beginnt ein Sample sofort');
+  a.stopAllSamples();
+  // hörbar: die wartende Stimme wird für ihren Einsatz eingeplant
+  {
+    now = 0;
+    const ctx = new FakeCtx(); ctx.state = 'running';
+    const b = new Audio({ sounds, music: [], header: { flags: {}, newFlags: {}, blockMixer: true } }, { clock, createContext: () => ctx });
+    b.playSample(m1); now = 0.02; ctx.currentTime = 0.02; b.playSample(m1);
+    const st = ctx.sources.map((n) => n.started);
+    assert.equal(st.length, 2, 'Mischer: zwei Quellen');
+    assert.ok(st[0] && Math.abs((st[1]?.when ?? -1) - 0.6) < 1e-6, `Mischer: zweite Quelle bei 0,6 s eingeplant (${JSON.stringify(st)})`);
+    b.dispose();
+  }
+  telemetry.audio.protokoll = [];
+
   // multiple samples: channels, restart, loops, pause
   now = 0;
   a = mk(true);

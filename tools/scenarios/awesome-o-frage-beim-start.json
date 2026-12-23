@@ -1,13 +1,13 @@
 {
  "dir": "AWESOME-O Saves the World - Ezezeta",
- "comment": "Frame 1: das im Frame liegende Frage-Objekt „Menu / Start / Quit“ ist „sichtbar beim Start“ (newFlags Bit 3) und stellt sich im Original sofort selbst (unter Wine belegt); vorher fragte der Player nur bei Klik-&-Play-Dateien und blieb hier ohne Frage hängen. Kasten wie im Original: 108×95 an der Objektposition (259,227), Knöpfe 71×23. „Start“ (richtige Antwort) -> Frame 2.",
+ "comment": "Frame 1: das im Frame liegende Frage-Objekt „Menu / Start / Quit“ ist „sichtbar beim Start“ (newFlags Bit 3) und stellt sich im Original sofort selbst (unter Wine belegt); vorher fragte der Player nur bei Klik-&-Play-Dateien und blieb hier ohne Frage hängen. Kasten wie im Original (Wine mit der echten Systemschrift): 94×95 an der Objektposition (259,227), Knöpfe 63×23 (Mindestbreite 64 - 1) mit 16 px Rand links und 15 rechts. „Start“ (richtige Antwort) -> Frame 2.",
  "frame": 1,
  "duration": 4,
  "lang": "en",
  "steps": [
   {
    "t": 1.0,
-   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.label.text === 'Menu' && q.answers.length === 2 && q.x === 259 && q.y === 227 && q.width === 109 && q.height === 95 && q.answers[0].box[2] - q.answers[0].box[0] === 72 && q.answers[0].box[3] - q.answers[0].box[1] === 23; })()"
+   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.label.text === 'Menu' && q.answers.length === 2 && q.x === 259 && q.y === 227 && q.width === 94 && q.height === 95 && q.answers[0].box[2] - q.answers[0].box[0] === 63 && q.answers[0].box[0] - q.x === 16 && q.answers[0].box[3] - q.answers[0].box[1] === 23; })()"
   },
   {
    "t": 1.5,

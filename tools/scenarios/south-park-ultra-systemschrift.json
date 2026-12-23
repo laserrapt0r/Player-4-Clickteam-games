@@ -1,6 +1,6 @@
 {
  "dir": "South Park Ultra",
- "comment": "Frame 1: Texte ohne Eintrag in der Schriftbank (Font-Handle 65535) setzt das Original in der fetten Windows-Systemschrift (Zelle 16 px). „Mr. Hanky Saves Christmas“ (Box 67×80) steht deshalb vierzeilig mit 16 px Zeilenabstand (gemessen an den Grundlinien der Zeilen ohne Unterlängen) (vorher Arial 13 normal: drei Zeilen). Frame 2 (Leertaste): Frage-Objekt in Systemschrift, Kasten wie im Original 125 px hoch mit 23 px hohen Knöpfen im 30-px-Raster (die Breite ist nicht geprüft: die frühere Messung von 257 px stammt aus einem Wine ohne Systemschrift).",
+ "comment": "Frame 1: Texte ohne Eintrag in der Schriftbank (Font-Handle 65535) setzt das Original in der fetten Windows-Systemschrift (Zelle 16 px). „Mr. Hanky Saves Christmas“ (Box 67×80) steht deshalb vierzeilig mit 16 px Zeilenabstand (gemessen an den Grundlinien der Zeilen ohne Unterlängen) (vorher Arial 13 normal: drei Zeilen). Frame 2 (Leertaste): Frage-Objekt in Systemschrift, Kasten wie im Original (Wine mit der echten Systemschrift) 219×125 – Frage 189 px + 30 –, Knöpfe 188×23 im 30-px-Raster mit 16 px Rand links und 15 rechts.",
  "frame": 1,
  "duration": 4,
  "lang": "en",
@@ -22,7 +22,7 @@
   },
   {
    "t": 3.2,
-   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.height === 125 && q.answers.length === 3 && q.answers[0].box[3] - q.answers[0].box[1] === 23 && q.answers[1].box[1] - q.answers[0].box[1] === 30; })()"
+   "assert": "(() => { const q = __knp.runtime.question; return !!q && q.height === 125 && q.width === 219 && q.answers[0].box[2] - q.answers[0].box[0] === 188 && q.answers[0].box[0] - q.x === 16 && q.answers.length === 3 && q.answers[0].box[3] - q.answers[0].box[1] === 23 && q.answers[1].box[1] - q.answers[0].box[1] === 30; })()"
   }
  ],
  "expect": {

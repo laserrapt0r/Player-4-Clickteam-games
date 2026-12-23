@@ -15,7 +15,7 @@
 // their state without DOM.
 
 import { t, onLangChange } from '../i18n.js';
-import { coreFontCell } from './render.js';
+import { bitmapCssFont, bitmapFont, coreFontCell } from './render.js';
 
 // 3D edges with explicit colours (Windows: shadow #808080, highlight #fff):
 // the shades of the CSS keywords inset/outset are up to the browser (Chrome
@@ -38,16 +38,25 @@ const CSS = `
 .knp-list, .knp-edit, .knp-combo-list { pointer-events: auto; border: 2px solid; border-color: #808080 #fff #fff #808080; background: #fff; }
 .knp-list { overflow-y: auto; overflow-x: hidden; outline: none; user-select: none; }
 .knp-list.noborder, .knp-edit.noborder { border: 0; }
-.knp-sb::-webkit-scrollbar { width: 16px; height: 16px; }
-.knp-sb::-webkit-scrollbar-track { background: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%) 0 0 / 2px 2px; }
-.knp-sb::-webkit-scrollbar-thumb, .knp-sb::-webkit-scrollbar-button { background-color: #c0c0c0; border: 1px solid;
+.knp-sb { scrollbar-width: none; }
+.knp-sb::-webkit-scrollbar { display: none; }
+.knp-sbox { position: absolute; box-sizing: border-box; pointer-events: none; border: 0 solid transparent; overflow: hidden; }
+.knp-sbar { position: absolute; display: flex; pointer-events: auto; user-select: none; touch-action: none; }
+.knp-sbar.v { top: 0; right: 0; bottom: 0; width: 16px; flex-direction: column; }
+.knp-sbar.h { left: 0; right: 0; bottom: 0; height: 16px; }
+.knp-sbox.both .knp-sbar.v { bottom: 16px; }
+.knp-sbox.both .knp-sbar.h { right: 16px; }
+.knp-sbar .tr { flex: 1 1 0; min-width: 0; min-height: 0; position: relative; overflow: hidden;
+  background: repeating-conic-gradient(#fff 0 25%, #c0c0c0 0 50%) 0 0 / 2px 2px; }
+.knp-sbar .th, .knp-sbar .ar { box-sizing: border-box; background-color: #c0c0c0; border: 1px solid;
   border-color: #fff #000 #000 #fff; box-shadow: inset -1px -1px #808080; }
-.knp-sb::-webkit-scrollbar-button { display: none; width: 16px; height: 16px; background-repeat: no-repeat; background-position: center; }
-.knp-sb::-webkit-scrollbar-button:vertical:start:decrement { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 9h8L7 5z'/%3E%3C/svg%3E"); }
-.knp-sb::-webkit-scrollbar-button:vertical:end:increment { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 5h8L7 9z'/%3E%3C/svg%3E"); }
-.knp-sb::-webkit-scrollbar-button:horizontal:start:decrement { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M9 3v8L5 7z'/%3E%3C/svg%3E"); }
-.knp-sb::-webkit-scrollbar-button:horizontal:end:increment { display: block; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M5 3v8L9 7z'/%3E%3C/svg%3E"); }
-.knp-sb::-webkit-scrollbar-corner { background: #c0c0c0; }
+.knp-sbar .th { position: absolute; left: 0; top: 0; width: 16px; height: 16px; display: none; }
+.knp-sbar .ar { flex: none; width: 16px; height: 16px; background-repeat: no-repeat; background-position: center; }
+.knp-sbar .ar.up { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 9h8L7 5z'/%3E%3C/svg%3E"); }
+.knp-sbar .ar.down { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M3 5h8L7 9z'/%3E%3C/svg%3E"); }
+.knp-sbar .ar.left { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M9 3v8L5 7z'/%3E%3C/svg%3E"); }
+.knp-sbar .ar.right { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M5 3v8L9 7z'/%3E%3C/svg%3E"); }
+.knp-sbox .co { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; background: #c0c0c0; }
 .knp-item { white-space: pre; overflow: hidden; text-overflow: clip; padding: 0 2px; cursor: default; }
 .knp-item.sel { background: #000080; color: #fff; }
 .knp-edit { padding: 1px 2px; resize: none; outline: none; margin: 0; font: inherit; }
@@ -59,7 +68,7 @@ const CSS = `
 .knp-msgbox { pointer-events: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 180px;
   max-width: 92%; background: #c0c0c0; border: 2px solid; border-color: #fff #808080 #808080 #fff; box-shadow: 1px 1px 0 #000; z-index: 10; }
 .knp-msgbox .title { background: #000080; color: #fff; font-weight: bold; padding: 2px 4px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
+  overflow: hidden; text-overflow: ellipsis; line-height: 12px; }
 .knp-msgbox .body { display: flex; gap: 12px; align-items: flex-start; padding: 12px 12px 8px; }
 .knp-msgbox .icon { width: 32px; height: 32px; flex: none; border-radius: 50%; color: #fff; font: bold 22px/32px serif;
   text-align: center; }
@@ -67,7 +76,7 @@ const CSS = `
 .knp-msgbox .icon.i2 { background: #0000c0; font-style: italic; }
 .knp-msgbox .icon.i3 { background: #e0c000; color: #000; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .knp-msgbox .icon.i4 { background: #0000c0; }
-.knp-msgbox .text { white-space: pre-wrap; line-height: 1.35; padding-top: 4px; }
+.knp-msgbox .text { white-space: pre-wrap; line-height: 15px; padding-top: 4px; }
 .knp-msgbox .buttons { display: flex; justify-content: center; gap: 6px; padding: 4px 12px 10px; }
 .knp-msgbox button { min-width: 72px; height: 23px; font: inherit; color: #000; background: #c0c0c0; border-radius: 0;
   border: 1px solid; border-color: #fff #000 #000 #fff; box-shadow: inset -1px -1px #808080; padding: 0 8px; cursor: default; }
@@ -121,19 +130,312 @@ export const cssColor = (c, fallback) => (c ? `rgb(${c.r | 0},${c.g | 0},${c.b |
 // height in pixels, > 0: cell height). With the line height: "normal" is
 // what the browser makes of the face's ascent and descent, and they round
 // differently (8 px Arial in an edit box: 9 px per line in Chrome, 10 in
-// Firefox). Windows takes the cell of the face (System: 16 px); for a face
-// nothing is known about the nominal cell as in render.js.
+// Firefox). Windows takes the cell of the face; for a face nothing is known
+// about the nominal cell as in render.js.
+// The face name ends at its first NUL (the buttons keep the whole 32-byte
+// field with whatever follows the name in the file). The Windows bitmap
+// faces come in the size GDI picks (render.js bitmapFont), measured on the
+// original under Wine: "SYSTEM" with height 8 on the buttons and in the
+// file box of ucp is the bold System font, cell 16 px, centred on the
+// button (its "Exit" 25 px wide, lines of the list 16 px apart); Fixedsys
+// -8 in the edit box of QuickHtml has 15 px lines and 8 px columns (a tab
+// = 64 px).
 export function cssFont(f) {
   if (!f) return '';
   const size = Math.abs(f.height || 0) || 13;
-  const face = String(f.faceName || '').replace(/["\\]/g, '');
-  const sys = !face || /^system$/i.test(face);
-  const bold = f.weight >= 600 || sys;
-  const cell = sys ? null : coreFontCell(face, size, bold, !!f.italic);
-  const line = sys ? 16 : cell ? cell.ascent + cell.descent : Math.ceil(size * 1.15);
-  return `${f.italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${sys ? 13 : size}px/${line}px `
-    + `${face && !sys ? `"${face}", ` : ''}"MS Sans Serif", Tahoma, Arial, sans-serif`;
+  const face = String(f.faceName || '').replace(/\0[\s\S]*$/, '').replace(/["\\]/g, '').trim();
+  const bold = f.weight >= 600;
+  const bm = bitmapFont(face || 'System', f.height || -13, bold);
+  if (bm) return bitmapCssFont(bm, !!f.italic);
+  const cell = coreFontCell(face, size, bold, !!f.italic);
+  const line = cell ? cell.ascent + cell.descent : Math.ceil(size * 1.15);
+  return `${f.italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px/${line}px `
+    + `"${face}", "MS Sans Serif", Tahoma, Arial, sans-serif`;
 }
+
+// Font of a control: cssFont plus, for the fixed-pitch bitmap faces (Fixedsys,
+// Courier), the letter spacing that makes a column as wide as in the
+// original. cssFont picks the size of the stand-in for that width, but the
+// browsers lay it out differently: Chrome with the advance of the fractional
+// size (13.33 px Courier New: 7.998 px for the 8 px column of Fixedsys),
+// Firefox with that of the whole pixel size (7.8 px - 80 columns end 16 px
+// early). What is missing is measured in this browser.
+const spacingCache = new Map();
+export function setFont(el, f) {
+  const css = cssFont(f);
+  el.style.font = css;
+  let spacing = spacingCache.get(css);
+  if (spacing === undefined) {
+    spacing = '';
+    const face = String(f?.faceName || '').replace(/\0[\s\S]*$/, '').replace(/["\\]/g, '').trim();
+    const bm = f ? bitmapFont(face || 'System', f.height || -13, f.weight >= 600) : null;
+    if (bm && bm.widths.every((w) => w === bm.widths[0])) {
+      try {
+        const g = document.createElement('canvas').getContext('2d');
+        g.font = css;
+        const d = bm.widths[0] - g.measureText('0'.repeat(64)).width / 64;
+        if (Math.abs(d) >= 0.01 && Math.abs(d) < bm.widths[0] / 2) spacing = `${d.toFixed(3)}px`;
+      } catch { /* no canvas: the browser's own advance */ }
+    }
+    spacingCache.set(css, spacing);
+  }
+  el.style.letterSpacing = spacing;
+}
+
+// Scroll bars of lists and edit boxes in the Windows 9x look: 16 px wide,
+// arrow buttons, a raster of white and grey on the track, the thumb as long
+// as the visible share of the content (measured on the original: Net-Edit
+// PRO, see ext-controls.js). Own elements instead of the browser's bars:
+// ::-webkit-scrollbar can style them in Chrome only, Firefox shows the bars
+// of the system (under Linux lying on the content, without the 16 px).
+//
+// The scrolling element keeps its own scrolling (wheel, keys, caret,
+// scrollIntoView); its native bars are hidden. Room for a bar is a wider
+// transparent border on that side, so the content box is what it was with a
+// native bar (clientWidth without the 16 px) and nothing ever lies under
+// the bar. A box right after the element in the DOM, on the same rectangle
+// and transparent to the mouse, draws the element's border (a wide border
+// would mitre the corners wrongly) and carries the bars.
+// v/h: 'scroll' = the bar is always there (without a thumb while everything
+// fits), 'auto' = only while there is something to scroll.
+const SB = 16;        // width of a bar
+const SB_THUMB = 8;   // shortest thumb (Windows: half a bar width)
+
+export class ScrollBars {
+  constructor(el, { v = null, h = null } = {}) {
+    this.el = el;
+    this.ready = false;
+    this.placed = '';
+    el.classList.add('knp-sb');
+    el._sb = this;
+    const box = this.box = document.createElement('div');
+    box.className = 'knp-sbox';
+    box.style.display = 'none';
+    this.v = v ? this.makeBar(true, v) : null;
+    this.h = h ? this.makeBar(false, h) : null;
+    if (this.v && this.h) {
+      this.corner = document.createElement('div');
+      this.corner.className = 'co';
+      box.append(this.corner);
+    }
+    this.onChange = () => this.update();
+    el.addEventListener('scroll', this.onChange);
+    el.addEventListener('input', this.onChange);
+  }
+
+  makeBar(vert, mode) {
+    const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
+    const bar = mk(`knp-sbar ${vert ? 'v' : 'h'}`);
+    const dec = mk(`ar ${vert ? 'up' : 'left'}`), inc = mk(`ar ${vert ? 'down' : 'right'}`);
+    const track = mk('tr'), thumb = mk('th');
+    track.append(thumb);
+    bar.append(dec, track, inc);
+    this.box.append(bar);
+    const o = { vert, mode, on: mode === 'scroll', bar, track, thumb, pos: 0, len: 0, key: '', drag: null, timer: 0, at: 0 };
+    // pointer along the track in the element's own pixels (the overlay is
+    // CSS-scaled with the canvas)
+    const along = (e) => {
+      const r = track.getBoundingClientRect();
+      const size = vert ? track.offsetHeight : track.offsetWidth;
+      const k = (vert ? r.height : r.width) / size || 1;
+      return ((vert ? e.clientY - r.top : e.clientX - r.left)) / k;
+    };
+    const stop = () => { o.drag = null; clearTimeout(o.timer); o.timer = 0; };
+    // an arrow or the track held down: again after 400 ms, then every 50 ms
+    const repeat = (fn) => {
+      const run = (wait) => { if (fn() === false) return; o.timer = setTimeout(() => run(50), wait); };
+      clearTimeout(o.timer);
+      run(400);
+    };
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      try { bar.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+      stop();
+      o.at = along(e);
+      const part = e.target;
+      if (part === thumb) o.drag = { grab: o.at - o.pos };
+      else if (part === dec || part === inc) repeat(() => this.scrollBy(o, (part === dec ? -1 : 1) * this.lineStep(vert)));
+      else if (part === track) {
+        // one page towards the pointer, held: until the thumb is under it
+        repeat(() => {
+          const dir = o.at < o.pos ? -1 : o.at >= o.pos + o.len ? 1 : 0;
+          if (!dir || !o.len) return false;
+          this.scrollBy(o, dir * this.pageStep(vert));
+          return true;
+        });
+      }
+    });
+    bar.addEventListener('pointermove', (e) => {
+      o.at = along(e);
+      if (!o.drag) return;
+      const room = (vert ? track.offsetHeight : track.offsetWidth) - o.len;
+      const m = this.metrics(vert);
+      const pos = Math.max(0, Math.min(room, o.at - o.drag.grab));
+      this.scrollTo(vert, room > 0 ? (pos / room) * (m.total - m.visible) : 0);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.addEventListener(ev, stop);
+    // no focus change, no text selection, nothing for the game
+    bar.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    bar.addEventListener('dblclick', (e) => e.stopPropagation());
+    bar.addEventListener('contextmenu', (e) => e.preventDefault());
+    bar.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const d = e.deltaY || e.deltaX;
+      this.scrollBy(o, e.deltaMode === 1 ? d * this.lineStep(vert) : e.deltaMode === 2 ? d * this.pageStep(vert) : d);
+    }, { passive: false });
+    o.stop = stop;
+    return o;
+  }
+
+  metrics(vert) {
+    const el = this.el;
+    return vert ? { pos: el.scrollTop, visible: el.clientHeight, total: el.scrollHeight }
+      : { pos: el.scrollLeft, visible: el.clientWidth, total: el.scrollWidth };
+  }
+
+  scrollTo(vert, pos) {
+    if (vert) this.el.scrollTop = pos; else this.el.scrollLeft = pos;
+    this.update();
+  }
+
+  scrollBy(o, d) {
+    const m = this.metrics(o.vert);
+    this.scrollTo(o.vert, Math.max(0, Math.min(m.total - m.visible, m.pos + d)));
+  }
+
+  // one line: the line height (a list: its rows); sideways the width of a digit
+  lineStep(vert) {
+    const el = this.el;
+    const cs = getComputedStyle(el);
+    if (vert) {
+      const row = el.tagName === 'TEXTAREA' ? 0 : el.firstElementChild?.offsetHeight;
+      return row || parseFloat(cs.lineHeight) || Math.ceil((parseFloat(cs.fontSize) || 13) * 1.15);
+    }
+    if (!this.charWidth) {
+      let w = 0;
+      try {
+        const g = document.createElement('canvas').getContext('2d');
+        g.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        w = g.measureText('0').width;
+      } catch { /* no canvas */ }
+      this.charWidth = Math.max(1, Math.round(w) || Math.round((parseFloat(cs.fontSize) || 13) / 2));
+    }
+    return this.charWidth;
+  }
+
+  // one page: what is visible less one line
+  pageStep(vert) {
+    const line = this.lineStep(vert);
+    return Math.max(line, this.metrics(vert).visible - line);
+  }
+
+  // The element's border goes to the box (its colours, its width); the
+  // element keeps the widths, transparent, and gets SB more where a bar is.
+  setup() {
+    const el = this.el;
+    const cs = getComputedStyle(el);
+    const side = (n) => (cs[`border${n}Style`] === 'none' ? 0 : parseFloat(cs[`border${n}Width`]) || 0);
+    this.edge = { top: side('Top'), right: side('Right'), bottom: side('Bottom'), left: side('Left') };
+    const bs = this.box.style;
+    bs.borderWidth = `${this.edge.top}px ${this.edge.right}px ${this.edge.bottom}px ${this.edge.left}px`;
+    bs.borderColor = `${cs.borderTopColor} ${cs.borderRightColor} ${cs.borderBottomColor} ${cs.borderLeftColor}`;
+    if (cs.zIndex !== 'auto') bs.zIndex = cs.zIndex;
+    el.style.borderStyle = 'solid';
+    el.style.borderColor = 'transparent';
+    el.style.borderWidth = bs.borderWidth;
+    this.ready = true;
+    this.room();
+  }
+
+  // room for the bars that are there
+  room() {
+    const el = this.el;
+    const v = !!this.v?.on, h = !!this.h?.on;
+    el.style.borderRightWidth = `${this.edge.right + (v ? SB : 0)}px`;
+    el.style.borderBottomWidth = `${this.edge.bottom + (h ? SB : 0)}px`;
+    if (this.v) this.v.bar.style.display = v ? '' : 'none';
+    if (this.h) this.h.bar.style.display = h ? '' : 'none';
+    if (this.corner) this.corner.style.display = v && h ? '' : 'none';
+    this.box.classList.toggle('both', v && h);
+  }
+
+  // every layout pass: the box on the element, the thumbs at the scroll position
+  sync() {
+    const el = this.el;
+    if (!el.isConnected) return;
+    if (this.box.previousSibling !== el) el.after(this.box);
+    if (!this.ready) this.setup();
+    const key = `${el.offsetLeft},${el.offsetTop},${el.offsetWidth},${el.offsetHeight}`;
+    if (key !== this.placed) {
+      this.placed = key;
+      const bs = this.box.style;
+      const shown = el.offsetWidth > 0 && el.offsetHeight > 0;
+      bs.display = shown ? '' : 'none';
+      if (shown) {
+        bs.left = `${el.offsetLeft}px`;
+        bs.top = `${el.offsetTop}px`;
+        bs.width = `${el.offsetWidth}px`;
+        bs.height = `${el.offsetHeight}px`;
+      } else { this.v?.stop(); this.h?.stop(); }
+    }
+    this.update();
+  }
+
+  // Thumb as Chrome lays out a scroll bar: length = visible share of the
+  // track (rounded), position = scrolled share of the rest (cut off, but
+  // off the start as soon as anything is scrolled); no thumb while
+  // everything fits or the track is too short for it.
+  update() {
+    if (!this.ready || !this.el.isConnected) return;
+    let changed = false;
+    for (const o of [this.v, this.h]) {
+      if (!o || o.mode !== 'auto') continue;
+      const m = this.metrics(o.vert);
+      const on = m.total > m.visible;
+      if (on !== o.on) { o.on = on; changed = true; }
+    }
+    if (changed) this.room();
+    for (const o of [this.v, this.h]) {
+      if (!o || !o.on) continue;
+      const m = this.metrics(o.vert);
+      const track = o.vert ? o.track.offsetHeight : o.track.offsetWidth;
+      let len = 0, pos = 0;
+      if (m.total > m.visible && m.visible > 0) {
+        len = Math.max(SB_THUMB, Math.round((m.visible / m.total) * track));
+        if (len > track) len = 0;
+      }
+      if (len) {
+        // (the end of the content can lie a fraction of a pixel before
+        // total - visible: Firefox rounds scrollWidth up)
+        const max = m.total - m.visible;
+        const p = m.pos > max - 1 ? track - len : (Math.max(0, m.pos) * (track - len)) / max;
+        pos = p > 0 && p < 1 ? 1 : Math.min(track - len, Math.trunc(p));
+      }
+      o.len = len;
+      o.pos = pos;
+      const key = `${len},${pos}`;
+      if (key === o.key) continue;
+      o.key = key;
+      const ts = o.thumb.style;
+      ts.display = len ? 'block' : 'none';
+      if (o.vert) { ts.top = `${pos}px`; ts.height = `${len}px`; } else { ts.left = `${pos}px`; ts.width = `${len}px`; }
+    }
+  }
+
+  destroy() {
+    this.v?.stop();
+    this.h?.stop();
+    this.el.removeEventListener('scroll', this.onChange);
+    this.el.removeEventListener('input', this.onChange);
+    this.box.remove();
+    this.el._sb = null;
+  }
+}
+
+// bars of a control and of the list that belongs to it (combo boxes)
+const eachBars = (el, fn) => { if (el._sb) fn(el._sb); if (el._list?._sb) fn(el._list._sb); };
 
 export class WidgetHost {
   constructor(rt, canvas) {
@@ -175,6 +477,7 @@ export class WidgetHost {
     const alive = new Set(this.rt.frameState?.instances || []);
     for (const [inst, el] of this.items) {
       if (!alive.has(inst) || inst.destroying) {
+        eachBars(el, (b) => b.destroy());
         el._destroy?.();
         el.remove();
         this.items.delete(inst);
@@ -202,10 +505,11 @@ export class WidgetHost {
       if (!inst.visible && el.contains(document.activeElement)) this.canvas.focus({ preventScroll: true });
     }
     inst.extDef?.syncWidget?.(inst, el, this);
+    eachBars(el, (b) => b.sync());
   }
 
   clear() {
-    for (const el of this.items.values()) { el._destroy?.(); el.remove(); }
+    for (const el of this.items.values()) { eachBars(el, (b) => b.destroy()); el._destroy?.(); el.remove(); }
     for (const inst of this.items.keys()) inst.widget = null;
     this.items.clear();
     this.closeDialog();
@@ -258,10 +562,26 @@ export class WidgetHost {
     d.addEventListener('mousedown', (e) => e.stopPropagation());
     this.root.appendChild(d);
     this.dialog = d;
+    // Centred on whole pixels, with the width the style sheet gives the box
+    // (50 % + translate would put a box of odd size on half a pixel, which
+    // Chrome and Firefox round differently). Line heights are fixed in the
+    // style sheet for the same reason ("normal" and 1.35 em round per browser).
+    const centre = () => {
+      const st = d.style;
+      st.width = st.left = st.top = st.transform = '';
+      const w = Math.ceil(parseFloat(getComputedStyle(d).width));
+      if (!(w > 0) || !d.offsetHeight) return;
+      st.width = `${w}px`;
+      st.transform = 'none';
+      st.left = `${Math.round((this.canvas.width - w) / 2)}px`;
+      st.top = `${Math.round((this.canvas.height - d.offsetHeight) / 2)}px`;
+    };
+    centre();
     // standard buttons / own titles follow a language change while open
     this.dialogLang = onLangChange(() => {
       if (spec.titleKey) title.textContent = t(spec.titleKey);
       buttons.forEach((b, i) => { if (spec.buttonKeys?.[i]) b.textContent = t(spec.buttonKeys[i]); });
+      centre();
     });
     buttons[0]?.focus({ preventScroll: true });
   }

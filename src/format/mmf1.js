@@ -11,6 +11,7 @@
 import { ByteReader } from './bytereader.js';
 import { inflateClick } from './inflate.js';
 import { decodeToRGBA, decodeFlags } from './loaders/imagebank.js';
+import { readTransition } from './loaders/frame.js';
 import { convertOldEvents } from './oldevents.js';
 import { readOldMovement } from './tgf.js';
 import { convertOldExtensionData } from './oldext.js';
@@ -621,6 +622,18 @@ export function parseMmf1(u8) {
       for (let i = 0; i < n && r.remaining() >= 12; i++) {
         const handle = r.u16(), objectInfo = r.u16(), x = r.i16(), y = r.i16(), parentType = r.i16(), parentHandle = r.i16();
         frame.instances.push({ handle, objectInfo, x, y, parentType, parentHandle, layer: 0 });
+      }
+    }
+    // transitions (fade in 0x333B, fade out 0x333C; 0x3339/0x333A are the
+    // same chunks of earlier builds): module, name, duration in ms, flags,
+    // colour, module file - the layout of Fusion 2 (loaders/frame.js). In
+    // the corpus: Ultimate Computer Program frame 1 (out), the MMF runtime
+    // demo frames 1 (out) and 2 (in).
+    for (const [key, ids] of [['fadeIn', [0x333b, 0x3339]], ['fadeOut', [0x333c, 0x333a]]]) {
+      const td = sdata(ids[0]) || sdata(ids[1]);
+      if (!td) continue;
+      try { frame[key] = readTransition(new ByteReader(td), { unicode: false }); } catch (e) {
+        gd.warnings.push(`Frame ${fi + 1} ${key}: ${e.message}`);
       }
     }
     const ev = sdata(0x333d);

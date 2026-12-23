@@ -2,7 +2,9 @@
 // gravity/jump, platform obstacles solid from above only (foot zone),
 // ladders, crouching.
 
-import { MovementPlayer, getDirection } from './common.js';
+import {
+  MovementPlayer, getDirection, COS32, SIN32, directionFromSlope,
+} from './common.js';
 import { collides, collidesInstances } from '../collision.js';
 import { OBJ } from '../instance.js';
 import { OBSTACLE } from '../framestate.js';
@@ -39,6 +41,30 @@ export class Platform extends MovementPlayer {
   }
 
   getMove() { return this.pixelPerMove * this.multiplier; }
+
+  // Step of one tick for the speed vector (vx, vy) in speed units. The
+  // original does not move the two axes on their own: it takes the nearest
+  // of the 32 directions (slope table), a whole speed = longer axis /
+  // |cos| resp. |sin| of that direction (rounded down, at most 250) and
+  // steps with the 1/256 tables. Measured from the blits of the originals
+  // under Wine: Cartman Armageddon (jump 100, gravity 31), jump on the spot
+  // -12 -12 -11 -10 -10 -10 -9 px and a jump while speeding up to the left
+  // 17 of 17 ticks exact in x and y (x steps 0 0 -2 -2 -2 -2 -4 -3 -3 -5
+  // ...); SP Extreme (gravity 50), falling while walking at full speed 17
+  // of 19 ticks exact (x steps -7 -7 -5 -5 -5 at the end). Moving the axes
+  // separately matches 5 of 17 resp. 9 of 19 ticks. Walking alone therefore
+  // uses the whole part of the speed, like the other movements.
+  vectorStep(vx, vy) {
+    const x = Math.trunc(vx * 256);
+    const y = Math.trunc(vy * 256);
+    if (x === 0 && y === 0) return [0, 0];
+    const dir = directionFromSlope(x, y);
+    const c = Math.abs(COS32[dir]);
+    const s = Math.abs(SIN32[dir]);
+    const speed = Math.min(250, Math.floor(c >= s ? Math.abs(x) / c : Math.abs(y) / s));
+    const m = (speed * this.multiplier) / 2048;
+    return [COS32[dir] * m, SIN32[dir] * m];
+  }
 
   setGravity(value) {
     this.gravityAcceleration = this.getPixels(value);
@@ -139,6 +165,21 @@ export class Platform extends MovementPlayer {
   // Stop action outside a collision: horizontal speed drops to zero
   onStop() { this.setSpeed(0); }
 
+  // Bounce from an event outside the movement's own collision steps stops
+  // the figure in both axes. Measured on the original (Cartman Armageddon,
+  // "player pressed fire 1 -> Bounce" on the jump key, 13 ticks into
+  // speeding up to the left): the steps are -5,0 then -1,0 and only then
+  // the jump 0,-12 0,-11 -2,-11 ... - the walk starts again from speed 0
+  // and the jump begun in the tick of the key press is dropped; it starts
+  // one tick later because the key is still held (see vectorStep).
+  bounce() {
+    if (!this.checkingPlatform) {
+      this.setSpeed(0);
+      if (this.gravity < 0) this.gravity = 0;
+    }
+    this.stop(true);
+  }
+
   jumpPressed(up, button1, button2) {
     switch (this.jumpControl) {
       case 0: return false;
@@ -217,24 +258,24 @@ export class Platform extends MovementPlayer {
       }
     }
 
-    const move = this.getMove();
     let platformUnder = false;
-    let addY;
+    let speedY;
     if (climbing) {
-      addY = ySpeed * move;
+      speedY = ySpeed * this.speed;
     } else {
       this.gravity = Math.min(250,
         this.gravity + this.gravityAcceleration * this.multiplier);
       if (this.gravity >= 0 && this.standing && this.testBelow(10)) {
         platformUnder = true;
-        addY = 0;
+        speedY = 0;
       } else {
-        addY = this.getPixels(this.gravity) * this.multiplier;
+        speedY = this.gravity;
       }
     }
+    const [addX, addY] = this.vectorStep(this.xSpeed * this.speed, speedY);
 
     this.checkingPlatform = true;
-    let [collidedX, collidedY] = this.moveObject(this.xSpeed * move, addY);
+    let [collidedX, collidedY] = this.moveObject(addX, addY);
     if (this.lastInstance === true) {
       this.lastInstance = null;
       collidedX = false;

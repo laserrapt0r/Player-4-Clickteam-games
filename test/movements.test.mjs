@@ -488,6 +488,114 @@ for (const stops of [false, true]) {
     `separate=${separate} touching=${touching}`);
 }
 
+// --- (f) rules measured on the originals under Wine (blits per tick) --------
+
+// (f1) ball: 32 directions from the 1/256 table, position = whole part of
+// a carried 16.16 sum (three games; e.g. direction 26 at speed 20 for 80
+// ticks, direction 21 at speed 11 for 105 ticks). Expected values are the
+// table sums; the exact cosine is 1-2 px off after 100 ticks.
+{
+  const COS = [256, 251, 236, 212, 181, 142, 97, 49, 0, -49, -97, -142, -181, -212, -236, -251, -256,
+    -251, -236, -212, -181, -142, -97, -49, 0, 49, 97, 142, 181, 212, 236, 251];
+  let ok = true;
+  let detail = '';
+  for (const [dir, speed] of [[2, 50], [6, 20], [13, 50], [19, 14], [21, 11], [26, 20], [29, 50]]) {
+    const rt = makeRt(backdropEvent(null));
+    const obj = makeActive(rt, 1000, 1000, 16, 16, {
+      type: 4, player: 0, movingAtStart: 1, directionAtStart: 1 << dir,
+      data: { speed, randomizer: 0, angles: 2, security: 0, deceleration: 0 },
+    });
+    for (let n = 1; n <= 100 && ok; n++) {
+      tick(rt);
+      const wx = 1000 + Math.floor((n * speed * 32 * COS[dir]) / 65536);
+      const wy = 1000 + Math.floor((n * speed * 32 * COS[(dir + 8) % 32]) / 65536);
+      if (obj.x !== wx || obj.y !== wy) {
+        ok = false;
+        detail = `direction ${dir} speed ${speed} tick ${n}: ${obj.x},${obj.y} != ${wx},${wy}`;
+      }
+    }
+  }
+  report('(f1) ball steps with the 1/256 direction table, position rounded down', ok, detail);
+}
+
+// (f2) race car: whole part of the speed, position rounded down (South Park
+// Pro-Racing, acceleration 31, top speed 46: steps per tick forward and,
+// after a stop, in reverse)
+{
+  const FORWARD = [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 3, 4, 4, 5, 4, 4,
+    5, 5, 5, 5, 6, 5, 6, 6, 5, 6, 6, 6, 5, 6];
+  const REVERSE = [-1, 0, 0, -1, -1, 0, -2, -1, -1, -2, -2, -1, -3, -2, -2, -3, -3, -2, -3, -4, -3,
+    -4, -3, -4, -4, -4, -5, -4, -5, -5, -5, -5, -6, -5, -6, -5, -6, -6, -6, -5];
+  const run = (key, want) => {
+    const rt = makeRt(backdropEvent(null));
+    const obj = makeActive(rt, 1000, 1000, 16, 16, {
+      type: 2, player: 1, movingAtStart: 1, directionAtStart: 1 << 0,
+      data: { speed: 46, acceleration: 31, deceleration: 42, rotationSpeed: 25, bounceFactor: 50, angles: 3, reverseEnabled: 1 },
+    });
+    rt.input.down.add(key);
+    const got = [];
+    let prev = obj.x;
+    for (let i = 0; i < want.length; i++) { tick(rt); got.push(obj.x - prev); prev = obj.x; }
+    return got.join(' ') === want.join(' ') ? '' : got.join(' ');
+  };
+  const f = run(38, FORWARD);
+  const r = run(40, REVERSE);
+  report('(f2) race car steps by the whole part of the speed, position rounded down', !f && !r,
+    f ? `forward ${f}` : r ? `reverse ${r}` : '');
+}
+
+// (f3) platform: step along the nearest of the 32 directions with a whole
+// speed (Cartman Armageddon: speed 50, acceleration 50, gravity 31, jump
+// 100). Jump on the spot: y steps of the first 7 ticks. Jump 13 ticks into
+// speeding up to the left, with "fire 1 pressed -> Bounce": one tick at
+// rest, then the 17 measured steps in x and y (the carried fractions of
+// the measured run are those that fit all 17 ticks).
+{
+  const scene = () => {
+    const rt = makeRt(backdropEvent(STOP));
+    makeBackdrop(rt, 0, 700, 1024, 20, 1);
+    const obj = makeActive(rt, 500, 684, 16, 16, {
+      type: 9, player: 1, movingAtStart: 1, directionAtStart: 1 << 0,
+      data: { speed: 50, acceleration: 50, deceleration: 50, control: 2, gravity: 31, jumpStrength: 100 },
+    });
+    for (let i = 0; i < 5; i++) tick(rt);
+    return { rt, obj };
+  };
+  let detail = '';
+  {
+    const { rt, obj } = scene();
+    rt.input.down.add(16);
+    tick(rt);
+    const got = [];
+    let prev = obj.y;
+    for (let i = 0; i < 7; i++) { tick(rt); got.push(obj.y - prev); prev = obj.y; }
+    if (got.join(' ') !== '-12 -12 -11 -10 -10 -10 -9') detail = `on the spot: ${got.join(' ')}`;
+  }
+  if (!detail) {
+    const { rt, obj } = scene();
+    rt.input.down.add(37);
+    for (let i = 0; i < 13; i++) tick(rt);
+    rt.input.down.add(16);
+    tick(rt);                 // movement sees the key ...
+    obj.movement.bounce();    // ... then the event of the key press
+    let prev = obj.y;
+    tick(rt);
+    const rest = obj.y - prev;
+    obj.movement.fracX = 0.6875;
+    obj.movement.fracY = 0.75;
+    const x0 = obj.x;
+    const dy = [];
+    const dx = [];
+    for (let i = 0; i < 17; i++) { tick(rt); dy.push(obj.y - prev); prev = obj.y; dx.push(obj.x - x0); }
+    const wantY = '-12 -11 -11 -11 -10 -9 -10 -8 -8 -8 -7 -6 -6 -5 -6 -4 -4';
+    const wantX = [0, 0, -2, -4, -6, -8, -12, -15, -18, -23, -28, -33, -38, -43, -49, -56, -62];
+    if (rest !== 0) detail = `tick after the bounce: y ${rest}`;
+    else if (dy.join(' ') !== wantY) detail = `running jump y: ${dy.join(' ')}`;
+    else if (dx.join(' ') !== wantX.join(' ')) detail = `running jump x: ${dx.join(' ')}`;
+  }
+  report('(f3) platform steps along the nearest of 32 directions with a whole speed', !detail, detail);
+}
+
 // -----------------------------------------------------------------------------
 
 const failed = results.filter((r) => !r).length;

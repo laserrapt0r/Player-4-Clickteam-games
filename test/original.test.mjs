@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { loadGameFile, attachExternalFiles, runHeadless, FakeInput, FakeAudio } from './headless.mjs';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { telemetry } from '../src/runtime/telemetry.js';
-import { coreFontCell, wrapLines, fontSpec, isSubstituteFont, gdiCharWidths, gdiTextWidth, systemCharWidths } from '../src/runtime/render.js';
+import { coreFontCell, wrapLines, fontSpec, isSubstituteFont, gdiCharWidths, gdiTextWidth, systemCharWidths, bitmapFont, computeView } from '../src/runtime/render.js';
+import { cssFont } from '../src/runtime/widgets.js';
 
 const root = process.argv[2] || '/k';
 const SP = join(root, 'sp/SPGames_knp');
@@ -96,9 +97,10 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   }
   // über 300 px: linear aus den Font-Einheiten gerundet (GDI weicht dort nur bei einzelnen Zeichen ab)
   assert.equal(gdiCharWidths('Arial', 400)[33], Math.floor(1366 * 400 / 2048 + 0.5), 'A linear');
-  // keine Tabelle: unter 4 px, Bitmap-Schrift „Courier“, keine Kernschrift -> der Browser misst
+  // keine Tabelle: unter 4 px, keine Kern- oder Bitmapschrift -> der Browser misst
   assert.equal(gdiCharWidths('Arial', 3), null);
-  assert.equal(gdiCharWidths('Courier', 13), null);
+  // „Courier“ ist unter Windows eine Bitmapschrift (8 px je Zeichen), nicht Courier New
+  assert.deepEqual([...new Set(gdiCharWidths('Courier', 13))], [8]);
   assert.equal(gdiCharWidths('Chisel', 33), null);
   // Zeichen außerhalb der Tabelle (Windows-1252 32..126, 161..255) gehen an die Rückfrage
   assert.equal(gdiTextWidth(tnr21, 'a\u20acb', () => 7), gdiTextWidth(tnr21, 'ab') + 7);
@@ -149,21 +151,26 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   assert.equal(gdi('Arial', 50, true)('PLATFORMER'), 347);
   assert.deepEqual(wrapLines(gdi('Arial', 50, true), 'PLATFORMER', 344), ['PLATFORMER']);
   // Ein Wort breiter als die Box direkt vor einem festen Umbruch: Leerzeile danach.
-  // South Park Gold Frame 1 unter Wine (vier zentrierte Texte in 63 px breiten Boxen; Breiten der
-  // dortigen Ersatz-Systemschrift): „Damien's“ 71 px und „Scuzzle-“ 68 px mit Leerzeile,
-  // „Turkey“ 54 px und „Space“ 50 px ohne. Die zu breiten Wörter sind dort zugleich beidseitig
-  // an der Box beschnitten (zweiter Beleg für den horizontalen Beschnitt).
-  const gold = { "Damien's": 71, Wrath: 47, Turkey: 54, Terror: 48, 'Scuzzle-': 68, Kong: 41, Space: 50, Visitors: 56, '': 0 };
-  const gw = (t) => gold[t];
-  assert.deepEqual(wrapLines(gw, "Damien's\r\nWrath", 63), ["Damien's", '', 'Wrath']);
-  assert.deepEqual(wrapLines(gw, 'Scuzzle-\r\nKong', 63), ['Scuzzle-', '', 'Kong']);
-  assert.deepEqual(wrapLines(gw, 'Turkey\r\nTerror', 63), ['Turkey', 'Terror']);
-  assert.deepEqual(wrapLines(gw, 'Space\r\nVisitors', 63), ['Space', 'Visitors']);
+  // Am Original gemessen mit Kopien, in denen nur die Schrifthöhe in der Schriftbank geändert ist:
+  // South Park Pro-Racing Frame 1, „Acellerate|Brake|Turn left|Turn right“ zentriert in 306 px –
+  // Comic Sans MS 62 px: „Acellerate“ 304 px, „Brake“ in Zeile 2; 63 px: 310 px, beidseitig an
+  // der Box beschnitten, Zeile 2 leer, „Brake“ in Zeile 3. South Park Shoot Frame 1, „SOUTH|PARK“
+  // in 530 px – Times New Roman fett kursiv 156 px: 529 px, „PARK“ in Zeile 2; 157 px: 531 px,
+  // „PARK“ aus dem Fenster geschoben.
+  const cs = (px) => gdi('Comic Sans MS', px);
+  const controls = 'Acellerate\r\nBrake\r\nTurn left\r\nTurn right';
+  assert.deepEqual([cs(62)('Acellerate'), cs(63)('Acellerate')], [304, 310]);
+  assert.deepEqual(wrapLines(cs(62), controls, 306), ['Acellerate', 'Brake', 'Turn left', 'Turn right']);
+  assert.deepEqual(wrapLines(cs(63), controls, 306), ['Acellerate', '', 'Brake', 'Turn left', 'Turn right']);
+  const tnr = (px) => { const t = gdiCharWidths('Times New Roman', px, true, true); return (s) => gdiTextWidth(t, s); };
+  assert.deepEqual([tnr(156)('SOUTH'), tnr(157)('SOUTH')], [529, 531]);
+  assert.deepEqual(wrapLines(tnr(156), 'SOUTH\r\nPARK', 530), ['SOUTH', 'PARK']);
+  assert.deepEqual(wrapLines(tnr(157), 'SOUTH\r\nPARK', 530), ['SOUTH', '', 'PARK']);
   // nur vor einem festen Umbruch, nicht am Textende und nicht nach einem passenden Wort
   assert.deepEqual(wrapLines(w, 'Donaudampfschiff', 50), ['Donaudampfschiff']);
   assert.deepEqual(wrapLines(w, 'ab Donaudampfschiff\ncd', 50), ['ab', 'Donaudampfschiff', '', 'cd']);
   assert.deepEqual(wrapLines(w, 'ab cd\nef', 50), ['ab cd', 'ef']);
-  console.log('ok   Umbruch nach Leerzeichen, "-" und "/", Wort samt Leerzeichen, Leerzeile nach zu breitem Wort (Megakid X, South Pong, Dodgeball, Deputy/Mega Cartman, faces, helico, South Park Gold)');
+  console.log('ok   Umbruch nach Leerzeichen, "-" und "/", Wort samt Leerzeichen, Leerzeile nach zu breitem Wort (Megakid X, South Pong, Dodgeball, Deputy/Mega Cartman, faces, helico, Pro-Racing, South Park Shoot)');
 }
 
 // Font-Handle ohne Eintrag (65535): Systemschrift (Zelle 16 px), nicht Arial.
@@ -200,6 +207,95 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   console.log('ok   Systemschrift bei Font-Handle ohne Eintrag');
 }
 
+// Windows-Bitmapschriften (MS Sans Serif, Small Fonts, Courier, Fixedsys):
+// feste Größen, ganzzahlig vergrößert, fett je Zeichen 1 px breiter. Gemessen
+// unter Wine mit dessen Nachbauten der Schriften (fonts-wine; +font-Protokoll:
+// GetTextMetrics/GetTextExtent) – nicht an echtem Windows:
+//   South Park Pro-Racing Frame 1: MS Sans Serif -16 und -20 -> Zelle 20 (Ascent 16),
+//     „Press CTRL+Y to change Controls“ 243 px, „Press space to continue“ 170 px;
+//     -32 -> dieselbe Größe verdoppelt (Zelle 40, Ascent 32), „Kenny … Cartman“ 434 px
+//   SP Extreme Frame 1: MS Sans Serif -19 fett -> Zelle 20, „SOUTH PARK“ 113 px
+//   South Park Gold Frame 1: Small Fonts -8 fett -> Zelle 11 (Ascent 9), tmOverhang 1
+{
+  const m = (face, h, bold, t) => { const b = bitmapFont(face, h, bold); return [b.cell, b.ascent, b.scale, gdiTextWidth(b.widths, t)]; };
+  assert.deepEqual(m('MS Sans Serif', -16, false, 'Press CTRL+Y to change Controls'), [20, 16, 1, 243]);
+  assert.deepEqual(m('MS Sans Serif', -20, false, 'Press space to continue'), [20, 16, 1, 170]);
+  assert.deepEqual(m('MS Sans Serif', -32, false, 'Kenny                            Cartman'), [40, 32, 2, 434]);
+  assert.deepEqual(m('MS Sans Serif', -19, true, 'SOUTH PARK'), [20, 16, 1, 113]);
+  assert.deepEqual(m('Small Fonts', -8, true, '').slice(0, 3), [11, 9, 1]);
+  // die größte Größe, die nicht höher ist als verlangt (Zeichenhöhe = Zelle - Internal Leading)
+  assert.deepEqual([-8, -11, -12, -13, -15, -16].map((h) => bitmapFont('MS Sans Serif', h).cell), [13, 13, 13, 16, 16, 20]);
+  assert.deepEqual([13, 15, 16, 19, 20].map((h) => bitmapFont('MS Sans Serif', h).cell), [13, 13, 16, 16, 20], 'positive Höhe = Zellenhöhe');
+  // feste Breite: Courier 8 px (fett 9), Fixedsys 8 px
+  assert.deepEqual(m('Courier', -13, false, 'abc'), [13, 11, 1, 24]);
+  assert.deepEqual(m('Courier', -13, true, 'abc'), [13, 11, 1, 27]);
+  assert.deepEqual(m('Fixedsys', -13, false, 'abc'), [15, 12, 1, 24]);
+  assert.equal(bitmapFont('Arial', -13), null);
+  assert.equal(bitmapFont('MS Serif', -13), null, 'ohne Nachbau in Wine: bleibt bei der Ersatzschrift');
+  // fontSpec: Zeilenhöhe und Breiten aus der Tabelle, gezeichnet mit einer Ersatzschrift
+  const g = { fontBank: new Map([[1, { height: -16, weight: 400, faceName: 'MS Sans Serif' }], [2, { height: -8, weight: 700, faceName: 'Small Fonts' }], [3, { height: -13, weight: 700, faceName: 'System' }]]) };
+  const ss = fontSpec(g, 1);
+  assert.ok(ss.bitmap && !ss.system && ss.lineHeight === 20 && /^16px Arial/.test(ss.css), JSON.stringify(ss.css));
+  assert.equal(gdiTextWidth(gdiCharWidths(ss.face, ss.size, ss.bold, ss.italic), 'Press CTRL+Y to change Controls'), 243, 'gdiCharWidths kennt die Bitmapschrift');
+  const sf = fontSpec(g, 2);
+  assert.ok(sf.bitmap && sf.lineHeight === 11 && /^bold 9px Arial/.test(sf.css), sf.css);
+  assert.equal(fontSpec(g, 3).system, true, '„System“ in seiner eigenen Größe bleibt die Systemschrift');
+  assert.equal(fontSpec(g, 1, { face: 'Arial' }).bitmap, undefined, 'per Aktion gesetzte Schrift gilt');
+  // Small Fonts: A–Z + a–z = 283 px, fett 52 px mehr (in South Park Gold stimmten drei
+  // Textzeilen von 663, 369 und 291 px mit der Tabelle überein)
+  const az = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  assert.equal(gdiTextWidth(bitmapFont('Small Fonts', -8).widths, az), 283);
+  assert.equal(gdiTextWidth(sf.bitmap.widths, az), 283 + 52);
+  assert.equal(gdiTextWidth(bitmapFont('MS Sans Serif', -11).widths, az), 323);
+  console.log('ok   Bitmapschriften: Größenwahl, Vergrößerung, Breiten (Pro-Racing, SP Extreme, South Park Gold)');
+}
+
+// Schrift der Steuerelemente (Knöpfe, Listen, Eingabefelder): der Name endet am ersten
+// Nullbyte (die Knöpfe lesen das ganze 32-Byte-Feld), Bitmapschriften in der Größe, die GDI
+// wählt. Am Original gemessen: ucp Frame 2 – Knöpfe „Exit“/„Run“ und die Dateiliste mit
+// LOGFONT „SYSTEM“, Höhe 8, Gewicht 0 zeigen die fette Systemschrift (Zelle 16: „Exit“ 25 px
+// breit, mittig im 64×32-Knopf; Listenzeilen 16 px auseinander); QuickHtml Frame 1 – Eingabefeld
+// mit „Fixedsys“ -8: Zeilen 15 px auseinander, Spalten 8 px (ein Tabulator = 64 px).
+{
+  const sys = cssFont({ height: 8, weight: 0, faceName: 'SYSTEM' });
+  assert.match(sys, /^bold 13px\/16px Arial/);
+  assert.equal(cssFont({ height: 8, weight: 0, faceName: `SYSTEM${'\0'.repeat(26)}` }), sys, 'Name endet am Nullbyte');
+  assert.equal(cssFont({ height: -8, weight: 700, faceName: 'System' }), sys);
+  assert.equal(cssFont({ height: -12, weight: 400, faceName: '' }), sys, 'ohne Namen: Systemschrift');
+  assert.match(cssFont({ height: -11, weight: 700, faceName: 'Arial\0\0\0x"y' }), /^bold 11px\/14px "Arial", /, 'Reste hinter dem Namen zählen nicht');
+  // feste Breite: Ersatzschrift so groß, dass ihre Spalten (0,6 em) 8 px breit sind
+  assert.match(cssFont({ height: -8, weight: 400, faceName: 'Fixedsys' }), /^13\.33px\/15px "Courier New"/);
+  assert.match(cssFont({ height: -13, weight: 400, faceName: 'MS Sans Serif' }), /^13px\/16px Arial/);
+  assert.match(cssFont({ height: -9, weight: 400, faceName: 'Small Fonts' }), /^9px\/11px Arial/);
+  assert.match(cssFont({ height: -12, weight: 400, italic: 1, faceName: 'Times New Roman' }), /^italic 12px\/15px "Times New Roman", /);
+  console.log('ok   Steuerelemente: Systemschrift trotz Nullbytes im Namen, Bitmapschriften nach Tabelle (ucp, QuickHtml)');
+}
+
+// Frame kleiner als das Fenster: mittig, waagrecht wie senkrecht, abgerundet;
+// darum die Randfarbe aus dem Dateikopf. Gemessen: twig (TGF, 640x400 in
+// 640x480: 40 px oben und unten), Tank Attack (TGF, 320x200: 160/140),
+// Park Wars (Fusion, 309x91: 165/194), South Park Derby (Fusion, maximiert:
+// 500x500 mittig in 1016x722 = 258/111, Rand in der Randfarbe 15,0,191).
+{
+  const v = (fw, fh, W, H, flags = {}) => { const r = computeView({ header: {} }, { width: fw, height: fh, flags }, { width: W, height: H }); return [r.offX, r.offY]; };
+  assert.deepEqual(v(640, 400, 640, 480), [0, 40]);
+  assert.deepEqual(v(320, 200, 640, 480), [160, 140]);
+  assert.deepEqual(v(309, 91, 640, 480), [165, 194]);
+  assert.deepEqual(v(500, 500, 1016, 722), [258, 111]);
+  assert.deepEqual(v(800, 600, 640, 480), [0, 0]);
+  for (const [dir, win, fr, off] of [[join(T, 'twigsetup.exe'), [640, 480], [640, 400], [0, 40]], [join(T, 'tank'), [640, 480], [320, 200], [160, 140]], [join(SP, 'Park Wars (Demo)'), [640, 480], [309, 91], [165, 194]]]) {
+    const { game } = await loadGameFile(dir);
+    const f = game.frames[0];
+    assert.deepEqual([game.header.windowWidth, game.header.windowHeight, f.width, f.height], [...win, ...fr], dir);
+    const r = computeView(game, f, { width: win[0], height: win[1] });
+    assert.deepEqual([r.offX, r.offY], off, dir);
+  }
+  const derby = await loadGameFile(join(SP, 'South Park Derby'));
+  const b = derby.game.header.borderColor;
+  assert.deepEqual([b.r, b.g, b.b], [15, 0, 191]);
+  console.log('ok   Frame kleiner als das Fenster: mittig, Randfarbe (twig, Tank Attack, Park Wars, Derby)');
+}
+
 // MMF 1.x: 16-Bit-LOGFONT in der Schriftbank (MarcelloLife: Höhe war 65472)
 {
   const { game } = await loadGameFile(join(T, 'MarcelloLife'));
@@ -214,19 +310,20 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
 }
 
 // Frage-Objekt im Frame: stellt sich beim Framestart selbst, wenn es
-// "sichtbar beim Start" ist (AWESOME-O Frame 1); Kasten 109x95 wie im Original
+// "sichtbar beim Start" ist (AWESOME-O Frame 1); Kasten 94x95 wie im Original
+// (Systemschrift: Knöpfe mindestens 64 - 1 breit, 16 px links und 15 rechts davon)
 {
   const { rt } = await start(join(SP, 'AWESOME-O Saves the World - Ezezeta'), 0);
   run(rt, 3);
   const q = rt.question;
   assert.ok(q, 'Frage offen');
   assert.deepEqual([q.label.text, q.answers.map((a) => a.text), q.x, q.y, q.width, q.height],
-    ['Menu', ['Start', 'Quit'], 259, 227, 109, 95]);
-  assert.deepEqual(q.answers.map((a) => a.box), [[278, 261, 350, 284], [278, 291, 350, 314]]);
+    ['Menu', ['Start', 'Quit'], 259, 227, 94, 95]);
+  assert.deepEqual(q.answers.map((a) => a.box), [[275, 261, 338, 284], [275, 291, 338, 314]]);
   rt.answerQuestion(0);
   run(rt, 5);
   assert.equal(rt.frameIndex, 1, '„Start“ -> Frame 2');
-  console.log('ok   AWESOME-O: Frage „Menu“ beim Framestart, Kasten 109×95');
+  console.log('ok   AWESOME-O: Frage „Menu“ beim Framestart, Kasten 94×95');
 }
 
 // ... und nicht, wenn es verborgen startet: Tic-Tac-Cartman Frame 2 zeigt
@@ -237,7 +334,45 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   const q = rt.question;
   assert.ok(q && q.label.text.startsWith('What will the 1st player be?'), q?.label.text);
   assert.deepEqual([q.x, q.y, q.height, q.answers[0].box[1], q.answers[0].box[3], q.answers[1].box[1]], [37, 109, 173, 161, 208, 221]);
-  console.log('ok   Tic-Tac-Cartman: nur die Ereignis-Frage, Kasten 173 hoch, Knöpfe 47 im 60er-Raster');
+  assert.deepEqual([q.width, q.answers[0].box[0] - q.x, q.answers[0].box[2] - q.answers[0].box[0]], [304, 28, 249]);
+  console.log('ok   Tic-Tac-Cartman: nur die Ereignis-Frage, Kasten 304×173, Knöpfe 249×47 im 60er-Raster');
+}
+
+// Maße des Fragekastens, am Original gemessen (Wine mit den echten Schriften): South Park Ultra
+// in Systemschrift (Frame 2: Frage 189 px; Frame 58: Antwort 225 px; Frame 64) und
+// Tic-Tac-Cartman mit Kopien, in denen nur die Schrifthöhen in der Schriftbank geändert sind
+// (Frage Arial 21 px, Antworten Arial 27 px). Je Fall: Breite×Höhe, Knopf Breite×Höhe,
+// Rand links, oberster Knopf ab Kastenoberkante.
+{
+  const box = async (path, frame, fonts = []) => {
+    const { game, file } = await loadGameFile(path);
+    await attachExternalFiles(game, file);
+    for (const [from, to] of fonts) for (const f of game.fontBank.values()) if (f.height === from) f.height = to;
+    telemetry.reset();
+    const rt = new RuntimeCore(game, { input: new FakeInput(), audio: new FakeAudio(), log: () => {} });
+    rt.startFrame(frame);
+    for (let i = 0; i < 80 && !rt.question; i++) rt.safeTick();
+    if (!rt.question) { // per Ereignis gestellt (Ultra): das Frage-Objekt des Frames direkt stellen
+      const inst = rt.frameState.instances.find((i) => i.item?.objectType === 4);
+      rt.askQuestion(inst, inst.x, inst.y);
+    }
+    const k = rt.question, a = k.answers[0].box;
+    return [k.width, k.height, a[2] - a[0], a[3] - a[1], a[0] - k.x, a[1] - k.y];
+  };
+  const ultra = join(SP, 'South Park Ultra'), ttc = join(SP, 'Tic-Tac-Cartman');
+  assert.deepEqual(await box(ultra, 1), [219, 125, 188, 23, 16, 34], 'Ultra Frame 2: Frage bestimmt die Breite');
+  assert.deepEqual(await box(ultra, 57), [285, 185, 254, 23, 16, 34], 'Ultra Frame 58: breiteste Antwort bestimmt die Breite');
+  assert.deepEqual(await box(ultra, 63), [185, 125, 154, 23, 16, 34], 'Ultra Frame 64');
+  const cases = [
+    [[[-27, -11]], [304, 98, 279, 20, 13, 45]], [[[-27, -13]], [304, 107, 279, 23, 13, 46]], [[[-27, -16]], [304, 113, 267, 26, 19, 46]],
+    [[[-27, -20]], [304, 133, 261, 33, 22, 48]], [[[-27, -24]], [304, 151, 255, 39, 25, 50]], [[[-27, -36]], [304, 208, 231, 60, 37, 55]],
+    [[[-27, -40]], [320, 223, 235, 66, 43, 56]], [[[-27, -48]], [377, 265, 280, 81, 49, 60]],
+    // Frage kleiner: die Antworten bestimmen die Breite (Text + 4 Randeinheiten), Knopf mindestens 64 - 1
+    [[[-21, -8]], [212, 152, 157, 47, 28, 31]], [[[-21, -8], [-27, -11]], [108, 77, 83, 20, 13, 24]], [[[-21, -4], [-27, -11]], [88, 69, 63, 20, 13, 16]],
+    [[[-21, -4], [-27, -4]], [76, 32, 63, 6, 7, 13]], [[[-21, -4], [-27, -13]], [97, 78, 72, 23, 13, 17]],
+  ];
+  for (const [fonts, want] of cases) assert.deepEqual(await box(ttc, 1, fonts), want, `Tic-Tac-Cartman mit Schrifthöhen ${JSON.stringify(fonts)}`);
+  console.log(`ok   Fragekasten: Maße aus Zeilenhöhen und Breite des „X“ (Ultra 3 Frames, Tic-Tac-Cartman ${cases.length} Schriftgrößen)`);
 }
 
 // TGF/Click & Create: Memories of Bagman, die im Level liegende Frage

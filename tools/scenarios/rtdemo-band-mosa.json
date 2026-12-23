@@ -1,0 +1,34 @@
+{
+ "dir": "tgf-rtdemo",
+ "comment": "Zeitgesteuerte Übergänge von Multimedia Fusion 1.x (Rally Tournament Demo): Frame 1 blendet mit „BAND“ (10 Bänder, 500 ms) aus, Frame 2 mit „MOSA“ (1 %, 2000 ms) ein. Im Original (Wine, Bildfolge) füllen sich zehn 64 px breite Bänder gleichzeitig von ihrer linken Kante her schwarz; danach erscheint das neue Bild in 5-px-Kästchen auf Schwarz. Geprüft: 0,3 s nach dem Klick zeigt die Bühne zehn Bänder mit gleicher schwarzer Füllbreite und sonst das alte Bild; 1,5 s nach dem Klick besteht sie nur aus ganzen 5-px-Kästchen, die entweder das neue Bild oder Schwarz zeigen; danach läuft Frame 2.",
+ "frame": 1,
+ "duration": 8,
+ "clock": "ticks",
+ "steps": [
+  {
+   "t": 4,
+   "click": [
+    358,
+    446
+   ]
+  },
+  {
+   "t": 4.3,
+   "assert": "(() => { const tr = __knp.runtime.transition; if (!tr || tr.kind !== 'out' || tr.spec.name !== 'BAND' || !tr.old) throw new Error('kein laufendes BAND-Ausblenden: ' + (tr ? tr.kind + ' ' + tr.spec.name : 'kein Übergang')); const cv = document.querySelector('#stage'); const W = cv.width, y = cv.height >> 1; const a = cv.getContext('2d').getImageData(0, y, W, 1).data; const o = tr.old.getContext('2d').getImageData(0, y, W, 1).data; const bw = Math.floor(W / 10); const black = (x) => a[4 * x] + a[4 * x + 1] + a[4 * x + 2] === 0; const same = (x) => a[4 * x] === o[4 * x] && a[4 * x + 1] === o[4 * x + 1] && a[4 * x + 2] === o[4 * x + 2]; let fill = 0; while (fill < bw && black(fill) && !same(fill)) fill++; if (fill < 1 || fill >= bw) throw new Error('Füllbreite ' + fill); let bad = 0; for (let x = 0; x < bw * 10; x++) { if ((x % bw) < fill ? !black(x) : !same(x)) bad++; } if (bad) throw new Error(bad + ' Spalten passen nicht zu zehn Bändern mit Füllbreite ' + fill); return true; })()"
+  },
+  {
+   "t": 5.5,
+   "assert": "(() => { const tr = __knp.runtime.transition; if (!tr || tr.kind !== 'in' || tr.spec.name !== 'MOSA' || !tr.picture) throw new Error('kein laufendes MOSA-Einblenden: ' + (tr ? tr.kind + ' ' + tr.spec.name : 'kein Übergang')); const cv = document.querySelector('#stage'); const W = cv.width, H = cv.height; const a = cv.getContext('2d').getImageData(0, 0, W, H).data; const n = tr.picture.getContext('2d').getImageData(0, 0, W, H).data; let shown = 0, dark = 0, mixed = 0; for (let by = 0; by < H; by += 5) for (let bx = 0; bx < W; bx += 5) { let eq = true, black = true; for (let y = by; y < Math.min(H, by + 5); y++) for (let x = bx; x < Math.min(W, bx + 5); x++) { const i = 4 * (y * W + x); if (a[i] !== n[i] || a[i + 1] !== n[i + 1] || a[i + 2] !== n[i + 2]) eq = false; if (a[i] + a[i + 1] + a[i + 2] !== 0) black = false; } if (eq) shown++; else if (black) dark++; else mixed++; } if (mixed === 0 && shown > 500 && dark > 500) return true; throw new Error('Kästchen: neu ' + shown + ', schwarz ' + dark + ', gemischt ' + mixed); })()"
+  }
+ ],
+ "expect": {
+  "running": true,
+  "frames": [
+   0,
+   1
+  ],
+  "js": [
+   "!__knp.runtime.transition && __knp.runtime.frameIndex === 1"
+  ]
+ }
+}

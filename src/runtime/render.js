@@ -10,7 +10,7 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
-import { CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
+import { BITMAP_FONTS, CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
 
 const imageCache = new WeakMap(); // game -> Map<handle, HTMLCanvasElement>
 
@@ -162,9 +162,12 @@ export function logFont(game, handle) {
 // "Click on Kenny To Take Care Of" = 203 px); they decide line breaks and
 // word positions. Drawn with Arial Bold at 13 px, the closest outline face
 // (same cell, the same text 202 px wide); other stand-ins are stretched to
-// the table width (textCell: `stretch`). (A Wine without its bitmap fonts
-// substitutes Arial Bold stretched to an average width of 7 px - that text
-// is a fifth wider than on Windows and no reference.)
+// the table width (textCell: `stretch`). Checked against the original
+// under Wine with the System font loaded: line widths, breaks, the 16 px
+// line step and the line starts of the texts on the first frames of South
+// Park Gold, Shoot and Ultra agree to the pixel. (A Wine that does not find
+// its bitmap fonts substitutes Arial Bold stretched to an average width of
+// 7 px - that text is a fifth wider than on Windows and no reference.)
 const SYSTEM_FONT = {
   css: 'bold 13px Arial, "Liberation Sans", Helvetica, "DejaVu Sans", sans-serif',
   size: 13, ascent: 13, descent: 3, probe: 'Click on Kenny To Take Care Of',
@@ -175,6 +178,72 @@ export function systemCharWidths() {
   return systemWidths;
 }
 const isSystemFace = (face) => /^system$/i.test(String(face || '').trim());
+
+// The Windows bitmap faces (MS Sans Serif, Small Fonts, Courier, Fixedsys,
+// System) exist in a few fixed pixel sizes only. GDI takes the largest size
+// that is not higher than asked for (lfHeight < 0: character height = cell
+// minus internal leading; > 0: cell height), the smallest one if all are
+// higher, and enlarges it by whole factors only. A bold request on a regular
+// face makes every character 1 px wider (tmOverhang 1).
+// Measured under Wine on programs that ask for these faces (GetTextMetrics
+// and GetTextExtent in Wine's +font trace): MS Sans Serif -16 and -20 -> the
+// 20 px size as it is ("Press CTRL+Y to change Controls" 243 px), -32 -> the
+// same doubled (cell 40, ascent 32, "Kenny ... Cartman" 434 px), -19 bold ->
+// 20 px, "SOUTH PARK" 113 px; Small Fonts -8 bold -> 11 px, overhang 1.
+// Only those points are measured: where exactly the factor steps up (2x from
+// a quarter cell minus 1 px below the double height, 3x and more from a
+// quarter cell below) is Wine's GDI rule, and bold together with a factor
+// (here: the widened character times the factor) was not measurable.
+// The sizes and widths (BITMAP_FONTS) are those of WINE'S REPLICAS of the
+// faces, not of the Windows files: real Windows has more sizes (MS Sans
+// Serif above 20 px, Small Fonts below 11 px, Courier above 13 px) and may
+// differ in single widths; MS Serif and Terminal have no replica and stay
+// with their outline stand-ins.
+// Returns { cell, ascent, descent, lead, scale, widths, heavy } or null.
+const BITMAP_ALIAS = { helv: 'ms sans serif' }; // (Windows font substitute)
+const bitmapCache = new Map();
+export function bitmapFont(face, height, bold = false) {
+  const f = String(face || '').trim().toLowerCase();
+  const fam = BITMAP_ALIAS[f] || f;
+  const sizes = BITMAP_FONTS[fam];
+  if (!sizes) return null;
+  const h = Math.round(height) || -13;
+  const key = `${fam}|${h}|${bold ? 1 : 0}`;
+  let r = bitmapCache.get(key);
+  if (r) return r;
+  let best = null, diff = 0;
+  for (const s of sizes) {
+    const d = h > 0 ? h - s[0] : -h - (s[0] - s[2]);
+    if (!best || (diff > 0 && d >= 0 && d < diff) || (diff < 0 && d > diff)) { best = s; diff = d; }
+  }
+  const [cell, ascent, lead, weight, tab] = best;
+  const want = diff + cell;
+  let scale = Math.max(1, Math.ceil(want / cell));
+  const over = scale * cell - want;
+  if (scale > 2 ? over > (cell >> 2) : scale === 2 && over > (cell >> 2) - 1) scale--;
+  const extra = bold && weight < 600 ? 1 : 0;
+  const widths = new Int16Array(190);
+  for (let i = 0; i < 190; i++) widths[i] = ((typeof tab === 'number' ? tab : parseInt(tab[i], 36)) + extra) * scale;
+  r = { family: fam, cell: cell * scale, ascent: ascent * scale, descent: (cell - ascent) * scale, lead: lead * scale, scale, widths, heavy: bold || weight >= 600 };
+  bitmapCache.set(key, r);
+  return r;
+}
+// Outline stand-ins the glyphs are drawn with; every word is brought to its
+// table width (drawTextBox), so only the look depends on the face.
+const BITMAP_STANDIN = {
+  'ms sans serif': SANS, 'small fonts': SANS, system: 'Arial, "Liberation Sans", Helvetica, "DejaVu Sans", sans-serif',
+  courier: MONO, fixedsys: '"Fixedsys Excelsior", "Courier New", "Liberation Mono", monospace',
+};
+// CSS font of a bitmap face for an HTML control (widgets.js): the size GDI
+// picks as line height, drawn with the stand-in. HTML cannot bring every
+// word to its table width like drawTextBox does; a fixed-pitch face gets
+// the stand-in size whose columns are as wide as the original's instead
+// (Courier New and its metric twins advance 0.6 em).
+export function bitmapCssFont(bm, italic = false) {
+  const fixed = bm.widths.every((w) => w === bm.widths[0]);
+  const px = fixed ? Math.round(bm.widths[0] / 0.6 * 100) / 100 : bm.cell - bm.lead;
+  return `${italic ? 'italic ' : ''}${bm.heavy ? 'bold ' : ''}${px}px/${bm.cell}px ${fixed ? MONO : BITMAP_STANDIN[bm.family] || SANS}`;
+}
 
 // LOGFONT -> { css, size, lineHeight, underline, face, bold, italic, system }.
 // A negative height is the character (em) height in pixels, a positive one
@@ -197,8 +266,20 @@ export function fontSpec(game, handle, override = null) {
     if (override.italic != null) italic = !!override.italic;
     if (override.underline != null) underline = !!override.underline;
   }
-  if (override?.face ? isSystemFace(face) : (noEntry || isSystemFace(face))) {
+  // LOGFONT height as the bitmap faces need it (they tell cell height from
+  // character height); a size set by an action is a character height
+  const lfHeight = override?.size > 0 ? -override.size : lf.height || -13;
+  const stock = !override?.face && noEntry;
+  if (stock || (isSystemFace(face) && bitmapFont(face, lfHeight).scale === 1)) {
     return { css: SYSTEM_FONT.css, size: SYSTEM_FONT.size, lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, underline, face: 'System', bold: true, italic: false, system: true };
+  }
+  const bm = bitmapFont(face, lfHeight, bold);
+  if (bm) {
+    // `size`: the character height asked for (gdiCharWidths finds the same
+    // table again from it); the stand-in is drawn at the table's own
+    const px = bm.cell - bm.lead;
+    const css = `${italic ? 'italic ' : ''}${bm.heavy ? 'bold ' : ''}${px}px ${BITMAP_STANDIN[bm.family] || SANS}`;
+    return { css, size: lfHeight < 0 ? -lfHeight : px, lineHeight: bm.cell, underline, face: String(face).trim(), bold, italic, system: false, bitmap: bm };
   }
   size = Math.max(1, Math.round(size));
   face = String(face || '').trim() || 'Arial';
@@ -258,10 +339,13 @@ export function coreFontCell(face, size, bold = false, italic = false) {
 // sizes). Above the table the rounded linear advance is used; measured, GDI
 // differs from it there by 1-2 px for single characters only.
 // Returns an Int16Array indexed by gdiCharIndex(), or null (no table: the
-// browser measures). "Courier" is a bitmap face on Windows, not Courier New.
+// browser measures). "Courier" is a bitmap face on Windows, not Courier New;
+// it and the other bitmap faces have their own tables (bitmapFont).
 const gdiCache = new Map();
 const gdiSizes = new WeakMap(); // table of a font file -> sequence per pixel size
 export function gdiCharWidths(face, size, bold = false, italic = false) {
+  const bm = bitmapFont(face, -Math.round(size), bold);
+  if (bm) return bm.widths;
   const f = String(face || '').trim().toLowerCase();
   const fam = f === 'courier' ? f : (CORE_ALIAS[f] || f);
   const d = CORE_FONT_WIDTHS[fam];
@@ -343,6 +427,7 @@ export function isSubstituteFont(face) {
 // line top, the baseline lies tmAscent below it, lines step by tmHeight =
 // tmAscent + tmDescent (no external leading; measured on the original).
 // Result: { lineHeight, base, descent, exact, stretch }.
+//  - bitmap faces (bitmapFont): cell and ascent of the size GDI picks;
 //  - core faces: the Windows values from the table, the same in every
 //    browser (their own font metrics differ: Chrome and Firefox round and
 //    pick the tables differently, and neither knows VDMX);
@@ -362,7 +447,8 @@ export function textCell(ctx, spec) {
   ctx.textBaseline = 'alphabetic';
   let cache = cellCache.get(ctx);
   if (!cache) cellCache.set(ctx, cache = new Map());
-  let cell = cache.get(spec.css);
+  // (a bitmap face: nothing to measure, and its stand-in css is not unique)
+  let cell = spec.bitmap ? measureCell(ctx, spec) : cache.get(spec.css);
   if (!cell) {
     cell = measureCell(ctx, spec);
     if (cache.size > 400) cache.clear();
@@ -379,6 +465,10 @@ function measureCell(ctx, spec) {
     let stretch = w > 0 ? gdiTextWidth(systemCharWidths(), SYSTEM_FONT.probe) / w : 1;
     if (Math.abs(stretch - 1) < 0.03) stretch = 1; // Arial Bold or a metric compatible face
     return { lineHeight: SYSTEM_FONT.ascent + SYSTEM_FONT.descent, base: SYSTEM_FONT.ascent, descent: SYSTEM_FONT.descent, exact: true, stretch };
+  }
+  if (spec.bitmap) {
+    const b = spec.bitmap;
+    return b.cellInfo || (b.cellInfo = { lineHeight: b.cell, base: b.ascent, descent: b.descent, exact: true, stretch: 1, bitmap: true });
   }
   const exact = !isSubstituteFont(spec.face) || fontInstalled(ctx, spec.face);
   const core = coreFontCell(spec.face, spec.size, spec.bold, spec.italic);
@@ -399,10 +489,14 @@ function measureCell(ctx, spec) {
 // paragraph counts without trailing spaces. A single word wider than the
 // box is not split, it stays on its own line (and is cut off at the box
 // edges). The box ends such a line by itself, so an explicit line break
-// right after it starts one more line: an empty line follows (South Park
-// Gold frame 1, 63 px boxes: "Damien's" 71 px | "" | "Wrath" and "Scuzzle-"
-// 68 px | "" | "Kong", but "Turkey" 54 px | "Terror"). `width(s)`: text
-// width in px.
+// right after it starts one more line: an empty line follows. Measured on
+// copies of two games with nothing but a font height changed: South Park
+// Pro-Racing frame 1, "Acellerate|Brake|..." centred in 306 px - Comic Sans
+// 62 px: "Acellerate" 304 px, "Brake" on line 2; 63 px: 310 px, cut off on
+// both sides, line 2 empty, "Brake" on line 3; South Park Shoot frame 1,
+// "SOUTH|PARK" in 530 px - Times New Roman bold italic 156 px (529 px) keeps
+// "PARK" on line 2, 157 px (531 px) pushes it down. `width(s)`: text width
+// in px.
 export function wrapLines(width, text, maxWidth) {
   const out = [];
   const raws = String(text).split(/\r\n|\r|\n/);
@@ -486,7 +580,8 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
   // where centred and right aligned lines start
   // (System font: its own table, whatever face stands in for the glyphs)
   const gdi = spec.system ? systemCharWidths()
-    : cell.exact && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
+    : spec.bitmap ? spec.bitmap.widths
+      : cell.exact && stretch === 1 ? gdiCharWidths(spec.face, spec.size, spec.bold, spec.italic) : null;
   const other = (ch) => Math.round(ctx.measureText(ch).width);
   const width = gdi ? (s) => gdiTextWidth(gdi, s, other) : (s) => ctx.measureText(s).width * stretch;
   const substitute = clip && !cell.exact;
@@ -499,6 +594,17 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
     // each word (with the spaces after it) at its GDI offset in the line:
     // the browser's own advances would drift away from the original's
     if (gdi) layout.rows = layout.lines.map((line) => gdiRow(width, line));
+    // bitmap face: the stand-in's glyphs have other widths, every word is
+    // stretched to the width the table gives it
+    if (spec.bitmap) {
+      for (const row of layout.rows) {
+        for (const seg of row.segs) {
+          const word = seg.t.trimEnd();
+          const drawn = word ? ctx.measureText(word).width : 0;
+          seg.k = drawn > 0 ? Math.max(0.5, Math.min(2, width(word) / drawn)) : 1;
+        }
+      }
+    }
     if (cacheKey) layoutCache.set(cacheKey, layout);
   }
   const { lines } = layout;
@@ -540,10 +646,11 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
         if (!pass) ctx.fillStyle = 'rgba(0,0,0,0.6)';
         for (const seg of row.segs) {
           const sx = lx + seg.dx + 1 - pass;
-          if (stretch === 1) { ctx.fillText(seg.t, sx, ly + 1 - pass); continue; }
+          const k = seg.k || stretch;
+          if (k === 1) { ctx.fillText(seg.t, sx, ly + 1 - pass); continue; }
           ctx.save(); // stand-in of another width: each word stretched into its place
           ctx.translate(sx, 0);
-          ctx.scale(stretch, 1);
+          ctx.scale(k, 1);
           ctx.fillText(seg.t, 0, ly + 1 - pass);
           ctx.restore();
         }

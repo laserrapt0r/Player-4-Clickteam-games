@@ -37,8 +37,14 @@ export class Race extends MovementPlayer {
     this.deceleration = this.getAccelerator(value);
   }
 
+  // Like the eight-direction movement, the original moves with the whole
+  // part of the speed. Measured from the blits of the original under Wine
+  // (South Park Pro-Racing, acceleration 31 = 1.3125 per tick): the steps
+  // per tick while speeding up are 0 0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3 3 3 3 3
+  // 4 3 4 4 5 4 4 5 5 5 5 6 5 6 6 = floor of the sum of floor(1.3125 n) / 8,
+  // forward and in reverse (36 ticks each, exact).
   speedChanged() {
-    this.pixelPerMove = this.getPixels(this.speed);
+    this.pixelPerMove = this.getPixels(Math.floor(this.speed));
   }
 
   getMove() { return this.pixelPerMove * this.multiplier; }

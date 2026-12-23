@@ -1,0 +1,16 @@
+{
+ "match": "tgf-quikhtml",
+ "comment": "QuickHtml, mehrzeiliges Textfeld in Fixedsys -8: 80 Spalten sind wie im Original 640 px breit – im Feld selbst gemessen (Schrift samt Zeichenabstand), in Chrome und Firefox. Die Browser setzen die Ersatzschrift verschieden breit (Chrome 7,998 px je Zeichen, Firefox 7,8 px), den Rest gleicht widgets.js setFont über den Zeichenabstand aus.",
+ "duration": 5,
+ "steps": [
+  {
+   "t": 3,
+   "probe": "feld"
+  }
+ ],
+ "expect": {
+  "js": [
+   "(() => { const el = document.querySelector('textarea.knp-edit'), cs = getComputedStyle(el); const sp = document.createElement('span'); sp.style.cssText = 'position:absolute;left:0;top:0;white-space:pre;visibility:hidden'; sp.style.font = el.style.font; sp.style.letterSpacing = cs.letterSpacing; sp.textContent = '0'.repeat(80); document.body.append(sp); const w = sp.getBoundingClientRect().width; sp.remove(); if (Math.abs(w - 640) > 0.5) throw new Error('80 Spalten = ' + w + ' px, Zeichenabstand ' + cs.letterSpacing); return cs.lineHeight === '15px'; })()"
+  ]
+ }
+}

@@ -110,6 +110,21 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   Feld (und in Listen/Meldungsfenster) erreichen das Spiel nicht. Knöpfe
   (Text, Kontrollkästchen, Optionsfelder, Bildknöpfe mit den Bildern aus der
   Bildbank) sind nur Anzeige; ihre Klicks wertet weiter der Interpreter aus.
+  Schrift (`cssFont` in `widgets.js`): der LOGFONT-Name endet am ersten
+  Nullbyte (die Knöpfe lesen das ganze 32-Byte-Feld; vorher fiel „SYSTEM“
+  dadurch auf 8 px mager zurück). Die Windows-Bitmapschriften kommen in der
+  Größe, die GDI wählt (`bitmapFont`, Tabelle `BITMAP_FONTS`): Zellenhöhe als
+  Zeilenhöhe, gezeichnet mit der Ersatzschrift; bei fester Breite (Fixedsys,
+  Courier) ist die Ersatzschrift so groß, dass ihre Spalten 8 px breit sind.
+  Am Original gemessen: ucp Frame 2 – Knöpfe und Dateiliste mit „SYSTEM“,
+  Höhe 8, zeigen die fette Systemschrift (Zelle 16 px; „Exit“ 25 px breit,
+  waagrecht und senkrecht mittig im 64×32-Knopf; Listenzeilen 16 px
+  auseinander, die erste direkt unter dem Rahmen), dem Augenschein nach
+  ebenso der Knopf in vam;
+  QuickHtml – Eingabefeld mit Fixedsys −8: Zeilen 15 px auseinander, Spalten
+  8 px (ein Tabulator = 64 px). MS Sans Serif, Small Fonts und Courier sind
+  in Steuerelementen nicht eigens gemessen (im Korpus nur in zwei nicht
+  direkt erreichbaren Frames); sie folgen derselben Tabelle wie die Texte.
 - **kcpop** (Meldungsfenster, ohne Referenz aus dem Korpus erschlossen):
   20 Aktionen = 4 Knopfsätze (OK, OK/Abbrechen, Ja/Nein, Ja/Nein/Abbrechen)
   × 5 Symbole, Bedingungen „OK/Abbrechen/Ja/Nein geklickt“ (bis zum nächsten
@@ -149,6 +164,15 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   2000/2002 (Speichern/Laden) ab, seine Vorlage enthält sie aber nicht und
   das Spiel blendet die Leiste aus – diese Ereignisse waren schon im
   Original tot.
+- **Standardmenü von TGF/CnC**: Hat das Spiel kein eigenes Menü (Segment 09
+  leer), zeigt die Laufzeit ihre eigene Vorlage – die MENU-Ressource 350
+  der Laufzeit-EXE. Fehlt der EXE diese Ressource, gibt es trotz gesetztem
+  Kopf-Flag keine Leiste (The Pyro Guy, Legends of the Darkstone). Belegt am
+  Original unter Wine: South Park Master Mind zeigt die Leiste nicht mehr,
+  sobald die Ressource umbenannt ist; Wont2 (eigenes Menü, keine Ressource)
+  zeigt sie. `format/menu.js` `exeHasMenuResource`, `runtime/menubar.js`
+  `runtimeWithoutMenu`; die Regel greift nur, wenn die EXE neben dem Spiel
+  geladen wurde (sonst bleibt es bei der Standardleiste).
 - **Unteranwendungen** (`src/runtime/subapp.js`, Objekttyp 9): Click &
   Create/MMF 1.x speichern einen .ccn-Pfad vom Rechner des Autors
   (`C:\IMSI\…\data.ccn`, `Z:\cart.ccn`); er wird im virtuellen Dateisystem
@@ -169,6 +193,56 @@ Anaconda `mmfparser/player/extensions/*.py`, alte Daten in
   den Parametern von TGF/CnC-Erweiterungsausdrücken, Erweiterungsobjekte
   mit eigener Bewegung, Datenreste hinter TGF-Ereignislisten (Bedingungen
   an Backdrops) werden verworfen.
+
+### Frame-Übergänge (`src/runtime/transitions.js`)
+
+Alle Regeln sind am Original unter Wine gemessen (Bildfolgen, Zeichen- und
+Tonprotokoll); die Messwerte stehen im Kopf von `transitions.js`, die
+Prüfregeln in `test/oldformat.test.mjs`, Szenarien `twig-einblenden`,
+`ucp-ausblenden`, `rtdemo-band-mosa`, `marcello-life-vorspann`. Im Korpus
+haben nur ältere Produkte Übergänge (Fusion 2.x: keiner).
+
+- **The Games Factory / Click & Create**: ein Übergang ist ein kleines
+  Programm im Frame – Ereigniszeilen mit Gruppen-Flag 0x20 (Einblenden)
+  bzw. 0x40 (Ausblenden) samt eigenen Objekten (`format/tgf.js`
+  `splitTransition` → `frame.transitionIn/transitionOut`). Beim Einblenden
+  bleibt das letzte Bild des alten Frames stehen; das Programm läuft im
+  Spieltakt mit den normalen Bewegungen, und je Tick erscheint das Bild des
+  neuen Frames in den Rechtecken, die die (nie gezeichneten) Objekte
+  überstrichen haben. Die Startereignisse des Frames laufen davor und nach
+  dem Übergang erneut – der Frame beginnt dann von vorn. Ausblend-Programme
+  werden gelesen, aber nicht gespielt (nicht messbar: alle vier Spiele mit
+  solchen Programmen haben eine 16-Bit-Laufzeit, deren CNCS.DLL unter Wine
+  mit „Hook problem…“ abbricht; fremde 32-Bit-Laufzeiten lehnen die Dateien
+  ab).
+- **Multimedia Fusion 1.x**: Frame-Chunks 0x333B/0x333C nennen einen Effekt
+  des Moduls `CCTrans.dll` mit Dauer in ms (`frame.fadeIn/fadeOut`). Die Uhr
+  des Frames startet nach dem Einblenden, beim Ausblenden steht der Frame;
+  das Einblenden des nächsten folgt unmittelbar. Formen (640×480):
+  - `FADE`: Helligkeit gleichmäßig von/zu der Farbe.
+  - `ZOOM`: ein: das neue Bild wächst gleichmäßig aus der Mitte; aus: das
+    alte schrumpft gleichmäßig zur Mitte.
+  - `BAND` (Parameter n, aus): n senkrechte Bänder füllen sich gleichzeitig
+    von ihrer linken Kante.
+  - `MOSA` (Parameter Kästchengröße in %, ein): Kästchen in fester
+    Reihenfolge – die des `rand()` der C-Laufzeit ab Startwert 1
+    (Spalte = rand·Spalten >> 15, Zeile ebenso); ist das Kästchen schon
+    gezeigt, das erste freie ab seinem Byte im Bitfeld aller Kästchen,
+    vorwärts mit Umlauf. Anzahl = Anteil der Zeit. Mit zehn Aufnahmen
+    Kästchen für Kästchen bestätigt (`mosaicOrder`).
+  - `ZIGZ` (Kästchengröße in %, Ecke 0, Richtung 0; ein und aus): ganze
+    Kästchen zeilenweise von oben links, jede zweite Zeile rückwärts.
+  - `DOOR` (Richtung 0; ein und aus): Streifen um die senkrechte
+    Mittellinie, der gleichmäßig zu beiden Rändern wächst.
+  - Kästchengröße aus dem Prozentwert: (⌊B·p/100⌋ + ⌊H·p/100⌋) / 2
+    (1 % → 5 px, 15 % → 84 px).
+  - **Ungemessene Näherung** (einfache Überblendung über die gespeicherte
+    Dauer): `BAND` ein, `MOSA` aus, `ZIGZ`/`DOOR` mit anderer Ecke oder
+    Richtung und jeder weitere Effekt des Moduls. Nicht erklärt: bei UCP
+    (FADE aus, 970 ms) stoppt das Original das Abdunkeln nach 0,6 s bei
+    40 %.
+- Steuerelemente (`widgets.js`) werden vom Ausblenden nicht erfasst;
+  Unteranwendungen spielen keine Übergänge.
 
 ### Erweiterungen der Anwendungsprogramme (`src/runtime/ext-apps.js`)
 
@@ -314,17 +388,32 @@ Kernschriften (`tools/wine`, `drawTextBox`/`textCell`/`wrapLines` in
   (Zelle 13 + 3 px). Breiten aus `SYSTEM_FONT_WIDTHS` (Wines Nachbau
   `vgasys.fon` der Windows-Schrift; „Click on Kenny To Take Care Of“ =
   203 px), gezeichnet mit Arial fett 13 px, bei abweichendem Ersatz auf diese
-  Breite gestreckt. Die Einzelbreiten sind nicht an echtem Windows gemessen.
-  Ein Wine ohne das Paket `fonts-wine` ersetzt die Systemschrift durch eine
-  gestreckte Arial fett (252 px) und taugt dafür nicht als Referenz; die
-  Dockerfiles unter `tools/wine` installieren das Paket deshalb.
+  Breite gestreckt. Am Original unter Wine mit geladener Systemschrift
+  nachgemessen (South Park Gold, Shoot und Ultra, je Frame 1, zusammen zehn
+  Texte): Zeilenbreiten, Umbruch, 16 px Zeilenabstand und Zeilenanfang
+  (zentriert: abgerundete halbe Restbreite) stimmen auf den Pixel, z. B.
+  „Damien's“ 62 px in der 63-px-Box ohne Leerzeile, „Click to Begin, or
+  press Q to Quit“ 211 px in einer Zeile, „Mr. Hanky Saves Christmas“ in vier
+  Zeilen. Die Einzelbreiten sind nicht an echtem Windows gemessen. Die
+  Wine-Images luden die Bitmapschriften anfangs trotz `fonts-wine` nicht
+  (falscher Ordner, siehe `tools/wine/Dockerfile`) und ersetzten „System“
+  durch eine gestreckte Arial fett (252 statt 203 px); Messungen an
+  Systemschrift-Bildern aus dieser Zeit gelten nicht.
 - Zeichenbreiten für Umbruch und Zeilenlage: GDI-Breiten aller Schnitte der
   Kernschriften für 4–300 px (`tools/fontmetrics.py`), darüber linear
   gerundet; gegen `GetCharWidth32` unter Wine (Interpreter 35) geprüft, 40
   Einzelzeichen von rund 2 Millionen weichen ab.
 - Ein Wort, das breiter ist als die Box, direkt vor einem festen Umbruch:
-  danach folgt eine Leerzeile (South Park Gold Frame 1, vier Stellen; dort
-  auch der zweite Beleg für den beidseitigen horizontalen Beschnitt).
+  danach folgt eine Leerzeile (die Box beendet die Zeile schon selbst, der
+  feste Umbruch beginnt noch eine). Gemessen an Kopien zweier Spiele, in
+  denen nur eine Schrifthöhe geändert ist: South Park Pro-Racing Frame 1,
+  „Acellerate|Brake|Turn left|Turn right“ zentriert in 306 px – mit Comic
+  Sans MS 62 px („Acellerate“ 304 px) steht „Brake“ in Zeile 2, mit 63 px
+  (310 px, beidseitig an der Box beschnitten) bleibt Zeile 2 leer und „Brake“
+  steht in Zeile 3; South Park Shoot Frame 1, „SOUTH|PARK“ in 530 px – Times
+  New Roman fett kursiv 156 px (529 px): „PARK“ in Zeile 2, 157 px (531 px):
+  „PARK“ nach unten aus dem Fenster geschoben. (Der frühere Beleg South Park
+  Gold entfällt: mit der echten Systemschrift passen dort alle Wörter.)
 - **Entscheidung zu Ersatzschriften:** Ist die verlangte Schrift verfügbar –
   installiert (`fontInstalled`: Breitenvergleich gegen zwei generische
   Familien) oder mit metrisch gleichem Ersatz (Liberation für Arial/Times/
@@ -348,12 +437,29 @@ Frame liegendes Frage-Objekt stellt sich beim Framestart selbst, wenn es
 „sichtbar beim Start“ ist (newFlags Bit 3; AWESOME-O Frame 1), sonst erst
 durch die Aktion „Frage stellen“ (Tic-Tac-Cartman). Für TGF/Click-&-Create-
 Dateien gilt das noch nicht, weil deren Parser das Flag nicht liest (Memories
-of Bagman hat es gelöscht). Kasten wie im Original (gemessen an
-Tic-Tac-Cartman, AWESOME-O, South Park Ultra; tq/ta = Zeilenhöhe von Frage
-und Antworten): Fragezeile 3/2·tq mit Rille darunter, Knöpfe 3/2·ta hoch und
-ein Viertel davon auseinander, mindestens 64 (+ 8) breit, Seitenrand
-2 × Abstand + 6; Breite = Fragetext + Fragezeilenhöhe + 14 bzw. was die Knöpfe
-brauchen; linke obere Ecke = Position der Aktion bzw. des Objekts.
+of Bagman hat es gelöscht). Kasten wie im Original, unter Wine mit den
+echten Schriften gemessen (South Park Ultra Frames 2, 58, 64 und AWESOME-O in
+Systemschrift; Tic-Tac-Cartman mit Arial 21/27 px und 13 Kopien mit anderen
+Schrifthöhen, Antworten 4–48 px, Frage 4–21 px – der Player trifft alle 18
+Kästen auf den Pixel). Mit tq/ta = Zeilenhöhe von Frage und Antworten und
+X = Breite des Buchstabens „X“ in der Antwortschrift (genau den misst das
+Original):
+
+- Fragezeile 3/2·tq hoch mit Rille darunter, Knöpfe 3/2·ta hoch (1 px
+  weniger gezeichnet) und ein Viertel davon auseinander (mindestens 2).
+- Randeinheit m = 3 · (X/2 abgerundet + 1): Systemschrift (X = 9) 15, Arial
+  27 px (X = 17) 27, Arial 16 px 18, Arial 40 px 42. Ein Knopf ist so breit
+  wie der breiteste Antworttext + 2 m, mindestens 64 (1 px weniger
+  gezeichnet); links davon m + 1, rechts m.
+- Breite = Knopf + 2 m, oder – wenn das mehr ist – Fragetext + 2·tq − 2; die
+  Knöpfe füllen dann die Breite bis auf die Ränder.
+- Beispiele: Ultra Frame 2 (Frage 189 px) 219×125 mit Knöpfen 188×23; Frame
+  58 (Antwort 225 px) 285×185, Knöpfe 254; AWESOME-O 94×95, Knöpfe 63;
+  Tic-Tac-Cartman (Frage 258 px) 304×173, Knöpfe 249×47, Ränder 28/27.
+- Linke obere Ecke = Position der Aktion bzw. des Objekts.
+
+Die früheren Maße (Rand aus dem Knopfabstand, Mindestbreite 64 + 8,
+AWESOME-O 109 breit) stammten aus Wine-Bildern mit falscher Systemschrift.
 
 **Maus auf Objekt** („Klick auf Objekt“, „Mauszeiger über Objekt“) ist
 pixelgenau wie im Original (Cartman Goes Hunting): es zählt die feine
@@ -557,6 +663,19 @@ Player-Fehler sind: mit Menüleiste ist der Client-Bereich 1 px zu niedrig
 Arial-ähnliche. CnC/TGF-Programme ohne beiliegende `CNCS32.dll`/`Cncs232.dll`
 starten erst, wenn man die DLL aus einem Nachbarordner dazulegt.
 
+Varianten eines Fusion-Spiels für Messreihen (so entstanden Leerzeilen-Regel
+und Fragekasten-Maße) schreibt `tools/wine/fusion-variante.mjs <quelle.exe>
+<ziel.exe> f:<altehöhe>:<neuehöhe>`: In der Schriftbank (Chunk 0x6667) lässt sich die
+LOGFONT-Höhe eines Eintrags ändern; der zlib-Block (12 Bytes Kopf + LOGFONT)
+wurde dabei gleich lang neu gepackt, anderes ist nicht versucht. Änderungen
+vor dem Chunk „Protection“ (0x2242) – Objekte, Frames – nimmt die Laufzeit
+nicht hin: schon ein anders gepackter, inhaltsgleicher Objekt-Chunk lässt das
+Programm ohne Fenster enden (vermutlich eine Prüfsumme in diesem Chunk, das
+Verfahren ist unbekannt); Texte lassen sich so also nicht austauschen. Welche
+Zeichenketten das Original ausmisst, zeigt `KNP_WINEDEBUG=+font`
+(`GetTextExtentExPointW … returning BxH` in `wine-debug.log`, ~1,5 MB je
+Lauf).
+
 #### 16-Bit-Originale (Klik & Play)
 
 `tools/wine/knp16/` startet die originalen K&P-Spiele (`.gam` mit `KNPG.DLL`
@@ -727,14 +846,50 @@ farbig, Firefox headless in Graustufen) fallen so heraus, verschobener, anders
 umbrochener oder abgeschnittener Text nicht.
 
 Was nach dem Vergleich bleibt und nicht am Player liegt: Schriftkanten und
-Hinting (einzelne Pixel, Text bis 1 px höher oder tiefer), die Lage eines
-Fensters mit ungerader Breite (halbe Pixel runden die Browser verschieden),
-und die Bildlaufleisten der Listen und Eingabefelder: die Windows-Leisten
-entstehen über `::-webkit-scrollbar`, das Firefox nicht kennt – dort
-erscheinen die Leisten des Systems (unter Linux meist aufliegend, ohne die
-16 px Platz). Was am Player lag, steht im Kommentar an der Stelle
+Hinting (einzelne Pixel, Text bis 1 px höher oder tiefer) und die Lage eines
+Fensters mit ungerader Breite (halbe Pixel runden die Browser verschieden).
+Was am Player lag, steht im Kommentar an der Stelle
 (`widgets.js`: Kantenfarben statt `inset`/`outset`, feste Zeilenhöhe in
 `cssFont`).
+
+Rollbalken (Stand nach dem vollen Vergleich aller 303 ladbaren Spiele): Die
+Balken der Listen,
+Eingabefelder und Combo-Listen sind eigene Elemente (`widgets.js`
+`ScrollBars`), in Chrome und Firefox dieselben – 16 px, Pfeilknöpfe, Spur im
+Raster, Schieber so lang wie der sichtbare Anteil (Länge und Lage nach der
+Rechnung, mit der Chrome einen Balken auslegt; mindestens 8 px). Das rollende
+Element behält sein eigenes Rollen (Mausrad, Tasten, Textmarke,
+`scrollIntoView`), seine Browser-Balken sind aus (`scrollbar-width: none`).
+Platz für einen Balken ist ein um 16 px breiterer, durchsichtiger Rand des
+Elements: `clientWidth`/`clientHeight` sind dieselben wie mit einem echten
+Balken, und nichts liegt je unter dem Balken. Ein Kasten direkt hinter dem
+Element im DOM, auf demselben Rechteck und für die Maus durchlässig, zeichnet
+den Rahmen des Elements (ein breiter Rand hätte schräge Ecken) und trägt die
+Balken: Ziehen des Schiebers, Pfeil = eine Zeile (waagerecht eine
+Zeichenbreite), Spur = eine Seite weniger eine Zeile, gehalten nach 400 ms
+alle 50 ms; ein Klick auf den Balken nimmt dem Feld weder den Fokus noch
+erreicht er das Spiel. Art `scroll` (Stil-Flag des Objekts): Balken immer da,
+ohne Schieber, solange alles passt; `auto` (Klappliste der Combo-Box): nur,
+wenn es etwas zu rollen gibt. Prüfungen in beiden Browsern:
+`tools/scenarios/nepro-rollbalken-schieber.json` und
+`nepro-frameeditor-liste-rollen.json` (Maße, Schieberlage nach Pfeil, Spur,
+Ziehen, Ende; Klappliste) und der Abschnitt „Rollbalken“ von
+`tools/ui-check.sh` (echte Maus: Ziehen, gehaltener Pfeil, Mausrad über Feld
+und Balken, Bild-ab, bei gebrochener Skalierung). Aus demselben Vergleich:
+`fitCanvas` legt die Canvas-Ecke auf ganze Pixel (bei ungeradem Rest saß der
+Canvas auf einem halben Pixel; Chrome rundet `offsetTop` auf, Firefox ab,
+Menüleiste und Steuerelemente lagen 1 px auseinander), das Meldungsfenster
+sitzt auf ganzen Pixeln mit festen Zeilenhöhen, und `setFont` gleicht bei
+Bitmapschriften fester Breite die Spalte über den Zeichenabstand an (Fixedsys
+8 px: Chrome setzt die Ersatzschrift 7,998 px breit, Firefox 7,8 px). Was
+bleibt, ist Schrift: Kanten und Lage einzelner Glyphen (im Canvas, in der
+Menüleiste und in Steuerelementen, Text bis 1 px höher oder tiefer; ein
+skalierter Canvas vergrößert das im Seitenbild) und Schriften mit nur einem
+Schnitt, die fett oder kursiv verlangt werden (Impact, Arial Black): die
+Browser bilden den fehlenden Schnitt verschieden nach, die Zeile ist in
+Firefox breiter als in Chrome – beheben ließe sich das nur beim
+Zeichnen des Textes (`render.js`: solche Schnitte selbst nachbilden, Zeichen
+für Zeichen an die GDI-Breite setzen).
 
 ## Referenzen
 
