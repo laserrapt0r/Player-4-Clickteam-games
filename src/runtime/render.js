@@ -93,7 +93,7 @@ export function windowSize(game, frame) {
   };
 }
 
-function beginFrame(ctx, game, frame, view) {
+function beginFrame(ctx, game, frame, view, colour = null) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
@@ -103,7 +103,7 @@ function beginFrame(ctx, game, frame, view) {
     ctx.fillStyle = rgb(game?.header?.borderColor, '#000');
     ctx.fillRect(0, 0, view.width, view.height);
   }
-  const bg = frame.background || { r: 255, g: 255, b: 255 };
+  const bg = colour || frame.background || { r: 255, g: 255, b: 255 };
   ctx.fillStyle = rgb(bg);
   ctx.fillRect(view.offX, view.offY, fw, fh);
   ctx.save();
@@ -1150,7 +1150,7 @@ export function renderRuntime(rt) {
   rt.scrollX = view.scrollX;
   rt.scrollY = view.scrollY;
   const ctx = rt.ctx;
-  beginFrame(ctx, rt.game, fs.frame, view);
+  beginFrame(ctx, rt.game, fs.frame, view, fs.backgroundColor);
   try {
     const layers = fs.frame.layers || [];
     if (layers.length > 1) {

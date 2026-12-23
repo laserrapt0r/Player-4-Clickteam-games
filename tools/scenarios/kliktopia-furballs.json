@@ -1,0 +1,38 @@
+{
+ "dir": "MMF1-furballs",
+ "comment": "Kliktopia, MMF 1.x, Plattform über einen Kollisionskörper ('Active'), dem die Figur folgt: nach rechts und wieder zurück.",
+ "frame": 10,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 5,
+ "steps": [
+  {
+   "t": 1.4,
+   "assert": "[['Active', 80, 716]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 1.5,
+   "key": "Right",
+   "hold": 0.5
+  },
+  {
+   "t": 2.4,
+   "assert": "[['Active', 210, 716]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 3,
+   "key": "Left",
+   "hold": 0.5
+  },
+  {
+   "t": 3.55,
+   "assert": "[['Active', 80, 716]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   9
+  ],
+  "running": true
+ }
+}

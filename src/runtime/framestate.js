@@ -108,6 +108,12 @@ export class FrameState {
     else if (ext && instance.extDef && (item.properties?.movements?.[0]?.type ?? 0) !== 0) {
       instance.movementEnabled = true;
       this.rt.attachMovement(instance);
+    // Fusion 2: texts, counters … can have a movement as well (Lobotector:
+    // the lines of the menu glide in from above)
+    } else if (!this.rt.game?.isOld && item.objectType > OBJ.ACTIVE && item.objectType < 32
+        && (item.properties?.movements?.[0]?.type ?? 0) !== 0) {
+      instance.movementEnabled = true;
+      this.rt.attachMovement(instance);
     }
     return instance;
   }

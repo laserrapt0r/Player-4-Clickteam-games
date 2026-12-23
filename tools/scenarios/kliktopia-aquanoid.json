@@ -1,0 +1,19 @@
+{
+ "dir": "TGF-Aquanoid_2__Fadex",
+ "comment": "Kliktopia, The Games Factory: Laden und Vorspann.",
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 5,
+ "steps": [
+  {
+   "t": 4,
+   "probe": "end"
+  }
+ ],
+ "expect": {
+  "frames": [
+   1
+  ],
+  "running": true
+ }
+}

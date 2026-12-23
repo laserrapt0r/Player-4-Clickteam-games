@@ -11,6 +11,7 @@ import { EightDirections } from './eightdirections.js';
 import { Ball } from './ball.js';
 import { Path } from './path.js';
 import { Platform } from './platform.js';
+import { MOVEMENT_MODULES } from './extension.js';
 
 export {
   MovementPlayer, ACCELERATORS, getDirection, getDirections, makeDirection,
@@ -38,6 +39,9 @@ const REGISTRY = {
 export function createMovement(rt, instance, movementDef) {
   if (!movementDef) return null;
   let MovementClass = REGISTRY[movementDef.type];
+  if (movementDef.type === MOVEMENT_TYPE.EXTENSION) {
+    MovementClass = MOVEMENT_MODULES[movementDef.data?.name?.toLowerCase()];
+  }
   if (!MovementClass) {
     const typeName = MOVEMENT_TYPE_NAMES[movementDef.type] ?? `Type${movementDef.type}`;
     const extName = movementDef.data?.name;

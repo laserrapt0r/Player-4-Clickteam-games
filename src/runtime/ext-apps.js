@@ -95,15 +95,18 @@ const clampVol = (v) => Math.max(0, Math.min(100, int(v)));
 // Start ab und beendet nach 8 s, wenn die Bedingung gilt; Frame 2 startet
 // die vier Eckvideos neu, sobald sie gilt). EDITDATA: u32 0, u32 1,
 // u16 0, i16 Breite, i16 Höhe, Laufwerk und Pfad (":" + "\e3dmov\E3D1.avi";
-// die Datei liegt im Installer unter e3dmov\).
+// die Datei liegt im Installer unter e3dmov\); MMF 1.x: u32 0, Breite, Höhe,
+// u16 Optionen, Pfad in einem Stück.
 // AVI mit Cinepak (avi.js) wird im Player selbst dekodiert und auf die
 // Objektgröße gezeichnet; andere Codecs/fehlende Dateien werden übersprungen
 // (Protokoll), das Video gilt dann sofort als beendet.
 const KcVfw = {
-  create(inst, r) {
+  create(inst, r, rt) {
     const s = { file: '', width: 0, height: 0, playing: false, frame: 0, video: null, tried: false, skipped: false, plays: 0 };
     try {
-      r.skip(10); s.width = r.i16(); s.height = r.i16();
+      const early = rt.game.isOld === 'tgf' || rt.game.isOld === 'cnc';
+      r.skip(early ? 10 : 4); s.width = r.i16(); s.height = r.i16();
+      if (!early) r.u16(); // Optionen
       // Laufwerk und Pfad als getrennte C-Strings (":", "\e3dmov\E3D1.avi")
       s.file = r.ascii();
       if (/^[a-z]?:$/i.test(s.file) && r.remaining() > 0) s.file += r.ascii();
@@ -111,12 +114,15 @@ const KcVfw = {
     inst.ext = s;
     inst.x2 = inst.x1 + s.width;
     inst.y2 = inst.y1 + s.height;
+    // MMF 1.x: starts by itself (entrancegat, Macabre and JonnyRPG have no
+    // action for it and only wait for the end)
+    if (rt.game.isOld === 'mmf1') playVideo(rt, inst);
   },
   update(inst, rt) {
     const s = inst.ext;
     if (!s.playing || !s.video) return;
     const f = Math.floor(((rt.tickCount - s.start) * s.video.fps) / (rt.frameRate || 50));
-    if (f >= s.video.frames.length) { s.playing = false; s.frame = s.video.frames.length - 1; return; }
+    if (f >= s.video.count) { s.playing = false; s.frame = s.video.count - 1; return; }
     if (f !== s.frame) { s.frame = f; s.dirty = true; }
   },
   conditions: {
@@ -139,8 +145,8 @@ function playVideo(rt, inst) {
       try { s.video = decodeAvi(hit.data); } catch (e) { s.skipped = `${s.file}: ${e.message}`; }
     }
     if (s.skipped) rt.log?.(t('rt.videoSkipped', { reason: s.skipped }));
-    else rt.log?.(t('rt.video', { file: s.file, w: s.video.width, h: s.video.height, n: s.video.frames.length, fps: +s.video.fps.toFixed(2) }));
-    telemetry.note('video', { file: s.file, decoded: !s.skipped, frames: s.video?.frames.length ?? 0 });
+    else rt.log?.(t('rt.video', { file: s.file, w: s.video.width, h: s.video.height, n: s.video.count, fps: +s.video.fps.toFixed(2) }));
+    telemetry.note('video', { file: s.file, decoded: !s.skipped, frames: s.video?.count ?? 0 });
   }
   if (s.playing) return; // läuft schon (MCI: "play" setzt nicht zurück)
   s.plays++;
@@ -164,7 +170,7 @@ export function videoCanvas(inst) {
   }
   if (s.dirty) {
     s.dirty = false;
-    const px = s.video.frames[Math.max(0, s.frame)];
+    const px = s.video.frame(Math.max(0, s.frame));
     if (px) s.ctx2.putImageData(new ImageData(px, s.video.width, s.video.height), 0, 0);
   }
   return s.canvas;

@@ -1,0 +1,51 @@
+{
+ "dir": "MMF2-atomboy2",
+ "comment": "Kliktopia, MMF2, Plattform: 'Atom-Boy 2' läuft nach rechts und links, Strg springt, er landet an derselben Stelle.",
+ "frame": 6,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 6,
+ "steps": [
+  {
+   "t": 1.4,
+   "assert": "[['Atom-Boy 2', 48, 256]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 1.5,
+   "key": "Right",
+   "hold": 0.5
+  },
+  {
+   "t": 2.4,
+   "assert": "[['Atom-Boy 2', 113, 256]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 3,
+   "key": "Left",
+   "hold": 0.5
+  },
+  {
+   "t": 4.2,
+   "assert": "[['Atom-Boy 2', 48, 256]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 4.5,
+   "key": "Ctrl",
+   "hold": 0.5
+  },
+  {
+   "t": 4.8,
+   "assert": "[['Atom-Boy 2', 48, 171]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && i.y <= y + 25))"
+  },
+  {
+   "t": 5.6,
+   "assert": "[['Atom-Boy 2', 48, 256]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   5
+  ],
+  "running": true
+ }
+}

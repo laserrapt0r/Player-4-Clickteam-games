@@ -13,7 +13,7 @@
 // Inter-, 0x32 V1-Vektoren. Eintrag Y0..Y3 (+ U, V vorzeichenbehaftet):
 // R = Y + 2V, G = Y − U/2 − V, B = Y + 2U. Ein 4×4-Block ist entweder ein
 // V1-Eintrag (jede Helligkeit 2×2 Pixel) oder vier V4-Einträge (je 2×2).
-// Alle Werte big-endian. Unkomprimierte DIBs (BI_RGB, 24 Bit) gehen auch.
+// Alle Werte big-endian. Unkomprimierte DIBs (BI_RGB, 8 und 24 Bit) gehen auch.
 
 import { tError } from '../i18n.js';
 
@@ -49,7 +49,8 @@ export function decodeAvi(u8) {
     handler = fourcc(u8, all[i].start + 4).toLowerCase();
     const strf = all.slice(i + 1).find((c) => c.id === 'strf');
     if (strf) bih = { width: dv.getInt32(strf.start + 4, true), height: dv.getInt32(strf.start + 8, true),
-      bits: dv.getUint16(strf.start + 14, true), compression: fourcc(u8, strf.start + 16).toLowerCase() };
+      bits: dv.getUint16(strf.start + 14, true), compression: fourcc(u8, strf.start + 16).toLowerCase(),
+      palette: u8.subarray(strf.start + dv.getUint32(strf.start, true), strf.end) };
     stream = n;
     break;
   }
@@ -58,22 +59,43 @@ export function decodeAvi(u8) {
   const width = bih.width, height = Math.abs(bih.height);
   const tag = String(stream).padStart(2, '0');
   const packets = all.filter((c) => (c.id === `${tag}dc` || c.id === `${tag}db`));
-  let decode;
+  if (!packets.length) throw tError('', 'fmt.noImages');
+  let decode, restart = () => {};
   if (codec === 'cvid') {
-    const dec = new Cinepak(width, height);
+    let dec = new Cinepak(width, height);
     decode = (data) => dec.decode(data);
+    restart = () => { dec = new Cinepak(width, height); };
   } else if (codec === 'rgb' && bih.bits === 24) {
     decode = (data) => rgb24(data, width, height, bih.height > 0);
+  } else if (codec === 'rgb' && bih.bits === 8) {
+    decode = (data) => rgb8(data, width, height, bih.height > 0, bih.palette);
   } else throw tError('', 'fmt.codec', { codec: codec.trim() || '?' });
-  const frames = [];
-  let last = null;
-  for (const p of packets) {
-    const data = u8.subarray(p.start, p.end);
-    last = data.length ? decode(data) : last; // leeres Paket = Bild wiederholen
-    if (last) frames.push(last.slice());
+  // Bilder erst bei Bedarf dekodieren (ein langer Film wäre entpackt mehrere
+  // hundert MB groß): der Reihe nach, zurück nur über den Anfang. Das
+  // Ergebnis gilt bis zum nächsten Aufruf.
+  let at = -1, last = null;
+  const frame = (i) => {
+    if (i < at) { at = -1; last = null; restart(); }
+    while (at < Math.min(i, packets.length - 1)) {
+      const p = packets[++at];
+      if (p.end > p.start) last = decode(u8.subarray(p.start, p.end)); // leeres Paket = Bild wiederholen
+    }
+    return last;
+  };
+  return { width, height, fps: 1e6 / (usPerFrame || 66667), count: packets.length, frame, codec };
+}
+
+function rgb8(d, w, h, bottomUp, palette) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  const stride = (w + 3) & ~3;
+  for (let y = 0; y < h; y++) {
+    const src = (bottomUp ? h - 1 - y : y) * stride;
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4, p = d[src + x] * 4;
+      out[o] = palette[p + 2]; out[o + 1] = palette[p + 1]; out[o + 2] = palette[p]; out[o + 3] = 255;
+    }
   }
-  if (!frames.length) throw tError('', 'fmt.noImages');
-  return { width, height, fps: 1e6 / (usPerFrame || 66667), frames, codec };
+  return out;
 }
 
 function rgb24(d, w, h, bottomUp) {

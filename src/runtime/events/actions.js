@@ -7,6 +7,7 @@
 //   { executeInstance(interp, e, inst) } -- iterated over the selected
 //                                           instances of e.objectInfo
 
+import { instanceMask } from '../collision.js';
 import { ANIM } from '../instance.js';
 import { wrapInstance } from './interpreter.js';
 import { menuParam } from '../menubar.js';
@@ -699,6 +700,26 @@ export const ACTIONS = {
       };
       fs.createInstance(item, Math.round(inst.x1), Math.round(inst.y1), inst.layer);
       fs.invalidateObstacles?.();
+    },
+  },
+  SetFrameBackgroundColor: { // until the end of the frame
+    execute(interp, e) {
+      const p = e.params[0]?.value;
+      interp.rt.frameState.backgroundColor = p?.r !== undefined ? p : colorRef(interp.expr(e, 0));
+    },
+  },
+  // those at a point (layer, x, y, fine detection)
+  DeleteCreatedBackdrops: {
+    execute(interp, e) {
+      const fs = interp.rt.frameState;
+      const [layer, x, y, fine] = [0, 1, 2, 3].map((i) => Math.trunc(Number(interp.expr(e, i)) || 0));
+      for (const b of [...fs.backdrops]) {
+        if (b.item.name !== 'pasted' || (layer > 0 && (b.layer || 0) !== layer - 1)) continue;
+        if (x < b.x1 || y < b.y1 || x >= b.x2 || y >= b.y2) continue;
+        const m = fine ? instanceMask(b) : null;
+        if (!m || m.data[(y - b.y1) * m.width + (x - b.x1)]) fs.remove(b);
+      }
+      fs.invalidateObstacles();
     },
   },
   // pictures pasted into the background, of one layer (1 = lowest; 0 = all)

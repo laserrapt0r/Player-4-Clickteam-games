@@ -567,8 +567,8 @@ function readObjectCommon(r, objectType, settings) {
       counterOffset = r.i16();
     }
     common.flags = bitDict(COMMON_FLAG_NAMES, r.u16());
-    const createFlags = r.i16();
-    if (createFlags === 6) common.flags.DoNotCreateAtStart = true;
+    common.createFlags = r.i16(); // upper half of the flags; bit 1 alone decides (measured: 2 and 6 yes, 0 and 4 no)
+    if (common.createFlags & 2) common.flags.DoNotCreateAtStart = true;
 
     const qualEnd = r.tell() + 8 * 2;
     common.qualifiers = [];
@@ -598,8 +598,8 @@ function readObjectCommon(r, objectType, settings) {
     systemObjectOffset = r.i16();
     r.skip(2); // free
     common.flags = bitDict(COMMON_FLAG_NAMES, r.u16());
-    const createFlags = r.i16();
-    if (createFlags === 6) common.flags.DoNotCreateAtStart = true;
+    common.createFlags = r.i16(); // upper half of the flags; bit 1 alone decides (measured: 2 and 6 yes, 0 and 4 no)
+    if (common.createFlags & 2) common.flags.DoNotCreateAtStart = true;
 
     const qualEnd = r.tell() + 8 * 2;
     common.qualifiers = [];

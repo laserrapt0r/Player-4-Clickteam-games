@@ -1,0 +1,21 @@
+{
+ "dir": "MMF1-Echo_vs_Bravo__Mitchell_Monhemius",
+ "comment": "Kliktopia, MMF 1.x: Vorspann, die Umschalttaste führt in den Titel.",
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 6,
+   "key": "Shift",
+   "hold": 0.1
+  }
+ ],
+ "expect": {
+  "frames": [
+   0,
+   1
+  ],
+  "running": true
+ }
+}

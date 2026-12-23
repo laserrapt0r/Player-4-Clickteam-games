@@ -1,0 +1,33 @@
+{
+ "dir": "KNP-tremorcollection",
+ "comment": "Kliktopia, Klik & Play, Rennwagen: Hoch gibt Gas, ohne Taste rollt er aus.",
+ "frame": 5,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 5,
+ "steps": [
+  {
+   "t": 1.4,
+   "assert": "[['Player 1', 31, 217]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 1.5,
+   "key": "Up",
+   "hold": 0.5
+  },
+  {
+   "t": 2.9,
+   "assert": "[['Player 1', 125, 217]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 4.4,
+   "assert": "[['Player 1', 204, 217]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   4
+  ],
+  "running": true
+ }
+}

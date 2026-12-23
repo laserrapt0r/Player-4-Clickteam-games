@@ -160,10 +160,31 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 - `format/rtf.js`, `runtime/rtf.js`: Objekt „Formatierter Text“.
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
-vorkommen und ihre Regeln nicht am Original belegt sind: Clickteam Movement
-Controller, Pinball-/Vektor-/Ellipsen- und Box2D-Bewegungen, Bullet, Lens,
-calldll, ListView, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
+vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
+Bullet, Lens, calldll, ListView, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
 Mode7ex, ActiveX, `.wgm`-Musikpakete. Der Bericht (`telemetry`) nennt sie.
+
+### Bewegungsmodule und Objekte weit außerhalb (Fusion 2)
+
+Alle Regeln stammen aus Messungen am Original (Lage, Tempo und Richtung je
+Takt, `tools/wine/messprogramm.mjs`), nicht aus dem Code der Module.
+
+- `movements/extension.js`: Pinball, Vector, Circular, Simple Ellipse,
+  InAndOut, SpaceShip. Die Bahnen treffen das Original auf 0–2 px, auch über
+  mehrere Rückpraller (`test/movement-modules.test.mjs` mit den Messwerten).
+  Unbekannte Module stehen wie bisher still und erscheinen im Bericht.
+- `ext-data.js`: Clickteam Movement Controller (Kreis-Mitte, Vektorbewegung,
+  Abstand und Winkel); die übrigen Aktionen des Controllers fehlen.
+- `offstage.js`: Objekte schlafen im Frame ab 64/16 px neben dem Fenster und
+  verschwinden ab 480/300 px neben dem Frame, außer ein Ereignis fragt nach
+  ihrer Kollision oder dem Verlassen des Spielfelds. Gemessen mit MMF2; ältere
+  Produkte sind davon ausgenommen.
+- Texte, Zähler usw. bekommen ihre Bewegung ebenso (`framestate.js`).
+- „Beim Start erzeugen“ aus: Bit 1 im oberen Teil der Objektmerkmale
+  (`createFlags`, Werte 2 und 6).
+- Offen: die Startlage von InAndOut und das Tempolimit der Vektorbewegung
+  sind nur an wenigen Größen gemessen; andere Bewegungen als Pinball sind an
+  Hindernissen nicht gemessen.
 
 ### Regeln aus dem Vergleich mit 90 Originalen
 
@@ -179,6 +200,8 @@ Mode7ex, ActiveX, `.wgm`-Musikpakete. Der Bericht (`telemetry`) nennt sie.
 - Texte von Nicht-Unicode-Spielen werden nach dem Zeichensatz ihrer Schrift
   gelesen (238 = Codepage 1250, `textInCharset`).
 - Bildobjekte (kcpict/GFPICT) zeigen ein Bild ohne Option 1 in eigener Größe.
+- KCVFW (Video) startet in MMF 1.x von selbst; die Objektdaten haben dort einen
+  kürzeren Vorspann als in TGF/CnC. Bilder werden erst beim Abspielen dekodiert.
 - Kommt eine Gruppennummer mehrfach vor (globale Ereignisse), zählt die
   nächste Gruppe in Zeigerrichtung (`containerForPointer`).
 
@@ -659,6 +682,8 @@ je mit ihren Bänken) als solchen Ordner baut `tools/korpus-links.sh`:
 tools/korpus-links.sh /tmp/knp-alle
 KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c
 KNP_EXTRA_MOUNT=/tmp/knp-alle:/c tools/browser-sweep.sh --corpus /c --scenario /app/tools/scenarios
+# zehn Titel von kliktopia.org (kliktopia-*.json; Ordnernamen siehe "dir"):
+KNP_KORPUS=<ordner> tools/browser-sweep.sh --corpus /k/spiele --scenario /app/tools/scenarios
 ```
 
 ### Vergleich mit dem Original (Wine)
@@ -692,6 +717,7 @@ tools/wine/original.sh [--shots "1 8"] [--actions datei] [--client BxH|--offset 
 tools/wine/stapel.sh jobs.tsv <orig>        # viele Spiele (slug, Ordnername, Spielordner, exe), 2 parallel
 tools/browser-sweep.sh --corpus /c --scenario /out/scen   # Player dazu: je Spiel ein Szenario
                                             # {"dir": …, "steps": [], "duration": 9, "seed": 1} -> t01/t08
+node tools/wine/messprogramm.mjs <hülle.exe> <ziel.exe> <plan.json> # Messprogramm für Bewegungen (Plan im Dateikopf)
 tools/wine/vergleich.py <orig> <player> <aus> [--texte <ordner>] [--zeiten 1,8]
                                             # vergleich.tsv, paare/*.png, abzug-NN.png
 node tools/wine/texte.mjs <spiel> [frame]   # Textobjekte eines Frames (Box, Schrift, Ausrichtung)

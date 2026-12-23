@@ -1001,7 +1001,54 @@ const NumberedValues = {
   expressions: Object.fromEntries(range(20).map((i) => [i, expr(0, (inst) => inst.ext.values.get(i) ?? 0)])),
 };
 
+// --------------------------------------- Clickteam Movement Controller
+// Changes the values of the movement modules (movements/extension.js) of one
+// chosen object. Actions and expressions as measured on the original; the
+// angles are degrees, counterclockwise. "Set minimum speed" (62) showed no
+// effect there.
+const vectorOf = (inst) => { const m = inst.ext.target?.movement; return m?.setAngle ? m : null; };
+const withVector = (fn) => act((inst, a, interp, e) => { const m = vectorOf(inst); if (m) fn(m, a, inst.ext.target, interp, e); });
+const firstOf = (interp, e, i) => objectsOf(interp, e, i)[0];
+const angleTo = (o, x, y) => angleBetween(o.x, o.y, x, y);
+const betweenFixed = (fn) => expr(2, (inst, [f, g], ev) => {
+  const a = byFixed(ev.interp.rt, f), b = byFixed(ev.interp.rt, g);
+  return a && b ? fn(a.x, a.y, b.x, b.y) : 0;
+});
+const wholeDistance = (x1, y1, x2, y2) => Math.trunc(Math.hypot(num(x2) - num(x1), num(y2) - num(y1)));
+const wholeAngle = (...a) => Math.trunc(angleBetween(...a));
+const MovementController = {
+  create(inst) { inst.ext = { target: null }; },
+  conditions: {},
+  actions: {
+    0: act((inst, a) => { const m = inst.ext.target?.movement; if (m && 'cx' in m) m.cx = int(a(0)); }),
+    1: act((inst, a) => { const m = inst.ext.target?.movement; if (m && 'cy' in m) m.cy = int(a(0)); }),
+    50: withVector((m, a) => m.setAngle(num(a(0)))),
+    51: withVector((m, a, o) => m.setAngle(angleTo(o, num(a(0)), num(a(1))))),
+    52: withVector((m, a, o, interp, e) => { const to = firstOf(interp, e, 0); if (to) m.setAngle(angleTo(o, to.x, to.y)); }),
+    55: withVector((m, a, o, interp, e) => { // turn towards an object by at most n degrees (negative: away)
+      const to = firstOf(interp, e, 0); if (!to) return;
+      const step = num(a(1));
+      const off = ((angleTo(o, to.x, to.y) - m.angle + 540) % 360) - 180;
+      m.setAngle(m.angle + (step < 0 ? (off < 0 ? -step : step) : Math.max(-step, Math.min(step, off))));
+    }),
+    56: withVector((m, a) => m.setSpeed(num(a(0)))),
+    62: nothing,
+    63: withVector((m, a) => m.setLimit(num(a(0)))),
+    64: withVector((m, a) => { m.gravity = num(a(0)); }),
+    65: withVector((m, a) => { m.gravityAngle = num(a(0)); }),
+    74: act((inst, a, interp, e) => { inst.ext.target = firstOf(interp, e, 0) ?? null; }),
+  },
+  expressions: {
+    42: expr(1, (inst, [f], ev) => Math.trunc((byFixed(ev.interp.rt, f)?.movement?.angle ?? 0) + 1e-9)),
+    55: betweenFixed(wholeDistance),
+    56: expr(4, (inst, a) => wholeDistance(...a)),
+    57: betweenFixed(wholeAngle),
+    58: expr(4, (inst, a) => wholeAngle(...a)),
+  },
+};
+
 export const DATA_EXTENSIONS = {
+  'clickteam-movement-controller': MovementController,
   move: Mover,
   a2pgv: NumberedValues,
   kcfloop: FastLoops,

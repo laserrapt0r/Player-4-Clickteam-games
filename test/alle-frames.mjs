@@ -2,14 +2,15 @@
 // Eingaben) und meldet Laufzeitfehler, fehlende Funktionen und Hänger. Für
 // große Sammlungen in Teile zerlegbar (gleichzeitig laufen lassen).
 //
-//   node test/alle-frames.mjs <ordner> [teil] [teile] [sekunden je frame] [zeitbudget s] [muster]
+//   node test/alle-frames.mjs <ordner> [teil] [teile] [sekunden je frame] [zeitbudget s] [muster] [ab frame] [schritt]
+//   (ab frame/schritt: einen Titel mit sehr vielen Frames auf mehrere Läufe verteilen)
 //
 // Ausgabe: je Titel eine JSON-Zeile { titel, frames, gespielt, fehler, fehlt, langsam }
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { attachExternalFiles, autoSteps, loadGameFile, runHeadless } from './headless.mjs';
 
-const [root, part = '0', parts = '1', seconds = '6', budget = '100', pattern = '.'] = process.argv.slice(2);
+const [root, part = '0', parts = '1', seconds = '6', budget = '100', pattern = '.', from = '1', step = '1'] = process.argv.slice(2);
 const out = console.log;
 console.log = () => {};
 const start = Date.now();
@@ -24,11 +25,11 @@ for (const [n, d] of mine.entries()) {
     try { await attachExternalFiles(game, file); } catch { game.externalFiles = new Map(); }
     row.frames = game.frames.length;
     // reicht der Zeitanteil nicht für alle Frames, gleichmäßig verteilen
-    for (let k = 0; k < game.frames.length; k++) {
+    for (let k = Number(from) - 1; k < game.frames.length; k += Number(step)) {
       const rest = share - Date.now();
       if (rest < 0) { row.abgebrochen = k; break; }
       const t0 = Date.now();
-      const limit = Math.max(400, (3 * rest) / (game.frames.length - k));
+      const limit = Math.max(400, (3 * rest * Number(step)) / (game.frames.length - k));
       try {
         const r = runHeadless(game, {
           frame: k, seconds: Number(seconds), steps: autoSteps(Number(seconds)),

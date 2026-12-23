@@ -403,6 +403,13 @@ export class EventInterpreter {
     for (const e of [...this.bgConds, ...byName('IsOverlappingBackground')]) {
       for (const h of this.resolveObjects(e.objectInfo)) this.bgHandles.add(h);
     }
+    // objects that never fall asleep far from the screen (offstage.js)
+    this.awakeHandles = new Set();
+    for (const e of [...this.bgConds, ...this.leavingConds, ...this.enteringConds, ...this.collisionConds, ...byName('IsOverlapping')]) {
+      for (const h of this.resolveObjects(e.objectInfo)) this.awakeHandles.add(h);
+      const other = e.params[0]?.value?.objectInfo;
+      if (other !== undefined) for (const h of this.resolveObjects(other)) this.awakeHandles.add(h);
+    }
     // LeavingPlayfield groups containing Wrap for the object set the wrap
     // directions of leaving instances (anaconda LeavingPlayfield.set_corners)
     for (const e of this.leavingConds) {
@@ -881,6 +888,7 @@ export class EventInterpreter {
   // playfield conditions treat the frame border as an obstacle when the
   // ball movement computes its bounce direction
   hasBorderCollision(handle) { return this.borderHandles.has(handle); }
+  keepsAwake(handle) { return this.awakeHandles.has(handle); }
   hasBackgroundCollision(handle) { return this.bgHandles.has(handle); }
 
   // does a collision with `other` stop `handle` (Stop/Bounce in the event)?

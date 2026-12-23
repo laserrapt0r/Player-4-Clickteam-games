@@ -1,0 +1,24 @@
+{
+ "dir": "CF25-Lobotector",
+ "comment": "Kliktopia, Fusion 2.5, Bewegungsmodul InAndOut an Textobjekten: die Menüzeilen warten während des Vorspanns über dem Spielfeld (am Original gesehen) und gleiten danach an ihren Platz. Vorher standen sie von Anfang an da.",
+ "frame": 1,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 8,
+ "steps": [
+  {
+   "t": 4,
+   "assert": "[['T-Start', 0, -36], ['T-Quit', 0, -36]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 7,
+   "assert": "[['T-Start', 0, 144], ['T-Quit', 0, 384]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   0
+  ],
+  "running": true
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "dir": "TGF-cropcrusader",
+ "comment": "Kliktopia, The Games Factory: 'Henry' steht bis zum Spielbeginn und fährt dann mit Hoch und Runter.",
+ "frame": 5,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 6,
+ "steps": [
+  {
+   "t": 1.4,
+   "assert": "[['Henry', 128, 96]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 1.5,
+   "key": "Up",
+   "hold": 0.5
+  },
+  {
+   "t": 2.4,
+   "assert": "[['Henry', 128, 96]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 3,
+   "key": "Down",
+   "hold": 0.5
+  },
+  {
+   "t": 4.2,
+   "assert": "[['Henry', 128, 167]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 4.4,
+   "key": "Up",
+   "hold": 0.5
+  },
+  {
+   "t": 5.4,
+   "assert": "[['Henry', 128, 96]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   4
+  ],
+  "running": true
+ }
+}

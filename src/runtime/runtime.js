@@ -11,6 +11,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { renderRuntime, computeView, fontSpec, textCell, coreFontCell, gdiCharWidths, gdiTextWidth, systemCharWidths } from './render.js';
 import { OBJ } from './instance.js';
+import { offstage } from './offstage.js';
 import { telemetry } from './telemetry.js';
 import { EventInterpreter } from './events/interpreter.js';
 import { parseEvents } from '../format/loaders/events.js';
@@ -67,6 +68,10 @@ export class RuntimeCore {
     this.menu = new MenuState(game); // Menüleiste (menubar.js)
     this.isSub = false;              // Unteranwendung (subapp.js): keine Telemetrie
     this.transition = null;          // laufender Frame-Übergang (transitions.js)
+    // display: scroll position + window->playfield mapping for the mouse
+    this.scrollX = 0;
+    this.scrollY = 0;
+    this.view = null;
   }
 
   resetGlobals() {
@@ -96,6 +101,7 @@ export class RuntimeCore {
     const afterFadeIn = this.restartAfterFadeIn === true;
     this.restartAfterFadeIn = false;
     this.transition = null;
+    if (!this.canvas) { this.scrollX = 0; this.scrollY = 0; this.view = null; }
     if (this.events && this.frameState && !afterFadeIn) {
       // anaconda set_frame: "end of frame" is generated before detaching
       try { this.events.endOfFrame(); } catch (e) { telemetry.error('endOfFrame', e); }
@@ -376,12 +382,15 @@ export class RuntimeCore {
     // 1. movements + animations (+ extension objects' own update)
     for (const inst of [...this.frameState.instances]) {
       if (inst.destroying === true) continue;
+      const { far } = inst; // as seen at the end of the last tick's movement
+      if (far === 'gone' && offstage(this, inst) === 'gone') { this.frameState.destroyInstance(inst, true); continue; }
       if (inst.extDef?.update) inst.extDef.update(inst, this);
       // an object playing its disappearing animation no longer moves
       // (anaconda Instance.update; Memories of Bagman destroys its
       // 'falling_hero' at frame start - still falling, it reached the floor
       // and cost a life before the level began)
-      if (inst.movement && inst.movementEnabled && !inst.destroying) inst.movement.update();
+      if (inst.movement && inst.movementEnabled && !inst.destroying && !far) inst.movement.update();
+      if (inst.objectType === OBJ.ACTIVE) inst.far = offstage(this, inst);
       if (inst.animations) inst.updateAnimation(1);
     }
     // 2. events (a modal extension dialog suspends them, see answerPopup)
@@ -593,6 +602,26 @@ export class RuntimeCore {
     this.events?.questionAnswered(q.inst, id + 1, q.answers[id].correct);
   }
 
+  // Display/scroll API for the display actions: the window shows the
+  // playfield from (scrollX, scrollY); render.js clamps it to the frame.
+  get windowSize() {
+    const h = this.game.header || {};
+    return this.canvas ?? { width: h.windowWidth || 640, height: h.windowHeight || 480 };
+  }
+  centerDisplay(x, y) {
+    if (x != null) this.centerDisplayX(x);
+    if (y != null) this.centerDisplayY(y);
+  }
+  setDisplayCenter(x, y) { this.centerDisplay(x, y); } // name used by actions.js
+  centerDisplayX(x) { this.scrollX = Math.round(x - this.windowSize.width / 2); this.syncView(); }
+  centerDisplayY(y) { this.scrollY = Math.round(y - this.windowSize.height / 2); this.syncView(); }
+  syncView() {
+    const v = computeView(this.game, this.frameState?.frame, this.windowSize, this.scrollX, this.scrollY);
+    this.scrollX = v.scrollX;
+    this.scrollY = v.scrollY;
+    this.view = v;
+  }
+
   attachMovement(instance, index = 0) {
     const movements = instance.item.properties?.movements;
     if (!movements || !movements[index] || !this.movementsModule) return;
@@ -615,10 +644,6 @@ export class Runtime extends RuntimeCore {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.timer = null;
-    // display: scroll position + window->playfield mapping for the mouse
-    this.scrollX = 0;
-    this.scrollY = 0;
-    this.view = null;
     this.uiPaused = false; // player's pause button (not the game's Pause action)
     this.input.header = game.header || null;
     this.input.toPlayfield = (cx, cy) => {
@@ -1023,21 +1048,6 @@ export class Runtime extends RuntimeCore {
     ctx.restore();
   }
 
-  // Display/scroll API for the display actions: the window shows the
-  // playfield from (scrollX, scrollY); render.js clamps it to the frame.
-  centerDisplay(x, y) {
-    if (x != null) this.centerDisplayX(x);
-    if (y != null) this.centerDisplayY(y);
-  }
-  setDisplayCenter(x, y) { this.centerDisplay(x, y); } // name used by actions.js
-  centerDisplayX(x) { this.scrollX = Math.round(x - this.canvas.width / 2); this.syncView(); }
-  centerDisplayY(y) { this.scrollY = Math.round(y - this.canvas.height / 2); this.syncView(); }
-  syncView() {
-    const v = computeView(this.game, this.frameState?.frame, this.canvas, this.scrollX, this.scrollY);
-    this.scrollX = v.scrollX;
-    this.scrollY = v.scrollY;
-    this.view = v;
-  }
   // playfield rectangle currently visible in the window
   get displayLeft() { return this.view?.scrollX ?? 0; }
   get displayTop() { return this.view?.scrollY ?? 0; }

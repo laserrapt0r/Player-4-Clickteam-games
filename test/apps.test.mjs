@@ -84,7 +84,9 @@ const find = (rt, name) => rt.frameState.instances.find((i) => i.item?.name === 
   const { rt, game } = await start('pdo', 0);
   const avi = [...game.externalFiles].find(([k]) => /e3d1\.avi$/i.test(k.replace(/\\/g, '/')));
   const v = decodeAvi(avi[1]);
-  assert.equal(v.frames.length, 26);
+  assert.equal(v.count, 26);
+  const early = v.frame(3).slice(); v.frame(20);
+  assert.deepEqual(v.frame(3), early); // zurück über den Anfang
   assert.equal(v.width, 140);
   run(rt, 100);
   const inst = rt.frameState.instances.find((i) => i.ext?.video);

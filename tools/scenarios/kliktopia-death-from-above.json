@@ -1,0 +1,32 @@
+{
+ "dir": "CF25-DeathFromAbove__Kisguri",
+ "comment": "Kliktopia, Fusion 2.5, Bewegungsmodul Pinball (Regeln am Original gemessen, test/movement-modules.test.mjs): die Panzer sinken mit Schwerkraft auf den Boden und rollen aufeinander zu, statt zu stehen.",
+ "frame": 7,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 6,
+ "steps": [
+  {
+   "t": 1.4,
+   "assert": "[['Enemy Tank Left', 1988, 1457], ['Friendly Tank (Right)', 170, 1450]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 2.9,
+   "assert": "[['Enemy Tank Left', 1973, 1458], ['Friendly Tank (Right)', 185, 1450]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 4.4,
+   "assert": "[['Enemy Tank Left', 1958, 1460], ['Friendly Tank (Right)', 200, 1450]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  },
+  {
+   "t": 5.6,
+   "assert": "[['Enemy Tank Left', 1946, 1464], ['Friendly Tank (Right)', 212, 1450]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+  }
+ ],
+ "expect": {
+  "frames": [
+   6
+  ],
+  "running": true
+ }
+}
