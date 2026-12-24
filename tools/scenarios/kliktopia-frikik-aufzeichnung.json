@@ -1,0 +1,31 @@
+{
+  "match": "Frikik",
+  "comment": "Dateiauswahl (kcfile 16/18, Ausdruck 15) und Encryption: die mitgelieferte Aufzeichnung wird gewählt, entschlüsselt und abgespielt",
+  "frame": 2,
+  "seed": 1,
+  "duration": 7,
+  "steps": [
+    {
+      "t": 2,
+      "click": [
+        150,
+        435
+      ]
+    },
+    {
+      "t": 3.5,
+      "assert": "__knp.runtime.popup?.files.join() === 'powtorka273.rep'"
+    },
+    {
+      "t": 4,
+      "assert": "(() => { document.querySelector('.knp-msgbox button').click(); return true; })()"
+    },
+    {
+      "t": 6,
+      "assert": "__knp.frameIndex === 5 && __knp.runtime.vfs.readText('C:\\\\WINDOWS\\\\temp\\\\replay.ini').startsWith('[trajektoria]')"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

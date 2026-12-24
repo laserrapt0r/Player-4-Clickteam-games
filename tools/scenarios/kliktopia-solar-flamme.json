@@ -1,0 +1,16 @@
+{
+  "match": "Solar_Rescue",
+  "comment": "Mars, Stufe 2: Rauch erhitzt den Feuereffekt (Flame); seine Punkte tragen genau die Farben des Verlaufs, außerhalb bleibt der Hintergrund (Original unter Wine)",
+  "frame": 24,
+  "seed": 1,
+  "duration": 6,
+  "steps": [
+    {
+      "t": 4,
+      "assert": "(() => { const r=__knp.runtime, a=r.frameState.instances.filter((i)=>i.item.name==='Flame Object'); if(a.length!==2) throw new Error('Anzahl '+a.length); const K=new Set(['248,0,0','200,0,0','224,0,0','176,0,0','152,0,0','248,32,32','248,72,72','248,120,32','248,144,64','240,168,48','232,224,0','248,240,0']); const n=a.map((o)=>{ const d=r.ctx.getImageData(o.x-r.view.scrollX,o.y,32,152).data; let c=0; for(let i=0;i<d.length;i+=4) if(K.has([d[i],d[i+1],d[i+2]].join())) c++; return c; }); if(n[0]<500||n[0]>3000) throw new Error(n.join()); return true; })()"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

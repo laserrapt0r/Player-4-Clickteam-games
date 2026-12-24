@@ -614,12 +614,13 @@ export class RuntimeCore {
   }
 
   // index into spec.buttons
-  answerPopup(index) {
+  // value: chosen file or typed name (file selectors)
+  answerPopup(index, value) {
     const p = this.popup;
     if (!p) return;
     this.popup = null;
     this.hidePopup?.();
-    try { p.done(index); } catch (e) { telemetry.error('popup', e); }
+    try { p.done(index, value); } catch (e) { telemetry.error('popup', e); }
     if (this.popupQueue.length) {
       this.popup = this.popupQueue.shift();
       this.showPopup?.(this.popup);
@@ -691,8 +692,8 @@ export class Runtime extends RuntimeCore {
   }
 
   showPopup(spec) {
-    this.widgets.showDialog(spec, (i) => {
-      this.answerPopup(i);
+    this.widgets.showDialog(spec, (i, value) => {
+      this.answerPopup(i, value);
       try { this.render(); } catch (e) { telemetry.error('render', e); }
     });
   }

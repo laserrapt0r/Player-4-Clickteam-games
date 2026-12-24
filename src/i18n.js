@@ -207,6 +207,8 @@ const DE = {
   // Windows-Standardknöpfe (Meldungsfenster)
   'btn.ok': 'OK',
   'btn.cancel': 'Abbrechen',
+  'dlg.open': 'Datei öffnen',
+  'dlg.saveAs': 'Speichern unter',
   'btn.yes': 'Ja',
   'btn.no': 'Nein',
   // ----- Lade-/Formatfehler (src/format, Codecs)
@@ -474,6 +476,8 @@ const EN = {
   'rt.midiUnavailable': 'Music {name}: MIDI playback not available ({detail})',
   'btn.ok': 'OK',
   'btn.cancel': 'Cancel',
+  'dlg.open': 'Open file',
+  'dlg.saveAs': 'Save as',
   'btn.yes': 'Yes',
   'btn.no': 'No',
   'fmt.protected': 'protected',

@@ -834,17 +834,26 @@ const Capture = {
     5: act((inst, a, interp) => captureNow(interp.rt, inst)),
     6: act((inst, a) => { inst.ext.x = int(a(0)); inst.ext.y = int(a(1)); }),
     7: act((inst, a) => { inst.ext.w = int(a(0)); inst.ext.h = int(a(1)); }),
+    // to the clipboard; ImageConv 18 takes the picture from there (level
+    // editor of Bibly Revolution: preview of a saved level)
+    10: act((inst, a, { rt }) => {
+      const part = capturedPart(rt, inst);
+      if (part) rt.pictureClipboard = toCanvas({ width: part.w, height: part.h, rgba: part.data });
+    }),
   },
   expressions: {},
 };
-function captureNow(rt, inst) {
+function capturedPart(rt, inst) {
   const s = inst.ext;
   const from = rt.canvas;
-  if (!s.file || !from?.getContext || !rt.widgets) return;
+  if (!from?.getContext || !rt.widgets) return null;
   const x = Math.max(0, s.x), y = Math.max(0, s.y);
   const w = Math.min(s.w || from.width, from.width - x), h = Math.min(s.h || from.height, from.height - y);
-  if (w <= 0 || h <= 0) return;
-  rt.vfs.write(s.file, encodeBmp(w, h, from.getContext('2d').getImageData(x, y, w, h).data));
+  return w > 0 && h > 0 ? { w, h, data: from.getContext('2d').getImageData(x, y, w, h).data } : null;
+}
+function captureNow(rt, inst) {
+  const part = inst.ext.file && capturedPart(rt, inst);
+  if (part) rt.vfs.write(inst.ext.file, encodeBmp(part.w, part.h, part.data));
 }
 
 // ImageConv: 4/6 save, 7 load, 23/28 blur (Solar Rescue, DeathFromAbove: the
@@ -856,6 +865,15 @@ const ImageConv = {
     4: act((inst, a, interp) => saveConverted(interp.rt, inst, str(a(0)))),
     6: act((inst, a, interp) => saveConverted(interp.rt, inst, str(a(0)))),
     7: act((inst, a, interp) => pictureFile(interp.rt, str(a(0)), (c) => { inst.ext.picture = c; })),
+    14: act((inst, a) => { // new size
+      const p = inst.ext.picture, w = int(a(0)), h = int(a(1));
+      if (!p?.getContext || w <= 0 || h <= 0) return;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(p, 0, 0, w, h);
+      inst.ext.picture = c;
+    }),
+    18: act((inst, a, { rt }) => { inst.ext.picture = rt.pictureClipboard ?? null; }),
     23: act((inst) => blur(inst)),
     28: act((inst) => blur(inst)),
     35: act((inst) => blur(inst)),
@@ -1063,7 +1081,100 @@ const Lens = {
   expressions: {},
 };
 
+// ---------------------------------------------------------------- Flame
+// Fire inside the rectangle of the object. Every tick each point becomes
+// the mean of the four neighbours of the point it comes from (`speed`
+// pixels against the direction: 0 = up, 90 = right, 180 = down), less the
+// cooling picture there (mean of red, green and blue; the picture repeats
+// over the playfield, one point to the left, and does not move). Action 9
+// heats the points covered by an object. What is not cold is painted opaque
+// in the colours of a picture 64 points high, whatever the ink effect of
+// the object says. Measured on the unmodified Solar Rescue (Mars, stage 2),
+// 1100 consecutive ticks: offset of the cooling picture and direction by
+// correlation (0.42, next best 0.02); 82 % of the points have exactly the
+// colour of the original, the others are about 5 of 64 steps away on
+// average. FLAME_HEAT is the best fit; only downwards at speed 1 was seen.
+// The third picture and the second parameter of action 9 (always 0) have no
+// effect that could be seen. EDITDATA: u16 width, height at 4, colours and
+// cooling picture at 8, i32 direction at 24, speed at 28.
+const FLAME_HEAT = 244;
+export function flameStep(heat, w, h, dx, dy, coolAt) {
+  const next = new Uint8Array(w * h);
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : heat[y * w + x]);
+  for (let y = 0; y < h; y++) {
+    const sy = y - dy;
+    for (let x = 0; x < w; x++) {
+      const sx = x - dx;
+      const sum = at(sx, sy - 1) + at(sx, sy + 1) + at(sx - 1, sy) + at(sx + 1, sy);
+      if (sum > 3) next[y * w + x] = Math.max(0, (sum >> 2) - coolAt(sx, sy));
+    }
+  }
+  return next;
+}
+const Flame = {
+  create(inst, r, rt) {
+    const s = inst.ext = { width: 0, height: 0, heat: null, hot: false, dx: 0, dy: 0, colours: null, cooling: null, canvas: null };
+    try {
+      r.seek(4); s.width = r.u16(); s.height = r.u16();
+      s.colours = rt.game.images.get(r.u16()); s.cooling = rt.game.images.get(r.u16());
+      r.seek(24); const angle = (r.i32() * Math.PI) / 180, speed = r.i32();
+      s.dx = Math.round(speed * Math.sin(angle)); s.dy = -Math.round(speed * Math.cos(angle));
+    } catch { /* short */ }
+    s.heat = new Uint8Array(s.width * s.height);
+    const c = s.cooling;
+    s.cool = c?.rgba && Uint8Array.from({ length: c.width * c.height }, (_, i) => (c.rgba[i * 4] + c.rgba[i * 4 + 1] + c.rgba[i * 4 + 2]) / 3);
+    inst.updateBoundingBox = function box() {
+      this.x1 = this.x; this.y1 = this.y; this.x2 = this.x + s.width; this.y2 = this.y + s.height;
+    };
+    inst.updateBoundingBox();
+  },
+  update(inst) {
+    const s = inst.ext, c = s.cooling;
+    if (!s.hot) return;
+    const ox = Math.floor(inst.x), oy = Math.floor(inst.y), mod = (v, n) => ((v % n) + n) % n;
+    s.heat = flameStep(s.heat, s.width, s.height, s.dx, s.dy, (x, y) => (s.cool ? s.cool[mod(oy + y, c.height) * c.width + mod(ox + x + 1, c.width)] : 0));
+    s.hot = s.heat.some((v) => v > 0);
+  },
+  draw(ctx, inst) {
+    const s = inst.ext, rgba = s.colours?.rgba;
+    if (!s.hot || !rgba) return;
+    const n = rgba.length >> 2;
+    if (!s.canvas) { s.canvas = document.createElement('canvas'); s.canvas.width = s.width; s.canvas.height = s.height; }
+    const g = s.canvas.getContext('2d'), img = g.createImageData(s.width, s.height);
+    for (let i = 0; i < s.heat.length; i++) {
+      if (!s.heat[i]) continue;
+      const k = ((s.heat[i] * n) >> 8) * 4;
+      img.data[i * 4] = rgba[k]; img.data[i * 4 + 1] = rgba[k + 1]; img.data[i * 4 + 2] = rgba[k + 2]; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(s.canvas, Math.floor(inst.x), Math.floor(inst.y));
+    ctx.restore();
+  },
+  conditions: {},
+  actions: {
+    9: { // heat the points below an object
+      executeInstance(interp, e, inst) {
+        const s = inst.ext, ox = Math.floor(inst.x), oy = Math.floor(inst.y);
+        for (const o of interp.getInstances(e, e.params[0]?.value?.objectInfo)) {
+          const x1 = Math.floor(o.x1), y1 = Math.floor(o.y1), m = interp.rt.game.images.get(o.currentImageHandle);
+          const w = Math.floor(o.x2) - x1, h = Math.floor(o.y2) - y1;
+          for (let y = Math.max(0, oy - y1); y < h && y1 + y - oy < s.height; y++) {
+            for (let x = Math.max(0, ox - x1); x < w && x1 + x - ox < s.width; x++) {
+              if (m?.rgba && !m.rgba[(y * m.width + x) * 4 + 3]) continue;
+              s.heat[(y1 + y - oy) * s.width + x1 + x - ox] = FLAME_HEAT; s.hot = true;
+            }
+          }
+        }
+      },
+    },
+  },
+  expressions: {},
+};
+
 export const DRAW_EXTENSIONS = {
+  flame: Flame,
   getpix: GetPixel,
   lens: Lens,
   bullet: Bullets,

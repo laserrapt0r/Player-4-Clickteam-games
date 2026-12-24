@@ -37,6 +37,12 @@ export class FrameState {
       if (l.flags?.toHide) l.shown = false; // "visible at start" switched off (Lobotector: options)
     }
     rt.recolored = null;            // "Replace color" too
+    // layers of Fusion 2 with a scroll coefficient of their own (parallax):
+    // [xCoeff, yCoeff] per layer, null = scrolls with the playfield
+    this.parallax = (frame.layers || []).map(({ flags: f, xCoeff, yCoeff }) => (
+      (f?.xCoefficient && xCoeff !== 1) || (f?.yCoefficient && yCoeff !== 1)
+        ? [f.xCoefficient ? xCoeff : 1, f.yCoefficient ? yCoeff : 1] : null));
+    if (!this.parallax.some(Boolean)) this.parallax = null;
     this.width = frame.width;
     this.height = frame.height;
     this.startTime = 0;
@@ -127,14 +133,38 @@ export class FrameState {
   // their place in the window. Their coordinates are those of the playfield,
   // so they move with the window: the title of Ancient Sword, placed at 160
   // before the picture scrolls to 360, stays in the middle.
+  //
+  // Layers with a coefficient scroll by that part of the window's way. Their
+  // objects and backdrops are moved by the rest, so that coordinates,
+  // collisions and mouse keep meaning what is seen (Death from Above: sky
+  // and sea in the distance, coefficient 0.5).
   scrolledTo(x, y) {
-    const dx = x - (this.seenX ?? 0), dy = y - (this.seenY ?? 0);
+    const ox = this.seenX ?? 0, oy = this.seenY ?? 0;
+    const dx = x - ox, dy = y - oy;
     if (!dx && !dy) return;
     this.seenX = x;
     this.seenY = y;
+    const ways = this.parallax?.map((c) => c && [
+      dx - (Math.trunc(x * c[0]) - Math.trunc(ox * c[0])),
+      dy - (Math.trunc(y * c[1]) - Math.trunc(oy * c[1])),
+    ]);
     for (const inst of this.instances) {
       if (inst.item?.properties?.flags?.ScrollingIndependant) inst.setPosition(inst.x + dx, inst.y + dy);
+      else {
+        const w = ways?.[inst.layer || 0];
+        if (w && (w[0] || w[1])) inst.setPosition(inst.x + w[0], inst.y + w[1]);
+      }
     }
+    if (!ways) return;
+    const obstacles = new Set(this.obstacles());
+    let moved = false;
+    for (const b of this.backdrops) {
+      const w = ways[b.layer || 0];
+      if (!w || (!w[0] && !w[1])) continue;
+      b.setPosition(b.x + w[0], b.y + w[1]);
+      moved ||= obstacles.has(b);
+    }
+    if (moved) this.invalidateObstacles();
   }
 
   destroyInstance(instance, immediate = false) {

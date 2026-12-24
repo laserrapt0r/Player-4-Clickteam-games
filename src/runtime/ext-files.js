@@ -9,6 +9,7 @@
 // Save/LoadPosition: object; kcfile CopyFile: two strings, NameExists:
 // string).
 
+import { t } from '../i18n.js';
 import { APP_DRIVE, WINDOWS_DIR, profileInt } from './vfs.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
@@ -98,6 +99,33 @@ function pathParts(p) {
   return { drive, dir: slash >= 0 ? s.slice(drive.length, slash + 1) : '', title: dot > 0 ? file.slice(0, dot) : file, ext: dot > 0 ? file.slice(dot) : '' };
 }
 
+// File selectors (13 title, 16/17 file type to open/to save, 18/19 show,
+// expression 15 the chosen path, empty after Cancel). They show the files the
+// game sees: those of its folder and what it has saved.
+function selectFile(interp, e, inst, save) {
+  const { vfs } = interp.rt;
+  const s = fileState(inst);
+  const pattern = str(interp.expr(e, 0));
+  const dir = pattern.replace(/[^\\/]*$/, '');
+  const type = (save ? s.saveType : s.openType) || '';
+  const files = vfs.list(type ? `${dir}*.${type}` : pattern || '*.*');
+  s.chosen = '';
+  interp.rt.openPopup({
+    title: s.title, titleKey: s.title ? undefined : save ? 'dlg.saveAs' : 'dlg.open', text: '',
+    files, input: save ? '' : undefined, cancel: 1,
+    buttons: [t('btn.ok'), t('btn.cancel')], buttonKeys: ['btn.ok', 'btn.cancel'],
+    done: (i, name) => {
+      name = str(name).trim();
+      if (i !== 0 || !name) return;
+      if (type && !/\.[^.\\/]*$/.test(name)) name += `.${type}`;
+      const r = vfs.resolve(dir + name);
+      if (r) s.chosen = vfs.winPath(r.key);
+      // a new file is not known to the file system yet: keep the typed name
+      if (r && !vfs.exists(dir + name)) s.chosen = dir + name;
+    },
+  });
+}
+
 const KcFile = {
   create(inst, r, rt) {
     inst.ext = { ok: true, file: true, startDir: rt.vfs.cwd };
@@ -139,6 +167,11 @@ const KcFile = {
       },
     },
     11: { executeInstance(interp, e, inst) { fileState(inst).ok = true; } },
+    13: { executeInstance(interp, e, inst) { fileState(inst).title = str(interp.expr(e, 0)); } },
+    16: { executeInstance(interp, e, inst) { fileState(inst).openType = str(interp.expr(e, 0)).replace(/^\*?\./, ''); } },
+    17: { executeInstance(interp, e, inst) { fileState(inst).saveType = str(interp.expr(e, 0)).replace(/^\*?\./, ''); } },
+    18: { executeInstance(interp, e, inst) { selectFile(interp, e, inst, false); } },
+    19: { executeInstance(interp, e, inst) { selectFile(interp, e, inst, true); } },
     12: {
       executeInstance(interp, e, inst) {
         // ein Spiel aus dem Spielordner wird geladen, sonst nur protokolliert
@@ -156,11 +189,31 @@ const KcFile = {
     9: (ev) => ev.interp.rt.vfs.winPath(ev.interp.rt.vfs.cwd),
     12: (ev, st, tok, inst) => (inst?.ext?.ok === false ? 2 : 0),
     14: () => WINDOWS_DIR,
+    15: (ev, st, tok, inst) => inst?.ext?.chosen ?? '',
     26: () => `${WINDOWS_DIR}\\SYSTEM`,
   },
 };
 
+// "Encryption Object": 0 encrypt, 1 decrypt a file with a number as the key.
+// Every byte is raised by the key: the recording that comes with Frikik
+// (key 1) starts with "\\usbkflupsjb^", which is "[trajektoria]".
+const crypt = (sign) => ({
+  executeInstance(interp, e) {
+    const { vfs } = interp.rt;
+    const file = interp.expr(e, 0), key = num(interp.expr(e, 1)) * sign;
+    const data = vfs.read(file);
+    if (data) vfs.write(file, Uint8Array.from(data, (b) => (b + key) & 0xff));
+  },
+});
+const Encryption = {
+  create(inst) { inst.ext = {}; },
+  conditions: {},
+  actions: { 0: crypt(1), 1: crypt(-1) },
+  expressions: {},
+};
+
 export const FILE_EXTENSIONS = {
+  encryption: Encryption,
   kcini: KcIni,
   gfini: KcIni,
   kcfile: KcFile,

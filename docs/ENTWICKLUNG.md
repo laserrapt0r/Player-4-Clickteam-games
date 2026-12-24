@@ -168,7 +168,7 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Flame, Mode7ex, die eckige Form von Lens. Fremden Maschinencode oder Windows
+Mode7ex, die eckige Form von Lens. Fremden Maschinencode oder Windows
 selbst brauchen calldll und ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
@@ -267,9 +267,26 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   kcdialog/gfdialogs (Meldungsfenster, Texteingabe), gfcombo, „Lage setzen“
   für Knöpfe und Listen, DSound2 18/19 (Wiederholung, Abtastrate). KCMIXER 1
   und 2 merken sich nur ihren Wert: welche Regler es sind, ist unbekannt.
-- **Weiter offen, weil Beleg fehlt**: ibar (Death from Above), Bullet 22
-  (Samhain), PlatSwing (Arvoesine), Encryption und Dateiauswahl (Frikik),
-  TreeControl/PopupMenu (Leveleditor von Bibly Revolution).
+- **Ebenen mit Scrollfaktor** (Fusion 2, Parallaxe): Objekte und Hintergründe
+  einer Ebene mit XCOEF/YCOEF rücken beim Scrollen um den Rest nach
+  (`FrameState.scrolledTo`), damit Koordinaten, Kollision und Maus zum Bild
+  passen; umlaufende Ebenen zeichnet `drawWrapped`. Betroffen: Death from
+  Above, Core of Innocence, Arvoesine, Battleblade 2.
+- **Dateiauswahl** (kcfile 13, 16–19, Ausdruck 15) zeigt die Dateien des Spiels
+  samt Gespeichertem. **Encryption**: jedes Byte plus Schlüssel, abgelesen an
+  der mitgelieferten Aufzeichnung von Frikik.
+- **PopupMenu, TreeControl, Capture 10, ImageConv 14/18** (Leveleditor von
+  Bibly Revolution), **kcriched** (am Original verglichen), **Select 1**.
+- **Ohne sichtbare Wirkung**: ibar (zählt nur, nie sichtbar), ChipX 5–7 (nur
+  ruhende Wände), dragwnd, kcclkblk; DefMenuOps 7 = Klänge ein.
+- **Weiter offen, weil Beleg fehlt**: Bullet 22 (Samhain), PlatSwing
+  (Arvoesine, Stage 5), Lens 5/13 und Mode7ex (Solar Rescue, späte
+  Stufen), „move“ Ausdruck 7 (Modarchive Story II).
+- **Flame** (`ext-draw.js`): Feuer der zweiten Marsstufe von Solar Rescue. Im
+  unveränderten Original erspielt (Regelung über Bildschirmbild und Tasten),
+  1100 aufeinanderfolgende Takte aufgenommen, Mischregel und Lage der
+  Abkühlungskarte daraus bestimmt; 82 % der Punkte haben genau die Farbe des
+  Originals. Gesehen nur „abwärts, Tempo 1“, andere Richtungen erschlossen.
 - **Active Picture in MMF 1** (`ext-draw.js`): durchsichtig nur mit Bit 0x10,
   dann in der Farbe des ersten Punkts.
 

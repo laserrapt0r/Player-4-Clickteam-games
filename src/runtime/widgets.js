@@ -66,7 +66,7 @@ const CSS = `
 .knp-combo .arrow { width: 16px; flex: none; background: #c0c0c0; border: 1px solid; border-color: #fff #000 #000 #fff;
   display: flex; align-items: center; justify-content: center; font-size: 8px; }
 .knp-combo-list { overflow-y: auto; z-index: 3; user-select: none; }
-.knp-msgbox { pointer-events: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 180px;
+.knp-msgbox { color: #000; pointer-events: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 180px;
   max-width: 92%; background: #c0c0c0; border: 2px solid; border-color: #fff #808080 #808080 #fff; box-shadow: 1px 1px 0 #000; z-index: 10; }
 .knp-msgbox .title { background: #000080; color: #fff; font-weight: bold; padding: 2px 4px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; line-height: 12px; }
@@ -544,8 +544,11 @@ export class WidgetHost {
   }
 
   // kcpop message box: { title, text, buttons: [label…], icon 0-4 }
+  // files: names to choose from, input: line for a name (file selectors);
+  // menu: a popup menu instead of a box, answered with the entry's number
   showDialog(spec, onAnswer) {
     this.closeDialog();
+    if (spec.menu) { this.showPopupMenu(spec, onAnswer); return; }
     const d = document.createElement('div');
     d.className = 'knp-msgbox';
     d.setAttribute('role', 'alertdialog');
@@ -564,13 +567,31 @@ export class WidgetHost {
     text.className = 'text';
     text.textContent = systemText(this.rt.game, spec.text);
     body.appendChild(text);
+    let choice = null;
+    if (spec.files) {
+      body.style.flexDirection = 'column';
+      const list = document.createElement('select');
+      list.size = 8;
+      list.style.minWidth = '220px';
+      for (const name of spec.files) list.add(new Option(systemText(this.rt.game, name), name));
+      if (spec.input === undefined && spec.files.length) list.selectedIndex = 0;
+      const line = document.createElement('input');
+      line.type = 'text';
+      line.value = spec.input ?? '';
+      line.hidden = spec.input === undefined;
+      list.addEventListener('change', () => { line.value = list.value; });
+      list.addEventListener('dblclick', () => onAnswer(0, choice()));
+      line.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onAnswer(0, choice()); } });
+      choice = () => (line.hidden ? list.value : line.value);
+      body.append(list, line);
+    }
     const row = document.createElement('div');
     row.className = 'buttons';
     const buttons = spec.buttons.map((label, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = spec.buttonKeys?.[i] ? t(spec.buttonKeys[i]) : systemText(this.rt.game, label);
-      b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(i); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(i, choice?.()); });
       row.appendChild(b);
       return b;
     });
@@ -579,6 +600,7 @@ export class WidgetHost {
     d.addEventListener('keydown', (e) => {
       e.stopPropagation();
       const at = buttons.indexOf(document.activeElement);
+      if (at < 0 && e.key !== 'Escape') return; // list, name
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         buttons[(Math.max(0, at) + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length].focus();
@@ -612,6 +634,45 @@ export class WidgetHost {
       centre();
     });
     buttons[0]?.focus({ preventScroll: true });
+  }
+
+  // spec.menu: [{ text, n, separator, children }], at the mouse
+  showPopupMenu(spec, onAnswer) {
+    const root = document.createElement('div');
+    root.className = 'knp-popupmenu';
+    root.tabIndex = -1;
+    root.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:auto;outline:none';
+    root.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); if (e.target === root) onAnswer(-1); });
+    root.addEventListener('contextmenu', (e) => e.preventDefault());
+    root.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') onAnswer(-1); });
+    const levels = [];
+    const open = (items, x, y, depth) => {
+      for (const b of levels.splice(depth)) b.remove();
+      const box = document.createElement('div');
+      box.className = 'knp-menu';
+      for (const it of items) {
+        const line = document.createElement('div');
+        box.append(line);
+        if (it.separator) { line.className = 'sep'; continue; }
+        line.className = `knp-mi${it.children ? ' sub' : ''}`;
+        const { label, span } = menuLabel(systemText(this.rt.game, it.text));
+        line.dataset.label = label;
+        line.append(span);
+        line.addEventListener('mouseenter', () => {
+          if (it.children) open(it.children, box.offsetLeft + box.offsetWidth - 2, box.offsetTop + line.offsetTop - 3, depth + 1);
+          else for (const b of levels.splice(depth + 1)) b.remove();
+        });
+        line.addEventListener('click', (e) => { e.stopPropagation(); if (!it.children) onAnswer(it.n); });
+      }
+      root.append(box);
+      levels[depth] = box;
+      box.style.left = `${Math.max(0, Math.min(x, this.canvas.width - box.offsetWidth))}px`;
+      box.style.top = `${Math.max(0, Math.min(y, this.canvas.height - box.offsetHeight))}px`;
+    };
+    this.root.appendChild(root);
+    this.dialog = root;
+    open(spec.menu, spec.x, spec.y, 0);
+    root.focus({ preventScroll: true });
   }
 
   closeDialog() {

@@ -1,0 +1,16 @@
+{
+  "match": "AGwaK",
+  "comment": "kcriched zeigt readme.txt (Aussehen am Original: vertiefter Rand, Rollbalken rechts, Courier New)",
+  "frame": 2,
+  "seed": 1,
+  "duration": 3,
+  "steps": [
+    {
+      "t": 2,
+      "assert": "(() => { const e=document.querySelector('textarea'); return e.value.startsWith('A Game with a Kitty Adventures') && e.offsetWidth === 393 && e.offsetHeight === 201; })()"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

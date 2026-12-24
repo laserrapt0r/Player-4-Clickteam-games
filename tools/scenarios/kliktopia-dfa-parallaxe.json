@@ -1,0 +1,16 @@
+{
+  "match": "DeathFromAbove",
+  "comment": "Ebene 1 scrollt mit Faktor 0,5: Himmel (Verlauf ab y 365) und Meer liegen halb so weit oben wie der Rest des Spielfelds (Bildschirmfoto des Spiels: Farbverlauf über dem Horizont)",
+  "frame": 6,
+  "seed": 1,
+  "duration": 5,
+  "steps": [
+    {
+      "t": 3,
+      "assert": "(() => { const f=__knp.runtime.frameState, v=__knp.runtime.view; const b=f.backdrops.find((i)=>i.handle===47); const want=365+v.scrollY-Math.trunc(v.scrollY*0.5); if(v.scrollY<800||b.y!==want) throw new Error(JSON.stringify([v.scrollY,b.y,want])); const p=__knp.runtime.ctx.getImageData(5,200,1,1).data; if(p[0]<80||p[1]<80) throw new Error([...p].join()); return true; })()"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

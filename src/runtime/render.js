@@ -1209,6 +1209,23 @@ function drawVisible(rt, inst) {
   }
 }
 
+// Backdrop of a layer that wraps around: repeated every frame width/height
+// wherever a copy reaches into the window.
+function drawWrapped(rt, inst, view, wrapX, wrapY) {
+  const { x, y, x1, y1, x2, y2 } = inst;
+  const range = (on, lo, hi, from, size, len) => (on && len > 0
+    ? [Math.floor((from - hi) / len) + 1, Math.ceil((from + size - lo) / len) - 1] : [0, 0]);
+  const [i1, i2] = range(wrapX, x1, x2, view.scrollX, view.width, view.frameWidth);
+  const [j1, j2] = range(wrapY, y1, y2, view.scrollY, view.height, view.frameHeight);
+  for (let j = j1; j <= j2; j++) {
+    for (let i = i1; i <= i2; i++) {
+      inst.setPosition(x + i * view.frameWidth, y + j * view.frameHeight);
+      drawInstance(rt, inst);
+    }
+  }
+  inst.setPosition(x, y);
+}
+
 // Draw the whole live frame. Stores the view mapping on rt.view.
 export function renderRuntime(rt) {
   const fs = rt.frameState;
@@ -1224,7 +1241,11 @@ export function renderRuntime(rt) {
     const layers = fs.frame.layers || [];
     if (layers.length > 1) {
       for (let li = 0; li < layers.length; li++) {
-        for (const inst of fs.background) if ((inst.layer || 0) === li) drawInstance(rt, inst);
+        const wrapX = !!layers[li].flags?.wrapHorizontally, wrapY = !!layers[li].flags?.wrapVertically;
+        for (const inst of fs.background) {
+          if ((inst.layer || 0) !== li) continue;
+          if (wrapX || wrapY) drawWrapped(rt, inst, view, wrapX, wrapY); else drawInstance(rt, inst);
+        }
         for (const inst of fs.instances) if (!inst.inBackground && (inst.layer || 0) === li) drawInstance(rt, inst);
       }
     } else {

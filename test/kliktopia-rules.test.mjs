@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { decodeTgfImage, readInk } from '../src/format/tgf.js';
 import { exeBuild, fiveBit, imageToScreen, screenBits } from '../src/format/screencolour.js';
 import { bandedStops } from '../src/runtime/render.js';
-import { DRAW_EXTENSIONS } from '../src/runtime/ext-draw.js';
+import { DRAW_EXTENSIONS, flameStep } from '../src/runtime/ext-draw.js';
 import { ByteReader } from '../src/format/bytereader.js';
 import { readAnimation, readObjectCommon } from '../src/format/loaders/objects.js';
 import { APP_EXTENSIONS } from '../src/runtime/ext-apps.js';
@@ -407,6 +407,47 @@ test('move: gravity towards an object, thrown back by a surface', () => {
   run(22, [270]); assert.deepEqual([Math.round(s.vx), Math.round(s.vy)], [-100, -50]);
   run(22, [0]); assert.deepEqual([Math.round(s.vx), Math.round(s.vy)], [-100, 50]);
   run(13, [], [{ x: 0, y: -10 }]); assert.equal(s.angle, 90);
+});
+
+test('layers with a scroll coefficient: backdrops and objects move by the rest', () => {
+  const thing = (layer, flags = {}) => ({ x: 100, y: 365, layer, item: { properties: { obstacleType: 1, flags } }, setPosition(x, y) { this.x = x; this.y = y; } });
+  const layer = (c, on = true) => ({ flags: { xCoefficient: on, yCoefficient: on }, xCoeff: c, yCoeff: c });
+  const fs = new FrameState({ game: {} }, { layers: [layer(0.5), layer(1), layer(1.2), layer(0.3, false)], width: 5000, height: 1500 });
+  fs.backdrops = [0, 1, 2, 3].map((l) => thing(l));
+  fs.instances = [thing(0), thing(0, { ScrollingIndependant: true })];
+  const before = fs.obstacles();
+  fs.scrolledTo(11, 0); fs.scrolledTo(11, 901);
+  assert.deepEqual(fs.backdrops.map((b) => [b.x, b.y]), [[106, 816], [100, 365], [98, 185], [100, 365]]);
+  assert.deepEqual(fs.instances.map((i) => [i.x, i.y]), [[106, 816], [111, 1266]]);
+  assert.notEqual(fs.obstacles(), before); // moved obstacles are sorted anew
+  fs.scrolledTo(0, 0);
+  assert.deepEqual(fs.backdrops.map((b) => [b.x, b.y]), Array(4).fill([100, 365]));
+});
+
+test('Encryption: every byte plus the key; popup menu: entries with sub-menus', () => {
+  const vfs = new VirtualFS(new Map([['a.rep', textToBytes('\\usbkflupsjb^')]]), 'crypt-test');
+  const def = EXTENSIONS.encryption;
+  const run = (n, args) => def.actions[n].executeInstance({ rt: { vfs }, expr: (e, i) => args[i] }, {});
+  run(1, ['a.rep', 1]); assert.equal(vfs.readText('a.rep'), '[trajektoria]');
+  run(0, ['a.rep', 1]); assert.equal(vfs.readText('a.rep'), '\\usbkflupsjb^');
+  const entry = (depth, sep, text) => `${String.fromCharCode(depth, sep)}\0\0\0\0${text}\0`;
+  const data = `\0\0\0\0\x05\0\0\0${entry(0, 0, 'New')}${entry(1, 0, 'Level')}${entry(0, 1, '---')}${entry(0, 0, 'Save')}${entry(0, 0, 'Quit')}`;
+  const inst = {}; EXTENSIONS.popupmenu.create(inst, new ByteReader(textToBytes(data)));
+  assert.deepEqual(inst.ext.labels, ['Level', 'Save', 'Quit']);
+  assert.deepEqual(inst.ext.items.map((i) => [i.text, i.n, i.children?.length]), [['New', undefined, 1], ['---', undefined, undefined], ['Save', 1, undefined], ['Quit', 2, undefined]]);
+});
+
+test('Flame: mean of the four neighbours, moved on, less the cooling at the source', () => {
+  const heat = new Uint8Array(25); heat[1 * 5 + 2] = 200;
+  const cold = flameStep(heat, 5, 5, 0, 1, (x, y) => (x === 1 && y === 1 ? 16 : 2)); // one point down
+  const want = new Uint8Array(25);
+  want[1 * 5 + 2] = 48; want[3 * 5 + 2] = 48; want[2 * 5 + 1] = 34; want[2 * 5 + 3] = 48;
+  assert.deepEqual([...cold], [...want]);
+  // object data of the first flame of Solar Rescue: 32 x 152, down, speed 1
+  const data = Uint8Array.from('00000000200098001703ab02ac0200000000000000000000b400000001000000'.match(/../g), (h) => parseInt(h, 16));
+  const inst = { x: 0, y: 0 };
+  DRAW_EXTENSIONS.flame.create(inst, new ByteReader(data), { game: { images: new Map() } });
+  assert.deepEqual([inst.ext.width, inst.ext.height, inst.ext.dx, inst.ext.dy].map((v) => v + 0), [32, 152, 0, 1]);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

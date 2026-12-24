@@ -229,6 +229,7 @@ const DirectSound = {
     18: act((inst, a) => trackOf(inst.ext, int(a(0)))?.play(Infinity)),
     19: act((inst, a) => { const x = trackOf(inst.ext, int(a(0))); if (x?.hz) x.setRate(num(a(1)) / x.hz); }),
     21: act((inst, a) => level(inst.ext, int(a(0)), a(1))),
+    28: act((inst) => drop(inst.ext, 'direct')), // free the directly played sound, after 4 (stop)
   },
   expressions: {},
 };

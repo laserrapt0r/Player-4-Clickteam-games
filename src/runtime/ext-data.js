@@ -948,6 +948,24 @@ const Browser = { create(inst) { inst.ext = {}; }, conditions: {}, actions: { 0:
 
 // Network and system extensions: no connection is made. MooSock (conditions
 // 0 connected, 1 disconnected, 2 error, 4 text received): never connected.
+// "Select Object": 1 = pick the object of a type by number, from 0 (Beyond
+// the Black Hole: the one player)
+const SelectObject = {
+  create(inst) { inst.ext = {}; },
+  conditions: {
+    1: {
+      poll: true,
+      checkInstance(interp, e) {
+        const o = objectsOf(interp, e, 0)[int(interp.expr(e, 1))];
+        if (!o) return false;
+        interp.selectFor(e, [o], e.params[0].value.objectInfo);
+        return true;
+      },
+    },
+  },
+  actions: {},
+  expressions: {},
+};
 const Offline = (conds, acts, exprs = {}) => ({
   create(inst) { inst.ext = {}; },
   conditions: Object.fromEntries(conds.map((i) => [i, NEVER])),
@@ -1409,4 +1427,13 @@ export const DATA_EXTENSIONS = {
   gammaset: Offline([], range(4)),
   kctaskpr: Offline([], range(6)),
   systray: Offline(range(8), range(16)),
+  dragwnd: Offline([], [0]), // drag the window by its picture
+  kcclkblk: Offline([], range(4)), // click blocker: clicks beside a full-screen game
+  // physics of which only the resting parts are used: 5 step, 6 gravity,
+  // 7 wall (Beyond the Black Hole; no moving body is ever added)
+  chipx: Offline([], [5, 6, 7]),
+  // counts hits, never shown (Death from Above; not in its screenshot either)
+  ibar: Offline([], [1]),
+  select: SelectObject,
+  defmenuops: { create(inst) { inst.ext = {}; }, conditions: {}, actions: { 7: act((inst, a, { rt }) => rt.audio?.setSamplesOn?.(true)) }, expressions: {} },
 };

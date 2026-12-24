@@ -16,6 +16,7 @@
 import { cssColor, setFont, ScrollBars } from './widgets.js';
 import { imageCanvas, systemText } from './render.js';
 import { t } from '../i18n.js';
+import { parseRtf } from '../format/rtf.js';
 import { eventCondition, fireExt as fireEvent } from './ext-data.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
@@ -521,6 +522,53 @@ function moveInstance(inst, x, y) {
   inst.x1 = x; inst.y1 = y; inst.x2 = x + w; inst.y2 = y + h;
 }
 
+function makeEdit(inst, s, rt) {
+  s.readOnly = !!s.flags.ReadOnly;
+  if (s.flags.HideOnStart) inst.visible = false;
+  inst.ext = s;
+  inst.x2 = inst.x1 + s.width;
+  inst.y2 = inst.y1 + s.height;
+  if (!rt.widgets) return;
+  const el = document.createElement(s.flags.Multiline ? 'textarea' : 'input');
+  // "Border" without "3D look": a black line (health bar of Macabre)
+  el.className = `knp-w knp-edit${s.flags.Border && !s.flags['3DLook'] ? ' flat' : ''}`;
+  if (!s.flags.Multiline) el.type = s.flags.Password ? 'password' : 'text';
+  el.spellcheck = false;
+  el.autocomplete = 'off';
+  setFont(el, s.font);
+  el.style.color = cssColor(s.fontColor, '#000');
+  el.style.background = s.flags.Transparent ? 'transparent' : (s.flags.SystemColor ? '#fff' : cssColor(s.backColor, '#fff'));
+  el.style.textAlign = s.flags.AlignCenter ? 'center' : s.flags.AlignRight ? 'right' : 'left';
+  if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
+  // multi-line: the bars of the style flags (WS_VSCROLL/WS_HSCROLL) are
+  // always shown, greyed while the text fits; with the horizontal bar
+  // lines do not wrap. Original (Net-Edit PRO main area and HTML Converter,
+  // both flags): empty field with both 16 px bars and the corner square.
+  if (s.flags.Multiline) {
+    el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
+    el.style.overflowX = s.flags.HorizontalScrollbar ? 'scroll' : 'hidden';
+    if (s.flags.HorizontalScrollbar) { el.wrap = 'off'; el.style.whiteSpace = 'pre'; }
+    if (s.flags.VerticalScrollbar || s.flags.HorizontalScrollbar) new ScrollBars(el, { v: s.flags.VerticalScrollbar && 'scroll', h: s.flags.HorizontalScrollbar && 'scroll' });
+  }
+  el.addEventListener('input', () => {
+    let v = el.value;
+    if (s.flags.Uppercase) v = v.toUpperCase();
+    if (s.flags.Lowercase) v = v.toLowerCase();
+    if (v !== el.value) { const at = el.selectionStart; el.value = v; el.setSelectionRange(at, at); }
+    if (v !== s.text) s.undo = s.text;
+    s.text = v;
+    s.modified = true;
+    s.selStart = el.selectionStart; s.selEnd = el.selectionEnd;
+  });
+  const sel = () => { s.selStart = el.selectionStart; s.selEnd = el.selectionEnd; };
+  for (const ev of ['select', 'keyup', 'mouseup', 'focus']) el.addEventListener(ev, sel);
+  el.addEventListener('focus', () => { s.focus = true; });
+  el.addEventListener('blur', () => { s.focus = false; });
+  el.addEventListener('mousedown', (e) => e.stopPropagation());
+  stopKeys(el);
+  rt.widgets.attach(inst, el);
+}
+
 const KcEdit = {
   create(inst, r, rt) {
     const s = { text: '', modified: false, enabled: true, readOnly: false, limit: 0, push: false };
@@ -536,50 +584,7 @@ const KcEdit = {
     } catch {
       s.width ??= 100; s.height ??= 20; s.flags ??= {};
     }
-    s.readOnly = !!s.flags.ReadOnly;
-    if (s.flags.HideOnStart) inst.visible = false;
-    inst.ext = s;
-    inst.x2 = inst.x1 + s.width;
-    inst.y2 = inst.y1 + s.height;
-    if (!rt.widgets) return;
-    const el = document.createElement(s.flags.Multiline ? 'textarea' : 'input');
-    // "Border" without "3D look": a black line (health bar of Macabre)
-    el.className = `knp-w knp-edit${s.flags.Border && !s.flags['3DLook'] ? ' flat' : ''}`;
-    if (!s.flags.Multiline) el.type = s.flags.Password ? 'password' : 'text';
-    el.spellcheck = false;
-    el.autocomplete = 'off';
-    setFont(el, s.font);
-    el.style.color = cssColor(s.fontColor, '#000');
-    el.style.background = s.flags.Transparent ? 'transparent' : (s.flags.SystemColor ? '#fff' : cssColor(s.backColor, '#fff'));
-    el.style.textAlign = s.flags.AlignCenter ? 'center' : s.flags.AlignRight ? 'right' : 'left';
-    if (!s.flags.Border && !s.flags['3DLook']) el.classList.add('noborder');
-    // multi-line: the bars of the style flags (WS_VSCROLL/WS_HSCROLL) are
-    // always shown, greyed while the text fits; with the horizontal bar
-    // lines do not wrap. Original (Net-Edit PRO main area and HTML Converter,
-    // both flags): empty field with both 16 px bars and the corner square.
-    if (s.flags.Multiline) {
-      el.style.overflowY = s.flags.VerticalScrollbar ? 'scroll' : 'hidden';
-      el.style.overflowX = s.flags.HorizontalScrollbar ? 'scroll' : 'hidden';
-      if (s.flags.HorizontalScrollbar) { el.wrap = 'off'; el.style.whiteSpace = 'pre'; }
-      if (s.flags.VerticalScrollbar || s.flags.HorizontalScrollbar) new ScrollBars(el, { v: s.flags.VerticalScrollbar && 'scroll', h: s.flags.HorizontalScrollbar && 'scroll' });
-    }
-    el.addEventListener('input', () => {
-      let v = el.value;
-      if (s.flags.Uppercase) v = v.toUpperCase();
-      if (s.flags.Lowercase) v = v.toLowerCase();
-      if (v !== el.value) { const at = el.selectionStart; el.value = v; el.setSelectionRange(at, at); }
-      if (v !== s.text) s.undo = s.text;
-      s.text = v;
-      s.modified = true;
-      s.selStart = el.selectionStart; s.selEnd = el.selectionEnd;
-    });
-    const sel = () => { s.selStart = el.selectionStart; s.selEnd = el.selectionEnd; };
-    for (const ev of ['select', 'keyup', 'mouseup', 'focus']) el.addEventListener(ev, sel);
-    el.addEventListener('focus', () => { s.focus = true; });
-    el.addEventListener('blur', () => { s.focus = false; });
-    el.addEventListener('mousedown', (e) => e.stopPropagation());
-    stopKeys(el);
-    rt.widgets.attach(inst, el);
+    makeEdit(inst, s, rt);
   },
   syncWidget(inst, el, host) {
     const s = inst.ext;
@@ -892,14 +897,155 @@ export function syncButton(inst, el, host) {
       : down && validImage(rt.game, pressed) ? pressed : normal;
     const url = imageUrl(rt, pick);
     if (url) {
-      el.style.backgroundImage = `url(${url})`;
-      if (s.buttonType === BITMAP) { el.textContent = ''; return; }
+      if (s.buttonType === BITMAP) { el.style.backgroundImage = `url(${url})`; el.textContent = ''; return; }
+      // picture and text side by side
+      const img = document.createElement('img');
+      img.src = url;
+      img.draggable = false;
+      img.style.marginRight = '4px';
+      const label = document.createElement('span');
+      label.textContent = systemText(rt.game, s.strings[0]);
+      el.replaceChildren(img, label);
+      return;
     }
   }
   el.textContent = systemText(rt.game, s.strings[0]);
 }
 
+// ------------------------------------------------------------- kcriched
+// "Rich Edit Object": i16 width, i16 height, u32, … LOGFONT at 280. Action 0
+// loads a text or RTF file (shown as plain text). Look and wrapping after the
+// original (help of AGwaK Adventures: sunken frame, vertical bar).
+const KcRichEdit = {
+  create(inst, r, rt) {
+    const s = { text: '', modified: false, enabled: true, limit: 0, push: false };
+    s.flags = { Multiline: true, VerticalScrollbar: true, '3DLook': true, ReadOnly: true };
+    try {
+      s.width = r.i16(); s.height = r.i16();
+      r.skip(276);
+      s.font = { height: r.i32(), width: r.i32() };
+      r.skip(8);
+      s.font.weight = r.i32();
+      s.font.italic = r.byte(); s.font.underline = r.byte();
+      r.skip(6);
+      s.font.faceName = r.ascii(32).split('\0')[0];
+    } catch { s.width ??= 200; s.height ??= 100; }
+    makeEdit(inst, s, rt);
+  },
+  syncWidget: (inst, el, host) => KcEdit.syncWidget(inst, el, host),
+  conditions: {},
+  actions: {
+    0: { executeInstance(interp, e, inst) {
+      const file = interp.expr(e, 0);
+      let text = interp.rt.vfs.readText(file) ?? '';
+      if (/^\{\\rtf/.test(text)) text = parseRtf(text).map((p) => p.runs.map((x) => x.text).join('')).join('\n');
+      setEditText(inst.ext, systemText(interp.rt.game, text));
+      inst.ext.scroll = 'top';
+      inst.ext.selStart = inst.ext.selEnd = 0;
+    } },
+  },
+  expressions: {},
+};
+
+// ------------------------------------------------------------- PopupMenu
+// EDITDATA: u32, u32 count, per entry u8 depth, u8 separator, u32 id, text.
+// Action 9 shows the menu at the mouse, condition 1 = entry (text) chosen
+// (level editor of Bibly Revolution).
+const PopupMenu = {
+  create(inst, r) {
+    const items = [];
+    const path = [items];
+    const labels = [];
+    try {
+      r.skip(4);
+      for (let k = r.u32(); k > 0; k--) {
+        const depth = Math.min(r.byte(), path.length - 1), separator = r.byte() === 1;
+        r.skip(4);
+        const it = { separator, text: r.string(false) };
+        if (depth > 0) path[depth] ??= [];
+        path.length = depth + 1;
+        path[depth].push(it);
+        it.children = path[depth + 1] = [];
+      }
+    } catch { /* short */ }
+    const number = (list) => {
+      for (const it of list) {
+        if (!it.children?.length) delete it.children; else number(it.children);
+        if (!it.children && !it.separator) it.n = labels.push(it.text) - 1;
+      }
+    };
+    number(items);
+    inst.ext = { items, labels };
+  },
+  conditions: { 1: eventCondition((inst, p, a) => str(a(0)) === p.text) },
+  actions: {
+    9: { executeInstance({ rt }, e, inst) {
+      const { items, labels } = inst.ext;
+      const v = rt.view;
+      rt.openPopup({
+        menu: items, title: '', text: '', buttons: labels, cancel: -1,
+        x: (rt.input.mouseX ?? 0) - (v?.scrollX ?? 0) + (v?.offX ?? 0), y: (rt.input.mouseY ?? 0) - (v?.scrollY ?? 0) + (v?.offY ?? 0),
+        done: (i) => { if (labels[i] !== undefined) fireEvent(rt, inst, -82, { text: labels[i] }); },
+      });
+    } },
+  },
+  expressions: {},
+};
+
+// ----------------------------------------------------------- TreeControl
+// EDITDATA: u16 width, u16 height. 16 fills the tree with a folder, 10/11
+// show/hide; expression 5 = chosen entry, 0(entry) = its path below the
+// folder (level editor of Bibly Revolution: "Level/Homemade/" + path).
+const TreeControl = {
+  create(inst, r, rt) {
+    const s = { lines: [], paths: [], sel: -1, version: 0 };
+    try { s.width = r.u16(); s.height = r.u16(); } catch { s.width ??= 150; s.height ??= 150; }
+    inst.ext = s;
+    inst.x2 = inst.x1 + s.width;
+    inst.y2 = inst.y1 + s.height;
+    if (!rt.widgets) return;
+    const el = document.createElement('div');
+    el.className = 'knp-w knp-list';
+    el.style.whiteSpace = 'pre';
+    el.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const it = e.target.closest?.('.knp-item');
+      if (it) { s.sel = +it.dataset.index; s.version++; }
+    });
+    rt.widgets.attach(inst, el);
+  },
+  syncWidget(inst, el, host) {
+    const s = inst.ext;
+    if (el._version !== s.version) { el._version = s.version; renderItems(el, s, host.rt); }
+  },
+  conditions: {},
+  actions: {
+    10: { executeInstance(interp, e, inst) { inst.visible = true; } },
+    11: { executeInstance(interp, e, inst) { inst.visible = false; } },
+    16: { executeInstance(interp, e, inst) {
+      const s = inst.ext;
+      const { vfs } = interp.rt;
+      const root = str(interp.expr(e, 0)).replace(/[\\/]+$/, '');
+      s.lines = []; s.paths = []; s.sel = -1;
+      const walk = (below, depth) => {
+        const add = (name) => { s.lines.push('   '.repeat(depth) + name); s.paths.push(below + name); };
+        for (const d of vfs.listDirs(`${root}/${below}*`)) { add(d); if (depth < 8) walk(`${below}${d}/`, depth + 1); }
+        for (const f of vfs.list(`${root}/${below}*.*`)) add(f);
+      };
+      walk('', 0);
+      s.version++;
+    } },
+  },
+  expressions: {
+    0: (ev, st, tok, inst) => { const [i] = ev.args(st, 1); return inst?.ext?.paths[int(i) - 1] ?? ''; },
+    5: (ev, st, tok, inst) => (inst?.ext?.sel ?? -1) + 1,
+  },
+};
+
 export const CONTROL_EXTENSIONS = {
+  kcriched: KcRichEdit,
+  popupmenu: PopupMenu,
+  treecontrol: TreeControl,
   kclist: KcList,
   kccombo: KcCombo,
   kcedit: KcEdit,
