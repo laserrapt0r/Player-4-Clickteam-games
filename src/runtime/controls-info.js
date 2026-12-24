@@ -34,7 +34,7 @@ const TRIVIAL = new Set(['Always', 'NotAlways', 'Once', 'StartOfFrame', 'Remark'
 const INPUT_CONDS = new Set(['KeyPressed', 'KeyDown', 'AnyKeyPressed', 'PlayerKeyPressed', 'PlayerKeyDown',
   'MouseClicked', 'MouseClickedInZone', 'ObjectClicked', 'MouseOnObject', 'MouseInZone', 'WhileMousePressed',
   'MouseWheelUp', 'MouseWheelDown', 'MenuSelected', 'AnswerTrue', 'AnswerFalse', 'AnswerMatches']);
-const CONTROL_EXT = { kcbutton: 'button', gfbutton: 'button', kclist: 'list', kccombo: 'list', kcedit: 'edit', cragedit: 'edit' };
+const CONTROL_EXT = { kcbutton: 'button', gfbutton: 'button', kclist: 'list', kccombo: 'list', gfcombo: 'list', gflist: 'list', kcedit: 'edit', cragedit: 'edit' };
 
 // ------------------------------------------------------------ key names
 

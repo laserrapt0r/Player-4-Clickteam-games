@@ -1,0 +1,25 @@
+{
+  "match": "KREW",
+  "comment": "Escape stellt über KcDialog eine Ja/Nein-Frage (polnischer Text, Zeichensatz 238); Ja beendet das Spiel",
+  "frame": 4,
+  "seed": 1,
+  "duration": 6,
+  "steps": [
+    {
+      "t": 2,
+      "key": "Esc"
+    },
+    {
+      "t": 3,
+      "assert": "__knp.runtime.popup?.buttons.length === 2 && document.querySelector('.knp-msgbox .text').textContent === 'Czy na pewno chcesz wyjść z gry?'"
+    },
+    {
+      "t": 4,
+      "assert": "(() => { document.querySelector('.knp-msgbox button').click(); return true; })()"
+    },
+    {
+      "t": 5,
+      "assert": "!__knp.runtime.popup && !__knp.runtime.running"
+    }
+  ]
+}

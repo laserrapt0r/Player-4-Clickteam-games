@@ -14,8 +14,9 @@
 // Without a WidgetHost (Node) the objects keep their state only.
 
 import { cssColor, setFont, ScrollBars } from './widgets.js';
-import { imageCanvas } from './render.js';
+import { imageCanvas, systemText } from './render.js';
 import { t } from '../i18n.js';
+import { eventCondition, fireExt as fireEvent } from './ext-data.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const int = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
@@ -160,6 +161,7 @@ function listActions(combo) {
     12: { executeInstance(interp, e, inst) { inst.ext.wantFocus = true; } },
     13: { executeInstance() {} }, // highlight
     14: { executeInstance() {} }, // dehighlight
+    15: { executeInstance(interp, e, inst) { const p = interp.positions(e, e.params[0]?.value)[0]; if (p) moveInstance(inst, p.x, p.y); } }, // (The Spirit Engine)
   };
 }
 
@@ -222,12 +224,12 @@ function scrollToRow(list, i) {
   if (top < 0) list.scrollTop += top; else if (below > 0) list.scrollTop += Math.min(below, top);
 }
 
-function renderItems(container, s, onPick) {
+function renderItems(container, s, rt, onPick) {
   container.textContent = '';
   s.lines.forEach((line, i) => {
     const it = document.createElement('div');
     it.className = `knp-item${i === s.sel ? ' sel' : ''}`;
-    it.textContent = line || ' ';
+    it.textContent = systemText(rt.game, line) || ' ';
     it.dataset.index = String(i);
     onPick?.(it, i);
     container.appendChild(it);
@@ -310,11 +312,11 @@ const KcList = {
     rt.widgets.attach(inst, el);
   },
   update: updateEvents,
-  syncWidget(inst, el) {
+  syncWidget(inst, el, host) {
     const s = inst.ext;
     if (el._version !== s.version) {
       el._version = s.version;
-      renderItems(el, s);
+      renderItems(el, s, host.rt);
     }
     if (s.scrollTo !== undefined && s.scrollTo >= 0) {
       scrollToRow(el, s.scrollTo);
@@ -331,6 +333,12 @@ const KcList = {
     22: { executeInstance(interp, e, inst) { inst.ext.scrollTo = 0; } },
     23: { executeInstance(interp, e, inst) { inst.ext.scrollTo = int(interp.expr(e, 0)) + inst.ext.indexOffset; } },
     24: { executeInstance(interp, e, inst) { inst.ext.scrollTo = inst.ext.lines.length - 1; } },
+    30: { // change a line (Alphabits Scramble)
+      executeInstance(interp, e, inst) {
+        const s = inst.ext, at = int(interp.expr(e, 0)) + s.indexOffset;
+        if (at >= 0 && at < s.lines.length) { s.lines[at] = str(interp.expr(e, 1)); s.version++; }
+      },
+    },
   },
   expressions: listExpressions(false),
 };
@@ -394,21 +402,23 @@ const KcCombo = {
     rt.widgets.attach(inst, el);
   },
   update: updateEvents,
-  syncWidget(inst, el) {
+  syncWidget(inst, el, host) {
     const s = inst.ext;
     const list = el._list;
     if (el._simple) {
-      if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
-      if (el._version !== s.version) { el._version = s.version; renderItems(list, s); }
+      const shown = systemText(host.rt.game, s.editText);
+    if (el._txt.textContent !== shown) el._txt.textContent = shown || ' ';
+      if (el._version !== s.version) { el._version = s.version; renderItems(list, s, host.rt); }
       if (s.scrollTo !== undefined && s.scrollTo >= 0) { scrollToRow(list, s.scrollTo); s.scrollTo = undefined; }
       if (s.wantFocus) { s.wantFocus = false; el.focus({ preventScroll: true }); }
       return;
     }
     if (!list.isConnected) el.parentElement?.appendChild(list);
-    if (el._txt.textContent !== s.editText) el._txt.textContent = s.editText || ' ';
+    const shown = systemText(host.rt.game, s.editText);
+    if (el._txt.textContent !== shown) el._txt.textContent = shown || ' ';
     if (el._version !== s.version) {
       el._version = s.version;
-      renderItems(list, s);
+      renderItems(list, s, host.rt);
     }
     const open = !!s.open && inst.visible;
     if (open !== el._open) {
@@ -533,7 +543,8 @@ const KcEdit = {
     inst.y2 = inst.y1 + s.height;
     if (!rt.widgets) return;
     const el = document.createElement(s.flags.Multiline ? 'textarea' : 'input');
-    el.className = 'knp-w knp-edit';
+    // "Border" without "3D look": a black line (health bar of Macabre)
+    el.className = `knp-w knp-edit${s.flags.Border && !s.flags['3DLook'] ? ' flat' : ''}`;
     if (!s.flags.Multiline) el.type = s.flags.Password ? 'password' : 'text';
     el.spellcheck = false;
     el.autocomplete = 'off';
@@ -577,6 +588,7 @@ const KcEdit = {
       if (el.value !== s.text) el.value = s.text;
       try { el.setSelectionRange(s.selStart ?? s.text.length, s.selEnd ?? s.text.length); } catch { /* hidden */ }
     }
+    if (s.newBack) { const { r, g, b } = s.newBack; el.style.backgroundColor = `rgb(${r},${g},${b})`; s.newBack = null; }
     if (el.readOnly !== s.readOnly) el.readOnly = s.readOnly;
     if (el.disabled === s.enabled) el.disabled = !s.enabled;
     const max = s.limit > 0 ? s.limit : -1;
@@ -639,6 +651,7 @@ const KcEdit = {
     30: { executeInstance(interp, e, inst) { inst.ext.wantBlur = true; } },
     31: { executeInstance(interp, e, inst) { inst.ext.scroll = 'top'; } },
     33: { executeInstance(interp, e, inst) { inst.ext.scroll = 'end'; } },
+    35: { executeInstance(interp, e, inst) { inst.ext.newBack = interp.val(e, 0); } }, // background colour (Frikik: empty fields turn red)
   },
   expressions: {
     0: (ev, st, tok, inst) => inst?.ext?.text ?? '',
@@ -690,6 +703,43 @@ const KcPop = {
   conditions: Object.fromEntries([1, 2, 3, 4].map((code, i) => [i,
     { checkInstance: (interp, e, inst) => inst.ext?.result === code }])),
   actions: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i, popAction(i)])),
+  expressions: {},
+};
+
+// ------------------------------------------------ kcdialog, gfdialogs
+// Message box and asker. Conditions in alphabetical order: 0 abort, 1 cancel,
+// 2 ignore, 3 no, 4 OK, 5 retry, 6 yes, 7 a text was entered (derived: KREW
+// ends with 6 after "are you sure?" and notes 3 and 6 as the two answers to
+// a question; DownCounter compares 7 with a password). Actions of KREW:
+// 0 title, 1 text, 3/4 icon, 6 "yes" and "no", 12/13 first or second button
+// chosen in advance, 16 show; DownCounter: 21 ask for a text. Buttons of
+// other actions are not known (OK).
+const DIALOG = (fn) => ({ executeInstance(interp, e, inst) { fn(inst.ext, interp, e, inst); } });
+const KcDialog = {
+  create(inst) { inst.ext = { title: '', text: '', buttons: [['btn.ok', 4]], icon: 0 }; },
+  conditions: {
+    ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((n) => [n, eventCondition()])),
+    7: eventCondition((inst, p, a) => str(a(0)) === p.text),
+  },
+  actions: {
+    0: DIALOG((s, i, e) => { s.title = str(i.expr(e, 0)); }),
+    1: DIALOG((s, i, e) => { s.text = str(i.expr(e, 0)); }),
+    3: DIALOG((s) => { s.icon = 4; }),
+    4: DIALOG((s) => { s.icon = 4; }),
+    6: DIALOG((s) => { s.buttons = [['btn.yes', 6], ['btn.no', 3]]; }),
+    12: { executeInstance() {} },
+    13: { executeInstance() {} },
+    16: DIALOG((s, i, e, inst) => {
+      const { buttons } = s;
+      i.rt.openPopup({
+        title: s.title, text: s.text, icon: s.icon,
+        buttons: buttons.map(([key]) => t(key)), buttonKeys: buttons.map(([key]) => key),
+        cancel: buttons.length === 1 ? 0 : undefined,
+        done: (n) => { if (buttons[n]) fireEvent(i.rt, inst, -81 - buttons[n][1]); },
+      });
+    }),
+    21: DIALOG((s, i, e, inst) => i.rt.askText?.(() => s.title || s.text, 40, (text) => fireEvent(i.rt, inst, -88, { text }))),
+  },
   expressions: {},
 };
 
@@ -828,7 +878,7 @@ export function syncButton(inst, el, host) {
       box.className = 'box';
       box.textContent = s.values[i] ? (s.buttonType === RADIO ? '●' : '✓') : '';
       const t = document.createElement('span');
-      t.textContent = label ?? '';
+      t.textContent = systemText(rt.game, label);
       if (s.enabled[i] === false) t.style.color = '#808080';
       row.append(box, t);
       el.appendChild(row);
@@ -846,7 +896,7 @@ export function syncButton(inst, el, host) {
       if (s.buttonType === BITMAP) { el.textContent = ''; return; }
     }
   }
-  el.textContent = s.strings[0] ?? '';
+  el.textContent = systemText(rt.game, s.strings[0]);
 }
 
 export const CONTROL_EXTENSIONS = {
@@ -855,6 +905,7 @@ export const CONTROL_EXTENSIONS = {
   kcedit: KcEdit,
   gfedit: KcEdit, // The Games Factory's builds
   gflist: KcList,
+  gfcombo: KcCombo,
   // CragEdit (quikhtml "Main Text Box"): Editierfeld im KCEDIT-Layout
   // (oldext.js gleicht 2 Zusatzbytes aus) mit denselben ACEs wie KCEDIT
   // (Datei laden/speichern,
@@ -863,4 +914,8 @@ export const CONTROL_EXTENSIONS = {
   cragedit: KcEdit,
   kcpop: KcPop,
   kcwctrl: KcWctrl,
+  // Window Object: width and height at once (Final Vision: the window half or whole size)
+  kcwnd: { create: KcWctrl.create, conditions: {}, actions: { 12: W((s, i, e) => resize(i.rt, i.expr(e, 0), i.expr(e, 1))) }, expressions: {} },
+  kcdialog: KcDialog,
+  gfdialogs: KcDialog,
 };

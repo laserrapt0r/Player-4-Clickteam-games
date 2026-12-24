@@ -375,6 +375,15 @@ const StringManip = {
   },
 };
 
+// ChangeAnim: speed of the animations of an object (Within a Deep Forest: a
+// little different for every lava lake)
+const AnimationSpeed = {
+  create(inst) { inst.ext = {}; },
+  conditions: {},
+  actions: { 0: act((inst, a, interp, e) => { const v = int(a(1)); for (const o of objectsOf(interp, e, 0)) { o.speedForced = true; o.forcedSpeed = v; o.updateAnimSpeed(); } }) },
+  expressions: {},
+};
+
 // Power (derived: The Elf Brothers, "25 * power(2, n - 1)")
 const Power = { create(inst) { inst.ext = {}; }, conditions: {}, actions: {}, expressions: { 0: expr(2, (inst, [a, b]) => num(num(a) ** num(b))) } };
 
@@ -537,6 +546,7 @@ const Joystick = {
     0: expr(1, (inst, [n]) => Math.round((pad(n)?.axes[0] ?? 0) * 1000)),
     1: expr(1, (inst, [n]) => Math.round((pad(n)?.axes[1] ?? 0) * 1000)),
     2: expr(1, (inst, [n]) => Math.round((pad(n)?.axes[2] ?? 0) * 1000)),
+    22: expr(1, (inst, [n]) => 1 + (pad(n)?.buttons.findIndex((b) => b.pressed) ?? -1)), // number of the pressed button (settings of Arvoesine)
   },
 };
 
@@ -578,6 +588,7 @@ const AdvDir = {
     0: expr(4, (inst, a) => Math.round(angleBetween(...a) / 11.25) % 32),
     1: expr(4, (inst, a) => angleBetween(...a)),
     2: expr(4, (inst, a) => Math.trunc(distance(...a))),
+    4: expr(4, (inst, a) => Math.trunc(distance(...a))), // (derived: pull towards the mouse in Within a Deep Forest)
     5: expr(3, (inst, a) => turnToward(...a)),
     8: expr(1, (inst, [n]) => inst.ext.nearest[int(n)]?.id ?? 0),
   },
@@ -984,8 +995,15 @@ const Mover = {
     9: act((inst, a) => { inst.ext.max = num(a(0)); }),
     10: act((inst, a) => { inst.ext.vx = num(a(0)); }),
     11: act((inst, a) => { inst.ext.vy = num(a(0)); }),
+    13: act((inst, a, interp, e) => { // gravity points to an object (magnets of The Modarchive Story II)
+      const s = inst.ext, o = s.target, to = objectsOf(interp, e, 0)[0];
+      if (o && to) s.angle = angleBetween(o.x, o.y, to.x, to.y);
+    }),
     20: act((inst) => { inst.ext.running = false; }),
     21: act((inst) => { inst.ext.running = true; }),
+    22: act((inst, a) => { // thrown back by a surface lying at this angle (Solar Rescue: walls 270, roof 0)
+      const s = inst.ext; polar(s, Math.hypot(s.vx, s.vy), 2 * num(a(0)) - heading(s));
+    }),
     24: act((inst, a, interp, e) => { // pull towards an object (negative: push away)
       const s = inst.ext, o = s.target, to = interp.getInstances(e, e.params[1]?.value?.objectInfo)[0];
       if (o && to) push(s, num(a(0)), angleBetween(o.x, o.y, to.x, to.y));
@@ -1360,6 +1378,7 @@ export const DATA_EXTENSIONS = {
   stringmanip: StringManip,
   timex: TimeX,
   power: Power,
+  changeanim: AnimationSpeed,
   mousewheel: MouseWheel,
   ctrlx: CtrlX,
   joystick: Joystick,

@@ -20,6 +20,8 @@ import { mciCommand } from '../src/runtime/extensions.js';
 import { FrameState } from '../src/runtime/framestate.js';
 import { RuntimeCore } from '../src/runtime/runtime.js';
 import { Input } from '../src/runtime/input.js';
+import { EXTENSIONS } from '../src/runtime/extensions.js';
+import { decodeFlic } from '../src/format/knppicture.js';
 import { VirtualFS, textToBytes } from '../src/runtime/vfs.js';
 
 let failed = 0;
@@ -352,6 +354,59 @@ test('GetPix, Power, StringManip', () => {
   assert.deepEqual([get(1, 1, 0), get(5, 1, 0), get(1, 5, 0)], [10 | (20 << 8) | (30 << 16), 10, 0]);
   assert.equal(extension(DATA_EXTENSIONS.power).get(0, 2, 5), 32);
   assert.equal(extension(DATA_EXTENSIONS.stringmanip).get(6, '#', 'ab#c#'), 3);
+});
+
+// three pictures of 2x1 points: colours 0/1, then 1/1, then 1/0; 100 ms each
+function film() {
+  const chunk = (type, ...body) => { const n = body.length + 6; return [n & 255, n >> 8, 0, 0, type, 0, ...body]; };
+  const record = (...chunks) => { const b = chunks.flat(), n = b.length + 16; return [n & 255, n >> 8, 0, 0, 0xFA, 0xF1, chunks.length, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...b]; };
+  const head = new Uint8Array(128); const v = new DataView(head.buffer);
+  v.setUint16(4, 0xAF12, true); v.setUint16(6, 3, true); v.setUint16(8, 2, true); v.setUint16(10, 1, true); v.setUint32(16, 100, true); v.setUint32(80, 128, true);
+  return Uint8Array.from([...head,
+    ...record(chunk(4, 1, 0, 0, 2, 9, 9, 9, 200, 100, 50), chunk(15, 1, 0xFE, 0, 1)),
+    ...record(chunk(7, 1, 0, 1, 0, 0, 1, 1, 1)), ...record(chunk(16, 1, 0)), ...record(chunk(13))]);
+}
+
+test('FLC: pictures, colour 0 transparent', () => {
+  const f = decodeFlic(film(), { clear: true });
+  assert.deepEqual([f.frames.length, f.delayMs], [3, 100]);
+  assert.deepEqual(f.frames.map((p) => [...p.rgba]), [[9, 9, 9, 0, 200, 100, 50, 255], [200, 100, 50, 255, 200, 100, 50, 255], [200, 100, 50, 255, 9, 9, 9, 0]]);
+});
+
+test('KCFLX: play, pause, go to a picture, end, repeat', () => {
+  const make = (options) => {
+    const path = [...'C:\\x\\a.flc'].map((c) => c.charCodeAt(0));
+    const data = Uint8Array.from([options, 0, 4, 0, ...path, 0, ...new Array(320).fill(0)]);
+    const rt = { tickCount: 0, frameRate: 50, game: { isOld: 'mmf1' }, vfs: new VirtualFS(new Map([['movies/a.flc', film()]]), 'flc-test') };
+    const inst = { x: 100, y: 50, objectType: 40 };
+    const def = EXTENSIONS.kcflx;
+    def.create(inst, new ByteReader(data), rt);
+    const run = (n) => { for (let i = 0; i < n; i++) { rt.tickCount++; def.update(inst, rt); } return inst.flc.frame; };
+    const act = (n, ...args) => def.actions[n].executeInstance({ rt, expr: (e, i) => e.args[i] }, { args }, inst);
+    return { inst, run, act };
+  };
+  const a = make(0x88);
+  assert.deepEqual([a.run(4), a.run(1), a.run(5), a.inst.flc.done], [0, 1, 2, false]);
+  assert.deepEqual([a.run(20), a.inst.flc.done], [2, true]);
+  a.act(7, 1); a.act(2);
+  assert.equal(a.run(30), 0);
+  a.act(3);
+  assert.equal(a.run(5), 1);
+  a.act(4, 20); // 20 ms per picture
+  assert.equal(a.run(1), 2);
+  const b = make(0xA8);
+  assert.deepEqual([b.run(14), b.run(1), b.run(5)], [2, 0, 1]);
+  const c = make(0x8C);
+  assert.deepEqual([c.inst.x1, c.inst.x2, c.inst.y1], [99, 101, 49]);
+});
+
+test('move: gravity towards an object, thrown back by a surface', () => {
+  const inst = {}; const def = DATA_EXTENSIONS.move; def.create(inst);
+  const s = inst.ext; s.vx = 100; s.vy = -50; s.target = { x: 0, y: 0 };
+  const run = (n, args = [], list = []) => def.actions[n].executeInstance({ expr: (e, i) => args[i], getInstances: () => list }, { params: [{ value: { objectInfo: 1 } }] }, inst);
+  run(22, [270]); assert.deepEqual([Math.round(s.vx), Math.round(s.vy)], [-100, -50]);
+  run(22, [0]); assert.deepEqual([Math.round(s.vx), Math.round(s.vy)], [-100, 50]);
+  run(13, [], [{ x: 0, y: -10 }]); assert.equal(s.angle, 90);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

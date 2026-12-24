@@ -343,8 +343,8 @@ async function scrollBarChecks(folder) {
   // thumb where Chrome puts the thumb of a scroll bar (see ScrollBars.update)
   const follows = (s) => near(s.tlen, (s.ch / s.sh) * s.track, 0.51)
     && near(s.tpos, s.top > s.max - 1 ? s.track - s.tlen : Math.trunc((s.top * (s.track - s.tlen)) / s.max), 1);
-  ok(s0.native === 'none' && s0.cw === 620 && s0.ch === 434 && s0.onTop && s0.shown && near(s0.v.w, 16 * s0.k, 0.6) && near(s0.h.h, 16 * s0.k, 0.6)
-    && near(s0.v.r, s0.e.r - 2 * s0.k) && near(s0.h.b, s0.e.b - 2 * s0.k) && near(s0.v.t, s0.e.t + 2 * s0.k) && s0.tpos === 0 && follows(s0),
+  ok(s0.native === 'none' && s0.cw === 622 && s0.ch === 436 && s0.onTop && s0.shown && near(s0.v.w, 16 * s0.k, 0.6) && near(s0.h.h, 16 * s0.k, 0.6)
+    && near(s0.v.r, s0.e.r - 1 * s0.k) && near(s0.h.b, s0.e.b - 1 * s0.k) && near(s0.v.t, s0.e.t + 1 * s0.k) && s0.tpos === 0 && follows(s0),
     `Rollbalken (${browserName}, Skalierung ${s0.k.toFixed(3)}): eigene Balken ${s0.v.w.toFixed(1)} px breit am rechten und unteren Rand, Browser-Balken aus (${s0.native}), Inhalt ${s0.cw}x${s0.ch}, Schieber ${s0.tlen}/${s0.track} px bei ${s0.ch}/${s0.sh} px sichtbar`);
   await screenshot('06-rollbalken');
   // drag the thumb 60 own pixels down with the mouse

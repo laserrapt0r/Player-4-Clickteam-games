@@ -225,6 +225,9 @@ const DirectSound = {
     4: act((inst) => trackOf(inst.ext, 'direct')?.stop()),
     5: act((inst, a) => trackOf(inst.ext, int(a(0)))?.play()),
     14: act((inst, a) => drop(inst.ext, int(a(0)))),
+    // derived from the flying sounds in the secrets of Within a Deep Forest
+    18: act((inst, a) => trackOf(inst.ext, int(a(0)))?.play(Infinity)),
+    19: act((inst, a) => { const x = trackOf(inst.ext, int(a(0))); if (x?.hz) x.setRate(num(a(1)) / x.hz); }),
     21: act((inst, a) => level(inst.ext, int(a(0)), a(1))),
   },
   expressions: {},

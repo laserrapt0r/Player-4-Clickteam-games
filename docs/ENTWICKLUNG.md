@@ -63,8 +63,8 @@ Werten A–C, die Tabellen sind aus dem Korpus erschlossen). Nicht
 unterstützt: MMF-1-Projektdateien (`.cca` mit Kennung `CnC2`, Editorformat;
 Befund in [`docs/weitere-formate.md`](docs/weitere-formate.md)) – im
 Ordner-/Zip-Modus wird stattdessen das gebaute Spiel daneben geladen.
-FLC-Intros (Erweiterungen GFFLX/KCFLX, Aktionen „abspielen“/„anhalten“
-erschlossen) werden nur zeitlich simuliert. Die MCI-Erweiterung KCMCI
+FLI/FLC-Filme (Erweiterungen GFFLX/KCFLX) liegen neben dem Spiel und werden
+abgespielt; Farbe 0 ist durchsichtig. Fehlt die Datei, zählt nur die Zeit. Die MCI-Erweiterung KCMCI
 spielt MIDI/WAV-Dateien aus dem Spielordner (`play`/`stop`/`close`/`pause`/
 `resume`/`seek`, `open … alias`, über das virtuelle Dateisystem, s. u.) und
 beantwortet `status <gerät> length|position|mode|channels|bitspersample|
@@ -255,8 +255,21 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   runden Lupe bei Stärke 0,5, das Drehtempo der Geschütze und Zahl und Tempo
   der Funken. Weniger sicher: andere Lupenstärken, Zielwahl bei mehreren
   Zielen, Verteilung der Funken.
-- **Power, MouseWheel, StringManip 6** (`ext-data.js`): nur aus den Ereignissen
-  erschlossen.
+- **FLC-Filme** (`extensions.js`): Dauer, Durchsichtigkeit und Ablauf in
+  Macabre Bild für Bild verglichen; die Bilder zählen ab 1. Option 0x04 (Lage =
+  Mitte) aus Tonk37, 0x20 (Wiederholung) aus den sprechenden Köpfen erschlossen.
+- **Schießen mit Tempo 0** (`actions.js`) erzeugt das Objekt an Ort und Stelle
+  (Flammen in Macabre). Etwa 35 Titel legen so Explosionen, Blut und
+  Einschusslöcher ab; früher flogen sie mit Tempo 100 davon.
+- **Nur aus den Ereignissen erschlossen**: Power, MouseWheel, StringManip 6,
+  ChangeAnim (Animationstempo), AdvDir 4, Bewegungsmodul „move“ 13 und 22
+  (Schwerkraft zu einem Objekt, Abprallen), Window Object 12 (Fenstergröße),
+  kcdialog/gfdialogs (Meldungsfenster, Texteingabe), gfcombo, „Lage setzen“
+  für Knöpfe und Listen, DSound2 18/19 (Wiederholung, Abtastrate). KCMIXER 1
+  und 2 merken sich nur ihren Wert: welche Regler es sind, ist unbekannt.
+- **Weiter offen, weil Beleg fehlt**: ibar (Death from Above), Bullet 22
+  (Samhain), PlatSwing (Arvoesine), Encryption und Dateiauswahl (Frikik),
+  TreeControl/PopupMenu (Leveleditor von Bibly Revolution).
 - **Active Picture in MMF 1** (`ext-draw.js`): durchsichtig nur mit Bit 0x10,
   dann in der Farbe des ersten Punkts.
 
@@ -300,6 +313,13 @@ Takt), nicht aus dem Code der Module.
 - „Frame-Beginn“ ist auch hinten in einer Ereigniszeile nur im ersten Takt wahr.
 - Texte von Nicht-Unicode-Spielen werden nach dem Zeichensatz ihrer Schrift
   gelesen (238 = Codepage 1250, `textInCharset`).
+  Texte ohne eigene Schrift (Meldungsfenster, Menüs, Listen, Schaltflächen)
+  nehmen den häufigsten nicht westlichen Zeichensatz der Spielschriften
+  (`systemText`), denn auf so einem System wurde das Spiel gemacht.
+- Eingabefelder mit „Border“ ohne „3D-Look“ haben eine einzelne schwarze Linie
+  als Rand (Macabre, Net-Edit PRO am Original).
+- Szenarien, deren Ablauf abbricht (etwa wegen eines unbekannten Tastennamens;
+  Escape heißt dort `Esc`), gelten als Fehler, nicht mehr als „ok“.
 - Bildobjekte (kcpict/GFPICT) zeigen ein Bild ohne Option 1 in eigener Größe.
 - KCVFW (Video) startet in MMF 1.x von selbst; die Objektdaten haben dort einen
   kürzeren Vorspann als in TGF/CnC. Bilder werden erst beim Abspielen dekodiert.
@@ -429,8 +449,7 @@ Ohne Referenz (außer kcdirect) aus Objektdaten und Verwendung erschlossen:
 - **INIPLUS** („Ini Plus“, nicht das spätere INI++): Gruppe/Eintrag/Wert/
   Text wie KCINI, Ausdruck 2 = Wert aus (Gruppe, Eintrag).
 
-Nicht nachgebildet: F1-Hilfe (WinHelp), KCFLX-Aktionen außer
-abspielen/anhalten (cotncc).
+Nicht nachgebildet: F1-Hilfe (WinHelp).
 
 ### Bedienung
 

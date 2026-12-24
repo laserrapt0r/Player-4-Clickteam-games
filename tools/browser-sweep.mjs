@@ -929,6 +929,8 @@ async function playGame(page, report, outDir, isCrashed) {
       const v = await page.eval(`(() => { try { return !!(${js}); } catch (e) { return 'Fehler: ' + e.message; } })()`).catch((e) => e.message);
       if (v !== true) report.scenario.failures.push(`js: ${js}${typeof v === 'string' ? ` (${v})` : ''}`);
     }
+    // an aborted script checked nothing after that point: never "ok"
+    if (report.driverError) report.scenario.failures.push(`Ablauf abgebrochen: ${report.driverError}`);
     for (const t of report.scenario.missingTargets || []) report.scenario.failures.push(`Element „${t}“ nicht gefunden`);
     for (const f of report.scenario.assertFailures || []) report.scenario.failures.push(`assert ${f}`);
   }

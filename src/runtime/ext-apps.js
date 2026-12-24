@@ -79,13 +79,17 @@ function printFile(rt, inst, file) {
 // (erschlossen: 0 = Wave-, 3 = MIDI-Lautstärke, 0–100). Wirkt als Faktor
 // auf die Sample- bzw. Musikschiene der Audio-Engine.
 const KcMixer = {
-  create(inst) { inst.ext = { wave: 100, midi: 100 }; },
+  create(inst) { inst.ext = { wave: 100, midi: 100, more: [100, 100] }; },
   conditions: {},
   actions: {
     0: { executeInstance(interp, e, inst) { inst.ext.wave = clampVol(interp.expr(e, 0)); interp.rt.audio.setMixerVolume?.('wave', inst.ext.wave); } },
     3: { executeInstance(interp, e, inst) { inst.ext.midi = clampVol(interp.expr(e, 0)); interp.rt.audio.setMixerVolume?.('midi', inst.ext.midi); } },
+    // two more volumes, read back and lowered together (Spiderhead); which
+    // devices they belong to is not known: kept, not applied
+    1: { executeInstance(interp, e, inst) { inst.ext.more[0] = clampVol(interp.expr(e, 0)); } },
+    2: { executeInstance(interp, e, inst) { inst.ext.more[1] = clampVol(interp.expr(e, 0)); } },
   },
-  expressions: {},
+  expressions: { 1: (ev, st, tok, inst) => inst?.ext?.more[0] ?? 0, 2: (ev, st, tok, inst) => inst?.ext?.more[1] ?? 0 },
 };
 const clampVol = (v) => Math.max(0, Math.min(100, int(v)));
 

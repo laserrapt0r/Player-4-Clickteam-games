@@ -194,7 +194,8 @@ export function decodeKnpPicture(body) {
 
 // ------------------------------------------------------------- FLI / FLC
 
-export function decodeFlic(body, { maxFrames = 400, maxPixels = 80e6 } = {}) {
+// clear: colour number 0 is transparent (films shown as objects)
+export function decodeFlic(body, { maxFrames = 400, maxPixels = 80e6, clear = false } = {}) {
   let at = -1;
   for (let i = 0; i + 16 < Math.min(body.length, 64); i++) {
     if (body[i + 5] === 0xaf && (body[i + 4] === 0x11 || body[i + 4] === 0x12)) { at = i; break; }
@@ -226,7 +227,9 @@ export function decodeFlic(body, { maxFrames = 400, maxPixels = 80e6 } = {}) {
         if (cs < 6) break;
         c += cs;
       }
-      frames.push({ width: w, height: h, rgba: fromIndexed(screen, w, h, pal) });
+      const rgba = fromIndexed(screen, w, h, pal);
+      if (clear) for (let i = 0; i < screen.length; i++) if (!screen[i]) rgba[i * 4 + 3] = 0;
+      frames.push({ width: w, height: h, rgba });
     } else f--; // prefix chunk (0xF100) does not count as a frame
     o += size;
   }

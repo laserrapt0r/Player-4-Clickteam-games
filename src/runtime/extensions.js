@@ -20,6 +20,7 @@ import { soundFile } from './vfs.js';
 import { CONTROL_EXTENSIONS, buttonWidget, syncButton, buttonImageSize } from './ext-controls.js';
 import { t } from '../i18n.js';
 import { parseSMF } from './midi.js';
+import { decodeFlic } from '../format/knppicture.js';
 
 const bits = (value, names) => {
   const out = {};
@@ -115,6 +116,7 @@ const KcButton = {
     2: { executeInstance(interp, e, inst) { inst.visible = false; } },
     3: { executeInstance(interp, e, inst) { inst.ext?.enabled.fill(true); } },
     4: { executeInstance(interp, e, inst) { inst.ext?.enabled.fill(false); } },
+    5: { executeInstance(interp, e, inst) { const p = interp.positions(e, e.params[0]?.value)[0]; if (p) moveExt(inst, p.x, p.y); } }, // (The Spirit Engine: menus sliding in)
     6: { executeInstance(interp, e, inst) { if (inst.ext) { inst.ext.width = interp.expr(e, 0); inst.x2 = inst.x1 + inst.ext.width; } } },
     7: { executeInstance(interp, e, inst) { if (inst.ext) { inst.ext.height = interp.expr(e, 0); inst.y2 = inst.y1 + inst.ext.height; } } },
     8: { executeInstance(interp, e, inst) { if (inst.ext) inst.ext.strings[interp.expr(e, 0)] = String(interp.expr(e, 1)); } },
@@ -273,35 +275,81 @@ function moveExt(inst, x, y) {
   inst.x1 = x; inst.y1 = y; inst.x2 = x + w; inst.y2 = y + h;
 }
 
-// ------------------------------------------------------------- GFFLX
-// The Games Factory FLC/FLI player. The animation file lies beside the
-// game and is not part of the game data, so playback is simulated (15 fps,
-// 5 s) to let intros that wait for "animation finished" continue.
+// ----------------------------------------------------- GFFLX, KCFLX
+// Autodesk Animator films (FLI/FLC) beside the game. EDITDATA: options, then
+// the path as in the editor (The Games Factory: 6 bytes in front). Options:
+// 0x04 = the position is the centre (title of Tonk37), 0x20 = again and again
+// (the speaking faces of Macabre). Colour number 0 is transparent: the faces
+// of Macabre are drawn over the picture of the body. A film starts by itself
+// and stays on its last picture. A film that is missing or not readable
+// counts as 75 pictures at 15 per second, so that an intro goes on.
 const FLC_FPS = 15;
 const FLC_FRAMES = 75;
+const flcCount = (f) => f.film?.frames.length ?? FLC_FRAMES;
+const restart = (rt, f, frame = 0) => { f.start = (rt.tickCount ?? 0) - Math.ceil((frame * f.delay * (rt.frameRate || 50)) / 1000); f.frame = frame; f.done = false; };
+const FLC = (fn) => ({ executeInstance(interp, e, inst) { if (inst.flc) fn(inst.flc, interp, e, inst); } });
 const GfFlx = {
   create(inst, r, rt) {
-    inst.flc = { start: rt.tickCount ?? 0, frame: 0, done: false };
+    const f = inst.flc = { start: 0, frame: 0, done: false, stopped: false, delay: 1000 / FLC_FPS, options: 0, film: null, file: '' };
+    restart(rt, f);
+    try {
+      if (rt.game.isOld !== 'mmf1' && r.remaining() < 300) r.skip(6);
+      f.options = r.u16(); r.skip(2); f.file = r.ascii();
+    } catch { /* short */ }
+    const hit = f.file ? rt.vfs?.find(f.file) : null;
+    if (hit) {
+      try { f.film = decodeFlic(hit.data, { clear: true }); } catch { /* damaged */ }
+      if (f.film) {
+        f.delay = f.film.delayMs;
+        inst.flcSize = [f.film.width, f.film.height];
+        inst.updateBoundingBox = function box() {
+          const centre = f.options & 4 ? 0.5 : 0, [w, h] = this.flcSize;
+          this.x1 = this.x - Math.round(w * centre); this.y1 = this.y - Math.round(h * centre);
+          this.x2 = this.x1 + w; this.y2 = this.y1 + h;
+        };
+        inst.updateBoundingBox();
+      }
+    }
+    if (f.file && !f.film) rt.log?.(t('rt.videoSkipped', { reason: hit ? f.file : t('rt.fileNotInFolder', { file: f.file }) }));
   },
   update(inst, rt) {
     const f = inst.flc;
-    if (f?.stopped) return;
-    f.frame = Math.floor(((rt.tickCount - f.start) * FLC_FPS) / (rt.frameRate || 50));
-    if (!f.done && f.frame >= FLC_FRAMES) {
+    if (!f || f.stopped || f.done) return;
+    const n = flcCount(f), at = Math.floor(((rt.tickCount - f.start) * 1000) / ((rt.frameRate || 50) * f.delay));
+    if (at >= n && f.options & 0x20 && f.film) { restart(rt, f); return; }
+    f.frame = f.film ? Math.min(n - 1, at) : at;
+    if (at >= n) {
       f.done = true;
       rt.events?.generateEvent?.(`ext:${inst.objectType}:-82`);
     }
+  },
+  draw(ctx, inst) {
+    const f = inst.flc, picture = f?.film?.frames[f.frame];
+    if (!picture) return;
+    if (!f.canvas) {
+      f.canvas = document.createElement('canvas');
+      f.canvas.width = f.film.width; f.canvas.height = f.film.height;
+    }
+    if (f.shown !== f.frame) {
+      f.shown = f.frame;
+      f.canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(picture.rgba.buffer, picture.rgba.byteOffset, picture.rgba.length), f.film.width, f.film.height), 0, 0);
+    }
+    ctx.drawImage(f.canvas, inst.x1, inst.y1);
   },
   conditions: {
     0: { checkInstance: (interp, e, inst) => interp.cmp(e, inst.flc?.frame ?? 0, interp.expr(e, 0)) },
     1: { checkInstance: (interp, e, inst) => !!inst.flc?.done },
   },
-  // erschlossen (zeb, sword: Aktion 1 beim Framestart, Aktion 0 kurz danach,
-  // der Frame wechselt per Timer): 0 = abspielen (Simulation neu starten),
-  // 1 = anhalten. Weitere KCFLX-Aktionen (cotncc) bleiben als fehlend gemeldet.
+  // 0 play, 1 stop (zeb, Ancient Sword); from the scenes of Macabre: 2 pause,
+  // 3 go on, 4 milliseconds per picture, 7 go to a picture (from 1: number 1 of "wb"
+  // covers the statue without a trace in the original, number 2 would not)
   actions: {
-    0: { executeInstance(interp, e, inst) { inst.flc = { start: interp.rt.tickCount ?? 0, frame: 0, done: false }; } },
-    1: { executeInstance(interp, e, inst) { if (inst.flc) inst.flc.stopped = true; } },
+    0: FLC((f, interp) => { f.stopped = false; restart(interp.rt, f); }),
+    1: FLC((f) => { f.stopped = true; }),
+    2: FLC((f) => { f.stopped = true; }),
+    3: FLC((f, interp) => { if (!f.stopped) return; f.stopped = false; if (!f.done) restart(interp.rt, f, f.frame); }),
+    4: FLC((f, interp, e) => { f.delay = Math.max(1, Number(interp.expr(e, 0)) || 1); restart(interp.rt, f, f.frame); }),
+    7: FLC((f, interp, e) => restart(interp.rt, f, Math.max(0, Math.min(flcCount(f), Math.trunc(Number(interp.expr(e, 0)) || 0)) - 1))),
   },
   expressions: {
     0: (ev, st, tok, inst) => inst?.flc?.frame ?? 0,
@@ -494,7 +542,7 @@ export const EXTENSIONS = {
   kchisc: KcHisc,
   gfhisc: KcHisc, // The Games Factory's build
   gfflx: GfFlx,
-  kcflx: GfFlx, // KCFLX (Click & Create): gleiche Rolle, ACEs erschlossen
+  kcflx: GfFlx,
   kcmci: KcMci,
 };
 

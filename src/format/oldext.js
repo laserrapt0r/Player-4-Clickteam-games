@@ -159,6 +159,7 @@ const CONVERTERS = {
   kclist: (d, f) => listLike(d, f, false),
   gflist: (d, f) => listLike(d, f, false),
   kccombo: (d, f) => listLike(d, f, true),
+  gfcombo: (d, f) => listLike(d, f, true),
 };
 
 export function convertOldExtensionData(extName, data, flavor) {

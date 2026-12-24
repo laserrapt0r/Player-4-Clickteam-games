@@ -15,7 +15,7 @@
 // their state without DOM.
 
 import { t, onLangChange } from '../i18n.js';
-import { bitmapCssFont, bitmapFont, coreFontCell } from './render.js';
+import { bitmapCssFont, bitmapFont, coreFontCell, systemText } from './render.js';
 
 // 3D edges with explicit colours (Windows: shadow #808080, highlight #fff):
 // the shades of the CSS keywords inset/outset are up to the browser (Chrome
@@ -38,6 +38,7 @@ const CSS = `
 .knp-list, .knp-edit, .knp-combo-list { pointer-events: auto; border: 2px solid; border-color: #808080 #fff #fff #808080; background: #fff; }
 .knp-list { overflow-y: auto; overflow-x: hidden; outline: none; user-select: none; }
 .knp-list.noborder, .knp-edit.noborder { border: 0; }
+.knp-edit.flat { border: 1px solid #000; }
 .knp-sb { scrollbar-width: none; }
 .knp-sb::-webkit-scrollbar { display: none; }
 .knp-sbox { position: absolute; box-sizing: border-box; pointer-events: none; border: 0 solid transparent; overflow: hidden; }
@@ -550,7 +551,7 @@ export class WidgetHost {
     d.setAttribute('role', 'alertdialog');
     const title = document.createElement('div');
     title.className = 'title';
-    title.textContent = (spec.titleKey ? t(spec.titleKey) : spec.title) || ' ';
+    title.textContent = (spec.titleKey ? t(spec.titleKey) : systemText(this.rt.game, spec.title)) || ' ';
     const body = document.createElement('div');
     body.className = 'body';
     if (spec.icon) {
@@ -561,14 +562,14 @@ export class WidgetHost {
     }
     const text = document.createElement('div');
     text.className = 'text';
-    text.textContent = spec.text;
+    text.textContent = systemText(this.rt.game, spec.text);
     body.appendChild(text);
     const row = document.createElement('div');
     row.className = 'buttons';
     const buttons = spec.buttons.map((label, i) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = spec.buttonKeys?.[i] ? t(spec.buttonKeys[i]) : label;
+      b.textContent = spec.buttonKeys?.[i] ? t(spec.buttonKeys[i]) : systemText(this.rt.game, label);
       b.addEventListener('click', (e) => { e.stopPropagation(); onAnswer(i); });
       row.appendChild(b);
       return b;
@@ -659,7 +660,7 @@ export class WidgetHost {
     m.menu.items.forEach((it, i) => {
       const top = document.createElement('div');
       top.className = 'top knp-mi';
-      const { label, span } = menuLabel(it.text);
+      const { label, span } = menuLabel(systemText(this.rt.game, it.text));
       top.dataset.label = label;
       top.append(span);
       const open = () => {
@@ -697,7 +698,7 @@ export class WidgetHost {
       if (it.separator) { const sep = document.createElement('div'); sep.className = 'sep'; box.append(sep); continue; }
       const row = document.createElement('div');
       const st = it.children ? null : m.state(it.id);
-      const { label, span, accel } = menuLabel(it.text);
+      const { label, span, accel } = menuLabel(systemText(this.rt.game, it.text));
       row.className = `knp-mi${it.children ? ' sub' : ''}${st?.checked ? ' checked' : ''}${(st?.disabled ?? it.disabled) ? ' disabled' : ''}`;
       row.dataset.label = label;
       row.setAttribute('role', 'menuitem');

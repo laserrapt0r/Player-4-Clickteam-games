@@ -278,6 +278,27 @@ export function textInCharset(text, charSet) {
   return d.decode(Uint8Array.from(text, (c) => c.charCodeAt(0)));
 }
 
+// Texts Windows draws without a font of the game (message boxes, menus,
+// labels of controls) use the code page of the system. The game was made on
+// a system that showed them properly, and its fonts tell which one that was:
+// the most frequent character set other than the western one, if any.
+const systemCharsets = new WeakMap();
+export function systemText(game, text) {
+  text = String(text ?? '');
+  if (!game || game.unicode || !/[\x80-\xff]/.test(text)) return text;
+  let set = systemCharsets.get(game);
+  if (set === undefined) {
+    const count = new Map();
+    for (const f of game.fontBank?.values?.() ?? []) {
+      const c = (f?.logFont ?? f)?.charSet;
+      if (c > 1 && CODE_PAGES[c]) count.set(c, (count.get(c) ?? 0) + 1);
+    }
+    set = [...count].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0;
+    systemCharsets.set(game, set);
+  }
+  return textInCharset(text, set);
+}
+
 export function fontSpec(game, handle, override = null) {
   const lf = logFont(game, handle);
   const noEntry = lf === DEFAULT_LOGFONT && game?.fontBank instanceof Map;

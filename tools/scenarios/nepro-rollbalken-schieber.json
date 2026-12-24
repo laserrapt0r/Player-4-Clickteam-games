@@ -1,6 +1,6 @@
 {
  "match": "tgf-nepro",
- "comment": "Rollbalken im Windows-9x-Aussehen als eigene Elemente (widgets.js ScrollBars), gleich in Chrome und Firefox: Net-Edit PRO, Eingabefeld „Main Area“ (640x454, beide Balken). Mit 120 langen Zeilen: beide Balken liegen 16 px breit innen am Rahmen (Eckfeld unten rechts), die Balken des Browsers sind weg (Inhalt 620x434), der Schieber ist so lang wie der sichtbare Anteil. Klick auf den Pfeil rollt eine Zeile (waagerecht: eine Zeichenbreite), Klick in die Spur eine Seite (sichtbarer Teil weniger eine Zeile), Ziehen des Schiebers rollt anteilig; am Ende steht der Schieber am Spurende. Das Feld behält dabei den Fokus nicht (kein Klick ins Spiel). Dazu die Klappliste der Combo-Box (Balken nur, wenn die Liste nicht in ihren Platz passt): geöffnet ohne Balken; mit 60 Einträgen mit Balken, und ein Mausklick auf den Balken schließt die Liste nicht.",
+ "comment": "Rollbalken im Windows-9x-Aussehen als eigene Elemente (widgets.js ScrollBars), gleich in Chrome und Firefox: Net-Edit PRO, Eingabefeld „Main Area“ (640x454, beide Balken). Mit 120 langen Zeilen: beide Balken liegen 16 px breit innen am Rahmen (Eckfeld unten rechts), die Balken des Browsers sind weg (Inhalt 622x436), der Schieber ist so lang wie der sichtbare Anteil. Klick auf den Pfeil rollt eine Zeile (waagerecht: eine Zeichenbreite), Klick in die Spur eine Seite (sichtbarer Teil weniger eine Zeile), Ziehen des Schiebers rollt anteilig; am Ende steht der Schieber am Spurende. Das Feld behält dabei den Fokus nicht (kein Klick ins Spiel). Dazu die Klappliste der Combo-Box (Balken nur, wenn die Liste nicht in ihren Platz passt): geöffnet ohne Balken; mit 60 Einträgen mit Balken, und ein Mausklick auf den Balken schließt die Liste nicht.",
  "frame": 2,
  "duration": 15,
  "steps": [
@@ -10,7 +10,7 @@
   },
   {
    "t": 4.5,
-   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return getComputedStyle(e).scrollbarWidth === 'none' && q('Inhalt B', e.clientWidth, 620) && q('Inhalt H', e.clientHeight, 434) && q('Kasten x', t.box.offsetLeft, e.offsetLeft) && q('Kasten B', t.box.offsetWidth, 640) && q('Kasten H', t.box.offsetHeight, 454) && q('v B', t.v.offsetWidth, 16) && q('v x', t.v.offsetLeft, 620) && q('v H', t.v.offsetHeight, 434) && q('h H', t.h.offsetHeight, 16) && q('h y', t.h.offsetTop, 434) && q('h B', t.h.offsetWidth, 620) && q('Spur v', t.vtr.offsetHeight, 402) && q('Spur h', t.htr.offsetWidth, 588) && __sb.on(t.v) && __sb.on(t.h) && q('Schieber v oben', t.vt.offsetTop, 0) && q('Schieber v Länge', t.vt.offsetHeight, e.clientHeight / e.scrollHeight * 402, 0.51) && q('Schieber h links', t.ht.offsetLeft, 0) && q('Schieber h Länge', t.ht.offsetWidth, e.clientWidth / e.scrollWidth * 588, 0.51) && getComputedStyle(t.vtr).backgroundImage.includes('conic') && getComputedStyle(t.vt).backgroundColor === 'rgb(192, 192, 192)'; })()"
+   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return getComputedStyle(e).scrollbarWidth === 'none' && q('Inhalt B', e.clientWidth, 622) && q('Inhalt H', e.clientHeight, 436) && q('Kasten x', t.box.offsetLeft, e.offsetLeft) && q('Kasten B', t.box.offsetWidth, 640) && q('Kasten H', t.box.offsetHeight, 454) && q('v B', t.v.offsetWidth, 16) && q('v x', t.v.offsetLeft, 622) && q('v H', t.v.offsetHeight, 436) && q('h H', t.h.offsetHeight, 16) && q('h y', t.h.offsetTop, 436) && q('h B', t.h.offsetWidth, 622) && q('Spur v', t.vtr.offsetHeight, 404) && q('Spur h', t.htr.offsetWidth, 590) && __sb.on(t.v) && __sb.on(t.h) && q('Schieber v oben', t.vt.offsetTop, 0) && q('Schieber v Länge', t.vt.offsetHeight, e.clientHeight / e.scrollHeight * 404, 0.51) && q('Schieber h links', t.ht.offsetLeft, 0) && q('Schieber h Länge', t.ht.offsetWidth, e.clientWidth / e.scrollWidth * 590, 0.51) && getComputedStyle(t.vtr).backgroundImage.includes('conic') && getComputedStyle(t.vt).backgroundColor === 'rgb(192, 192, 192)'; })()"
   },
   {
    "t": 5.0,
@@ -32,7 +32,7 @@
   },
   {
    "t": 6.0,
-   "assert": "__sb.eq('Spur: eine Seite', __t.e.scrollTop, __t.lh + (434 - __t.lh)) && __sb.eq('Schieber folgt', __t.vt.offsetTop, Math.trunc(__t.e.scrollTop * (402 - __t.vt.offsetHeight) / (__t.e.scrollHeight - 434)))"
+   "assert": "__sb.eq('Spur: eine Seite', __t.e.scrollTop, __t.lh + (436 - __t.lh)) && __sb.eq('Schieber folgt', __t.vt.offsetTop, Math.trunc(__t.e.scrollTop * (404 - __t.vt.offsetHeight) / (__t.e.scrollHeight - 436)))"
   },
   {
    "t": 6.2,
@@ -43,7 +43,7 @@
   },
   {
    "t": 6.6,
-   "assert": "__sb.eq('Pfeil oben: eine Zeile zurück', __t.e.scrollTop, 434 - __t.lh)"
+   "assert": "__sb.eq('Pfeil oben: eine Zeile zurück', __t.e.scrollTop, 436 - __t.lh)"
   },
   {
    "t": 6.8,
@@ -65,7 +65,7 @@
   },
   {
    "t": 7.8,
-   "assert": "__sb.eq('Spur waagerecht: eine Seite', __t.e.scrollLeft, __t.cw + (620 - __t.cw))"
+   "assert": "__sb.eq('Spur waagerecht: eine Seite', __t.e.scrollLeft, __t.cw + (622 - __t.cw))"
   },
   {
    "t": 8.2,
@@ -73,7 +73,7 @@
   },
   {
    "t": 8.6,
-   "assert": "__sb.eq('Schieber v am Ende', __t.vt.offsetTop + __t.vt.offsetHeight, 402) && __sb.eq('Schieber h am Ende', __t.ht.offsetLeft + __t.ht.offsetWidth, 588)"
+   "assert": "__sb.eq('Schieber v am Ende', __t.vt.offsetTop + __t.vt.offsetHeight, 404) && __sb.eq('Schieber h am Ende', __t.ht.offsetLeft + __t.ht.offsetWidth, 590)"
   },
   {
    "t": 9.0,
@@ -81,7 +81,7 @@
   },
   {
    "t": 9.4,
-   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return q('Ziehen v: Schieber', t.vt.offsetTop, t.top0 - 100, 1) && q('Ziehen v: Inhalt', e.scrollTop, (t.top0 - 100) / (402 - t.vt.offsetHeight) * (e.scrollHeight - 434), 1) && q('Ziehen h: Schieber', t.ht.offsetLeft, t.left0 - 60, 1) && q('Ziehen h: Inhalt', e.scrollLeft, (t.left0 - 60) / (588 - t.ht.offsetWidth) * (e.scrollWidth - 620), 1); })()"
+   "assert": "(() => { const t = __t, e = t.e, q = __sb.eq; return q('Ziehen v: Schieber', t.vt.offsetTop, t.top0 - 100, 1) && q('Ziehen v: Inhalt', e.scrollTop, (t.top0 - 100) / (404 - t.vt.offsetHeight) * (e.scrollHeight - 436), 1) && q('Ziehen h: Schieber', t.ht.offsetLeft, t.left0 - 60, 1) && q('Ziehen h: Inhalt', e.scrollLeft, (t.left0 - 60) / (590 - t.ht.offsetWidth) * (e.scrollWidth - 622), 1); })()"
   },
   {
    "t": 9.8,
@@ -89,7 +89,7 @@
   },
   {
    "t": 10.2,
-   "assert": "getComputedStyle(__t.vt).display === 'none' && getComputedStyle(__t.ht).display === 'none' && __t.v.offsetHeight === 434 && __t.e.clientWidth === 620"
+   "assert": "getComputedStyle(__t.vt).display === 'none' && getComputedStyle(__t.ht).display === 'none' && __t.v.offsetHeight === 436 && __t.e.clientWidth === 622"
   },
   {
    "t": 10.6,
@@ -123,7 +123,7 @@
  "expect": {
   "running": true,
   "js": [
-   "getComputedStyle(__t.vt).display === 'none' && __t.v.offsetWidth === 16 && __t.e.clientWidth === 620 && __t.e.clientHeight === 434"
+   "getComputedStyle(__t.vt).display === 'none' && __t.v.offsetWidth === 16 && __t.e.clientWidth === 622 && __t.e.clientHeight === 436"
   ]
  }
 }

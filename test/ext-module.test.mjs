@@ -10,7 +10,7 @@ import { parseRtf } from '../src/format/rtf.js';
 import { Instance } from '../src/runtime/instance.js';
 import { FrameState } from '../src/runtime/framestate.js';
 import { md5 } from '../src/runtime/md5.js';
-import { textInCharset } from '../src/runtime/render.js';
+import { systemText, textInCharset } from '../src/runtime/render.js';
 import { CONDITIONS } from '../src/runtime/events/conditions.js';
 import { decodeBmp, encodeBmp } from '../src/runtime/bmp.js';
 
@@ -201,6 +201,11 @@ test('Texte im Zeichensatz der Schrift', () => {
   assert.equal(textInCharset('\x84a\x93', 1), '„a“');
   assert.equal(textInCharset('Größe Ω', 238), 'Größe Ω'); // already Unicode
   assert.equal(textInCharset('\xe6', undefined), '\xe6');
+  // texts without a font (message boxes, menus): the character set of the game's fonts
+  const bank = (...sets) => ({ fontBank: new Map(sets.map((charSet, i) => [i, { charSet }])) });
+  assert.equal(systemText(bank(0, 238, 0), 'wyj\x9c\xe6'), 'wyjść');
+  assert.equal(systemText(bank(0, 0), '\x84Gr\xfc\xdfe\x93'), '„Grüße“');
+  assert.equal(systemText({ ...bank(238), unicode: true }, '\xe6'), '\xe6');
 });
 
 test('Frame-Beginn weiter hinten in der Zeile: nur im ersten Takt', () => {

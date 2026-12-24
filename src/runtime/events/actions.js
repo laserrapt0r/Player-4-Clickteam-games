@@ -97,7 +97,7 @@ function shoot(interp, e, aimAt) {
   if (!shootParam) return;
   const item = interp.rt.game.frameItems.get(shootParam.objectInfo);
   if (!item) return;
-  const speed = shootParam.shootSpeed || 100;
+  const speed = shootParam.shootSpeed ?? 100; // 0: the object stays there (the flames of the torches in Macabre)
   const flags = shootParam.position?.flags ?? 0;
   // POSITION_FLAGS: 1 Direction, 2 Action, 4 InitialDirection
   let fixedDirection = null;
