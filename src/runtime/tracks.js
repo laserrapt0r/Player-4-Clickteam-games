@@ -24,11 +24,19 @@ export const isModule = (d) => {
 };
 
 // length of one pass in seconds (ticks only, nothing is mixed)
-export function moduleLength(song) {
+export const moduleLength = (song) => moduleTimes(song).length;
+// also when each place of the order list begins (first time it is played)
+function moduleTimes(song) {
+  if (song.times) return song.times;
   const p = new ModulePlayer(song, 1000);
+  const starts = new Map();
   let time = 0;
-  while (!p.ended && p.loopsPlayed === 0 && time < MAX_LENGTH) { p.doTick(); time += 2.5 / p.tempo; }
-  return time;
+  while (!p.ended && p.loopsPlayed === 0 && time < MAX_LENGTH) {
+    if (!starts.has(p.order)) starts.set(p.order, time);
+    p.doTick();
+    time += 2.5 / p.tempo;
+  }
+  return (song.times = { length: time, starts });
 }
 
 class Track {
@@ -105,6 +113,11 @@ class Track {
     if (this.gain) this.gain.gain.value = this.volume / 100;
     if (this.panner) this.panner.pan.value = this.pan / 100;
   }
+  // from now on without end, or only to the end of this pass
+  setEndless(on) {
+    const d = this.duration;
+    this.loops = on ? Infinity : d ? Math.floor(this.position() / d) + 1 : 1;
+  }
   setVolume(v) { this.volume = clamp(v, 0, 100); this.applyLevel(); }
   setPan(v) { this.pan = clamp(v, -100, 100); this.applyLevel(); }
   disconnect() {
@@ -131,10 +144,25 @@ class ModuleTrack extends Track {
     this.player = null;
     this.chunks = [];         // { buffer, at, node }: scheduled, not yet over
   }
-  get duration() { return (this.song.seconds ??= moduleLength(this.song)); }
-  rewind() { this.player = null; this.chunks = []; }
+  get duration() { return moduleLength(this.song); }
+  rewind() { this.player = null; this.chunks = []; if (this.jump) this.moveTo(this.jump[0]); }
+  // the place of the order list that is heard now
+  order() {
+    if (!this.started) return 0;
+    const at = this.offset();
+    let best = 0, from = -1;
+    for (const [order, start] of moduleTimes(this.song).starts) if (start <= at && start > from) { best = order; from = start; }
+    return best;
+  }
+  moveTo(order) {
+    const start = moduleTimes(this.song).starts.get(order);
+    if (start === undefined) return;
+    this.pos = start;
+    if (this.base !== null) this.base = this.audio.clock();
+  }
   setPosition(order, row) {
     this.jump = [order, row];
+    this.moveTo(order);
     if (this.player) { this.silence(); this.chunks = []; this.player.setPosition(order, row); this.next = 0; }
   }
   engine() {

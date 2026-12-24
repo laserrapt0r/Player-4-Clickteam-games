@@ -3,14 +3,15 @@
 // ModFX, Dsound2, DirectShow players. None has a reference implementation:
 // the meaning of the numbers was derived from the parameters and their
 // context in 30 games (e.g. action 90 with "Main.xm", 91 right after it, 98
-// next to a volume slider). Package files with a password (.wgm) are not
-// read.
+// next to a volume slider). Packages (.wgm) hold the modules of a whole game
+// (format/wgm.js); the game names them by number.
 //
 // Music started this way goes on over a change of frame until the game
 // stops it (the games stop it themselves at the end of a frame).
 
 import { act, cond, expr, nothing } from './ext-data.js';
 import { t } from '../i18n.js';
+import { isPackage, openPackage } from '../format/wgm.js';
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -30,9 +31,9 @@ function deviceOf(rt, key) {
   return all.get(key);
 }
 const trackOf = (dev, slot) => dev.slots.get(slot) || null;
-function load(rt, dev, slot, name, options) {
+const load = (rt, dev, slot, name, options) => put(rt, dev, slot, name, fileOf(rt, name), options);
+function put(rt, dev, slot, name, data, options) {
   const old = trackOf(dev, slot);
-  const data = fileOf(rt, name);
   drop(dev, slot);
   if (!data) return null;
   const track = rt.audio.tracks?.open(name.split(/[\\/]/).pop(), data, options) ?? null;
@@ -134,30 +135,61 @@ const ModFx = {
   expressions: {},
 };
 
+// Packages: open(file), then load(number of the entry from 0; place). The
+// numbering follows from frames named like the piece they load. A module file
+// can be loaded in the same way without a package.
+const MODULES_KEPT = 12; // put together and unpacked
+function openFile(rt, dev, name) {
+  const data = fileOf(rt, name);
+  dev.package = data && isPackage(data) ? packageOf(rt, data) : null;
+  return data;
+}
+function packageOf(rt, data) { // kept: games open it again in every frame
+  const all = (rt.musicPackages ??= new WeakMap());
+  if (!all.has(data)) all.set(data, { ...openPackage(data), modules: new Map() });
+  return all.get(data);
+}
+function loadEntry(rt, dev, slot, n) {
+  const p = dev.package;
+  if (!p) return;
+  const name = `#${n}`;
+  try {
+    if (!p.modules.has(n)) {
+      if (p.modules.size >= MODULES_KEPT) p.modules.delete(p.modules.keys().next().value);
+      p.modules.set(n, p.module(n));
+    }
+    put(rt, dev, slot, name, p.modules.get(n), { loops: Infinity });
+  } catch (e) { rt.log?.(t('rt.musicUnreadable', { name, detail: e.message })); }
+}
+
+// The actions work on the chosen place. 10/11: play once/endless, 0-255: volume
+// of all places. Seen: 5 stop, 2 choose, 10 or 11, 3 play.
+const current = (inst) => trackOf(inst.ext, inst.ext.place ?? 0);
+function endless(inst, on) { inst.ext.once = !on; current(inst)?.setEndless(on); }
 const ModFusion = {
   create(inst, r, rt) { inst.ext = deviceOf(rt, 'modfusion'); },
   conditions: {},
   actions: {
-    2: nothing, 3: nothing,
-    5: act((inst) => drop(inst.ext, MODULE)),
-    6: act((inst, a) => level(inst.ext, MODULE, loud(a(0)))),
-    9: act((inst, a) => { inst.ext.title = int(a(0)); }),
-    10: act((inst) => trackOf(inst.ext, MODULE)?.play(Infinity)),
-    11: act((inst) => trackOf(inst.ext, MODULE)?.stop()),
-    12: nothing, 16: nothing, 18: nothing, 22: nothing, 27: nothing, 31: nothing,
-    17: act((inst, a) => trackOf(inst.ext, MODULE)?.fadeOut(num(a(0)) / 1000)),
-    26: act((inst, a, interp) => loadMusic(interp.rt, inst.ext, MODULE, str(a(0)), Infinity)),
+    2: act((inst, a) => { inst.ext.place = int(a(0)); }),
+    3: act((inst) => current(inst)?.play(inst.ext.once ? 1 : Infinity)),
+    5: act((inst) => current(inst)?.stop()),
+    6: act((inst, a) => { inst.ext.all = loud(a(0)); for (const slot of inst.ext.slots.keys()) level(inst.ext, slot, inst.ext.all); }),
+    9: act((inst, a) => current(inst)?.setPosition?.(int(a(0)), 0)),
+    10: act((inst) => endless(inst, false)),
+    11: act((inst) => endless(inst, true)),
+    12: nothing, // password
+    16: nothing, 18: nothing, 22: nothing, 31: nothing,
+    17: act((inst, a) => current(inst)?.fadeOut(num(a(0)) / 1000)),
+    26: act((inst, a, interp) => { openFile(interp.rt, inst.ext, str(a(0))); }),
+    27: act((inst, a, interp) => { const slot = int(a(1)); loadEntry(interp.rt, inst.ext, slot, int(a(0))); if (inst.ext.all !== undefined) level(inst.ext, slot, inst.ext.all); }),
   },
   expressions: {
-    0: expr(0, (inst) => inst.ext.title ?? 0),
-    2: expr(0, (inst) => Math.round((trackOf(inst.ext, MODULE)?.volume ?? inst.ext.levels.get(MODULE) ?? 100) * 2.55)),
+    0: expr(0, (inst) => current(inst)?.order?.() ?? 0),
+    2: expr(0, (inst) => Math.round((inst.ext.all ?? 100) * 2.55)),
   },
 };
-function loadMusic(rt, dev, slot, name, loops) {
-  if (/\.wgm$/i.test(name)) { rt.log?.(t('rt.musicPackage', { file: name })); return null; }
-  return load(rt, dev, slot, name, { loops });
-}
 
+// load(file; kind; place), the others name the place first
 const ModFusionEx = {
   create(inst, r, rt) { inst.ext = deviceOf(rt, 'modfusionex'); },
   conditions: {
@@ -165,9 +197,14 @@ const ModFusionEx = {
     1: cond((inst, a) => !!trackOf(inst.ext, int(a(0)))?.playing),
   },
   actions: {
-    2: nothing, 7: nothing, 9: nothing, 21: nothing,
-    4: act((inst, a, interp) => loadMusic(interp.rt, inst.ext, int(a(1)), str(a(0)), int(a(2)) ? 1 : Infinity)),
-    5: act((inst, a, interp) => loadMusic(interp.rt, inst.ext, 0, str(a(0)), Infinity)),
+    2: nothing, 21: nothing,
+    4: act((inst, a, interp) => load(interp.rt, inst.ext, int(a(2)), str(a(0)), { loops: Infinity })),
+    5: act((inst, a, interp) => {
+      const name = str(a(0));
+      if (openFile(interp.rt, inst.ext, name) && !inst.ext.package) load(interp.rt, inst.ext, 0, name, { loops: Infinity });
+    }),
+    7: act((inst, a, interp) => loadEntry(interp.rt, inst.ext, int(a(1)), int(a(0)))),
+    9: nothing, // password
     11: act((inst, a) => trackOf(inst.ext, int(a(0)))?.play()),
     12: act((inst, a) => trackOf(inst.ext, int(a(0)))?.stop()),
     13: act((inst, a) => trackOf(inst.ext, int(a(0)))?.fadeOut(num(a(1)) / 1000)),

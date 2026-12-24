@@ -248,7 +248,7 @@ async function detailCheck() {
   await check('Quick Backdrop 0x12 = waagrecht, 0x02 = senkrecht (CnC)', 'tgf/tgfcnc/sword', (gd) => {
     const h = qb(gd, 2, 'Quick Backdrop 1')[0];
     const v = qb(gd, 2, 'Quick Backdrop 2')[0];
-    return h.fillType === 2 && h.gradientFlags === 0 && rgbOf(h.color1) === '200,204,200' && v.fillType === 2 && v.gradientFlags === 1;
+    return h.fillType === 2 && h.gradientFlags === 0 && rgbOf(h.color1) === '206,206,206' && v.fillType === 2 && v.gradientFlags === 1;
   });
   // text: every paragraph in the font and colour of the first one
   await check('Text: Absätze erben Schrift/Farbe von Absatz 1', 'relive/Relive/space.gam', (gd) => {

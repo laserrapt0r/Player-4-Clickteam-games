@@ -404,14 +404,17 @@ export class MovementPlayer {
       this.fracY = f - Math.floor(f);
     }
 
+    // the way to go follows from the target, not from the sign of addX: with
+    // a fraction in the position and one carried here the target can lie a
+    // pixel the other way, and the loop below would never reach it
     let x1; let x2; let xStep;
-    if (addX > 0) {
+    if (endX > startX) {
       x1 = parent.x1; x2 = parent.x2 + (endX - startX); xStep = 1;
     } else {
       x1 = parent.x1 - (startX - endX); x2 = parent.x2; xStep = -1;
     }
     let y1; let y2; let yStep;
-    if (addY > 0) {
+    if (endY > startY) {
       y1 = parent.y1; y2 = parent.y2 + (endY - startY); yStep = 1;
     } else {
       y1 = parent.y1 - (startY - endY); y2 = parent.y2; yStep = -1;

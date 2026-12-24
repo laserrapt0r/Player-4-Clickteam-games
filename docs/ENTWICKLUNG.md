@@ -157,12 +157,19 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
   kcpict/GFPICT), Alpha Channel, Linien.
 - `ext-music.js`, `tracks.js`, `modplayer.js`: Modul-Musik MOD/XM/S3M/IT
   (ModFusion, DMC2, DSound2 …) mit eigenem Abspieler.
+- `format/wgm.js`: Musikpakete (`.wgm`) von ModFusion/ModFusionEX. Aufbau aus
+  den Paketen dreier Spiele gelesen: Einträge „WSF1“ = Modul ohne Samples,
+  „WSP1“ = gemeinsame Samples, beides LZO1X. Von jedem Sample bleiben 4 Byte
+  im Modul stehen, die Liste dahinter nennt die Stelle im vollständigen Modul.
+  Das Spiel wählt nach der Nummer des Eintrags ab 0 (belegt durch Frames, die
+  wie ihr Stück heißen). Das Kennwort (Aktion 12 bzw. 9) wird übergangen:
+  verschlüsselt ist nichts.
 - `format/rtf.js`, `runtime/rtf.js`: Objekt „Formatierter Text“.
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
 Lens, calldll, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
-Mode7ex, ActiveX, `.wgm`-Musikpakete. Der Bericht (`telemetry`) nennt sie.
+Mode7ex, ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
 
@@ -174,16 +181,31 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   Objekte mit anderer Lebensdauer als 20 Takte.
 - **Zeicheneffekte in TGF/CnC-Dateien** (`tgf.js`, `readInk`): Bits 10–12 des
   Worts bei 0x26, Stärke in Prozent bei 0x3C. „Halbdurchsichtig“ ist am
-  Original (Aquanoid 2) verglichen; Umkehren, XOR, AND und OR folgen nur aus
-  der Nummernfolge.
+  Original (Aquanoid 2) verglichen, AND an Wipe 'em! Frame 4 (roter Kreis:
+  über Weiß unverändert, über Grau 247 wird aus 255 ebenfalls 247);
+  Umkehren, XOR und OR folgen nur aus der Nummernfolge.
+- **Farbmodus 6 in TGF/CnC** (`tgf.js`, `fiveBit`): Die Laufzeit zeichnet mit
+  15 Bit, auf dem Bildschirm wird 248 zu 255 und 192 zu 198; Verläufe haben
+  eine Stufe je Farbe. Alle fünf geprüften Titel mit Modus 6 zeigen nur
+  solche Werte. MMF 1 und Fusion mit Modus 6 zeigen je nach Titel 15 oder 16
+  Bit – woran das liegt, ist offen, dort bleibt es bei 248.
 
-Offene Beobachtungen, bewusst nicht eingebaut (je nur ein Beleg):
+Offene Beobachtungen, bewusst nicht eingebaut:
 
-- Aquanoid 2, Vorspann: „Anzahl der Objekte > 8 → zerstören“ nimmt im Original
-  nur das älteste Objekt weg (der Schweif bleibt vollständig), bei uns alle.
-- Out of the Pit, Frame 2: Abgeschossene Objekte verschwinden im Original nach
-  ihrer einmaligen Animation, bei uns bleibt das letzte Bild stehen. In
-  Klik & Play (seawar, Frame 2) bleiben sie auch im Original stehen.
+- Abgeschossene Objekte mit einmaliger Animation: In Out of the Pit (CnC,
+  Frame 2, Wölkchen) und Moon Strike (Klik & Play, Frame 4, Funken)
+  verschwinden sie im Original mit dem Ende der Animation, bei uns bleibt das
+  letzte Bild. In seawar (Klik & Play, Frame 2, Schiffe), Monster Jr (TGF,
+  Frame 4, Stern) und South Park Snowboarding (Fusion, Frame 3, Bäume)
+  fliegen sie im Original weiter. Geprüft und ohne Unterschied: Merkmale im
+  Objektkopf, eigene Bewegung, Schussparameter, Tempo. Gemeinsam ist den
+  beiden ersten nur ein Ereignis „Anzahl des Objekts … → zerstören“.
+- Aquanoid 2 (TGF), Vorspann: „Anzahl der Objekte > 8 → zerstören“ nimmt im
+  Original nur das älteste Objekt weg, bei uns alle. Als allgemeine Regel
+  erprobt und verworfen: Out of the Pit entfernt sich damit weiter vom
+  Original (Punkte bleiben stehen).
+- Hindernisse: Kein Spiel der Sammlungen lässt Vektor-, Kreis-, Ellipsen-,
+  InAndOut- oder SpaceShip-Bewegungen abprallen oder anhalten.
 
 ### Bewegungsmodule und Objekte weit außerhalb (Fusion 2)
 

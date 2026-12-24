@@ -64,7 +64,7 @@ Layer, Mover und weitere).
 **Bekannte Grenzen:** Jamagic-Spiele werden nicht unterstützt. Die
 Physik-Bewegungen von Fusion 2.5 und seltenere Erweiterungen von
 Drittanbietern fehlen. Modul-Musik (MOD/XM/IT/S3M) spielt ein eigener
-Abspieler; gepackte `.wgm`-Musik wird nicht gelesen. Editor-Dateien von Multimedia Fusion 1 mit der Kennung
+Abspieler, auch aus den `.wgm`-Paketen von ModFusion. Editor-Dateien von Multimedia Fusion 1 mit der Kennung
 `CnC2` werden nicht gelesen (die fertig gebauten Spiele laufen); die
 WinHelp-Hilfe (F1) gibt es nicht; Installer von Setup Factory 6–8, Inno
 Setup, NSIS, InstallShield und Wise müssen vorher unter Windows/Wine

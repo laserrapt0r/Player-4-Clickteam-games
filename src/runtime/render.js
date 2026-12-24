@@ -10,6 +10,7 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
+import { fiveBit } from '../format/tgf.js';
 import { drawRtf } from './rtf.js';
 import { BITMAP_FONTS, CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
 
@@ -751,6 +752,19 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
 
 // ------------------------------------------------------------ primitives
 
+// gradient of a 15-bit game: one band per colour (fiveBit)
+export function bandedStops(gradient, from, to, length) {
+  let last = null;
+  for (let i = 0; i < length; i++) {
+    const at = (k) => fiveBit(Math.trunc(from[k] + ((to[k] - from[k]) * i) / length));
+    const c = rgb({ r: at('r'), g: at('g'), b: at('b') });
+    if (c === last) continue;
+    if (last) gradient.addColorStop(i / length, last);
+    gradient.addColorStop(i / length, c);
+    last = c;
+  }
+}
+
 function drawShape(ctx, game, shape, x, y, w, h) {
   if (!shape) return;
   const t = shape.shapeType || 2;
@@ -778,8 +792,11 @@ function drawShape(ctx, game, shape, x, y, w, h) {
   else if (fill === 2) {
     const vertical = (shape.gradientFlags & 1) !== 0;
     const g = vertical ? ctx.createLinearGradient(x, y, x, y + h) : ctx.createLinearGradient(x, y, x + w, y);
-    g.addColorStop(0, rgb(shape.color1));
-    g.addColorStop(1, rgb(shape.color2 || shape.color1));
+    if (game.fiveBit) bandedStops(g, shape.color1, shape.color2 || shape.color1, Math.round(vertical ? h : w));
+    else {
+      g.addColorStop(0, rgb(shape.color1));
+      g.addColorStop(1, rgb(shape.color2 || shape.color1));
+    }
     style = g;
   } else if (fill === 3 && shape.image >= 0) {
     const c = imageCanvas(game, shape.image);

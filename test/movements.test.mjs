@@ -705,6 +705,25 @@ for (const stops of [false, true]) {
   report('(h) cnc path with slanting steps', got.join(' ') === want, got.join(' '));
 }
 
+// (i) a fraction in the position (set by an event) plus the one carried by
+// the movement: the target lies a pixel against the step; used to loop forever
+{
+  const rt = makeRt(null);
+  const p = makeActive(rt, 100, 100, 8, 8, { type: 5, player: 1, directionAtStart: 1, data: {
+    minimumSpeed: 1, maximumSpeed: 1, loop: 0, repositionAtEnd: 0, reverseAtEnd: 0, steps: [] } });
+  const m = p.movement;
+  const calls = m.handleCollisions;
+  let n = 0;
+  m.handleCollisions = function (...a) { if (++n > 1000) throw new Error('endless'); return calls.apply(this, a); };
+  let got;
+  try {
+    p.setPosition(100.9, 100.9); m.fracX = m.fracY = 0.9;
+    m.moveObject(-0.7, -0.7);
+    got = `${p.x},${p.y}`;
+  } catch (e) { got = e.message; }
+  report('(i) step against its own direction ends', got === '101,101', got);
+}
+
 // -----------------------------------------------------------------------------
 
 const failed = results.filter((r) => !r).length;

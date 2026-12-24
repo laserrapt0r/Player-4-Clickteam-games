@@ -154,6 +154,25 @@ export function bankEntries(data) {
   return out;
 }
 
+// Colour mode 6 of TGF/CnC: the runtime draws in 15 bits; a channel keeps
+// its upper five bits, and on the screen they fill the lower three as well
+// (248 -> 255, 192 -> 198). Every pixel of the originals Samhain, Shotgun,
+// Naimistath, That Night Before and Wipe 'em! has such values; the red
+// 248,8,16 of a Wipe 'em! image appears as 255,8,16, its grey -> white
+// gradient in eight even bands. (MMF 1 and Fusion with mode 6 show 15 or 16
+// bits, depending on the title - not covered here.)
+export const fiveBit = (v) => (v & 0xf8) | ((v & 0xff) >> 5);
+
+// all {r, g, b} of a value (texts, shapes, event parameters)
+function coloursToFiveBit(v, depth = 0) {
+  if (!v || typeof v !== 'object' || ArrayBuffer.isView(v) || depth > 10) return;
+  if (typeof v.r === 'number' && typeof v.g === 'number' && typeof v.b === 'number') {
+    v.r = fiveBit(v.r); v.g = fiveBit(v.g); v.b = fiveBit(v.b);
+    return;
+  }
+  for (const x of v instanceof Map ? v.values() : Object.values(v)) coloursToFiveBit(x, depth + 1);
+}
+
 const BPP = { 2: 1, 3: 1, 4: 3, 5: 1, 6: 2, 7: 2 };
 
 // KlikBack core/tgf/image.py rle_decode: count&0x80 -> literal run of
@@ -206,7 +225,7 @@ export function decodeTgfImage(rec, handle, palette) {
     } else {
       const s = src[p] | (src[p + 1] << 8);
       if (mode === 6) {
-        rgba[o] = ((s >> 10) & 31) << 3; rgba[o + 1] = ((s >> 5) & 31) << 3; rgba[o + 2] = (s & 31) << 3;
+        rgba[o] = fiveBit((s >> 7) & 0xf8); rgba[o + 1] = fiveBit((s >> 2) & 0xf8); rgba[o + 2] = fiveBit((s & 31) << 3);
       } else {
         rgba[o] = ((s >> 11) & 31) << 3; rgba[o + 1] = ((s >> 5) & 63) << 2; rgba[o + 2] = (s & 31) << 3;
       }
@@ -937,6 +956,11 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
   });
   if (!gd.frames.length) throw tError('tgf: ', 'fmt.tgfNoLevels');
   applyFramePalettes(gd, levelItems, imageRecords, gamePalette);
+  if (mode === 6) {
+    gd.fiveBit = true;
+    for (const item of gd.frameItems.values()) coloursToFiveBit(item.properties);
+    for (const f of gd.frames) { coloursToFiveBit(f.background); coloursToFiveBit(f.parsedEvents); }
+  }
   return gd;
 }
 

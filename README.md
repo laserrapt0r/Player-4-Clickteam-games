@@ -56,7 +56,7 @@ pictures, system boxes, Layer, Mover and others) are emulated.
 
 **Known limits:** Jamagic games are not supported; physics movements of Fusion 2.5
 and rarer third-party extensions are missing; module music (MOD/XM/IT/S3M) is
-played by a player of its own, packed `.wgm` music is not read. Multimedia Fusion 1 *editor* files with the `CnC2` header
+played by a player of its own, also from the `.wgm` packages of ModFusion. Multimedia Fusion 1 *editor* files with the `CnC2` header
 are not read (the built games run); WinHelp (F1) is not available; Setup
 Factory 6–8, Inno Setup, NSIS, InstallShield and Wise installers have to be
 installed under Windows/Wine first. The Klik & Play format is undocumented

@@ -5,7 +5,8 @@
 // Arvoesine under Wine, given a score file of our own. No game file needed.
 
 import { strict as assert } from 'node:assert';
-import { readInk } from '../src/format/tgf.js';
+import { decodeTgfImage, fiveBit, readInk } from '../src/format/tgf.js';
+import { bandedStops } from '../src/runtime/render.js';
 import { DRAW_EXTENSIONS } from '../src/runtime/ext-draw.js';
 import { ByteReader } from '../src/format/bytereader.js';
 import { readObjectCommon } from '../src/format/loaders/objects.js';
@@ -74,6 +75,20 @@ test('List View: insert, set, delete a line, delete all', () => {
   assert.deepEqual([l.get(0, 0), l.get(0, 1), l.get(0, 2), l.get(1, 0)], ['NEW', '14125', '', 'B']);
   l.act(24);
   assert.equal(l.count(), 0);
+});
+
+test('TGF/CnC, colour mode 6: 15-bit colours, gradient in bands', () => {
+  assert.deepEqual([0, 8, 16, 24, 32, 192, 200, 248].map(fiveBit), [0, 8, 16, 24, 33, 198, 206, 255]);
+  const rec = new Uint8Array(26);
+  rec[10] = 1; rec[12] = 1; rec[14] = 6;
+  rec[24] = 0x22; rec[25] = 0x7c; // 31, 1, 2
+  assert.deepEqual([...decodeTgfImage(rec, 0, null).rgba.slice(0, 3)], [255, 8, 16]);
+  // Wipe 'em! frame 4: 192 -> 255 over 200 pixels
+  const stops = [];
+  const grey = (v) => ({ r: v, g: v, b: v });
+  bandedStops({ addColorStop: (at, c) => stops.push([Math.round(at * 200), c]) }, grey(192), grey(255), 200);
+  assert.equal(new Set(stops.map((v) => v[1])).size, 8);
+  assert.deepEqual(stops.slice(1, 3).map((v) => v[0]), [26, 26]);
 });
 
 // ObjectCommon with nothing but its head; flags at 16, create flags at 18
