@@ -352,6 +352,10 @@ function keyOut(canvas, colour) {
 
 // ------------------------------------------------- kcpica (Active Picture)
 // EDITDATA: i32 width, height, u32 flags, colour, char[260] file.
+// Flags in MMF 1.x, read off the pictures of six games: 0x10 (always with 4)
+// = the colour of the first pixel is transparent (compass, propeller, logo),
+// 8 = not transparent (photos; the level map of DownCounter is opaque black
+// in the original, too).
 const P = { RESIZE: 1, HIDDEN: 2, FIRST_PIXEL: 8, FLIP_X: 16, FLIP_Y: 32, NO_WRAP: 128 };
 const HOTSPOTS = { 6: [0, 0], 7: [0.5, 0], 8: [1, 0], 9: [0, 0.5], 10: [0.5, 0.5], 11: [1, 0.5], 12: [0, 1], 13: [0.5, 1], 14: [1, 1] };
 const ActivePicture = {
@@ -362,7 +366,11 @@ const ActivePicture = {
       s.key = r.color();
       s.file = r.string(!!rt.game.unicode);
     } catch { /* short */ }
-    s.flipX = !!(s.flags & P.FLIP_X); s.flipY = !!(s.flags & P.FLIP_Y);
+    s.transparent = true;
+    if (rt.game.isOld === 'mmf1') {
+      s.transparent = !!(s.flags & 16);
+      s.key = null;
+    } else { s.flipX = !!(s.flags & P.FLIP_X); s.flipY = !!(s.flags & P.FLIP_Y); }
     inst.ext = s;
     if (s.flags & P.HIDDEN) inst.visible = false;
     placePicture(inst);
@@ -430,7 +438,7 @@ function loadActive(rt, inst, file) {
   s.wanted = file;
   pictureFile(rt, file, (c) => {
     if (s.wanted !== file) return; // another one has been asked for since
-    s.picture = c && c.getContext ? keyOut(c, s.flags & P.FIRST_PIXEL ? null : s.key) : c;
+    s.picture = c && c.getContext && s.transparent ? keyOut(c, s.flags & P.FIRST_PIXEL ? null : s.key) : c;
     if (c && !(s.flags & P.RESIZE) && !s.sized) { s.width = c.width; s.height = c.height; }
     placePicture(inst);
   });
@@ -982,7 +990,82 @@ const Bullets = {
   expressions: {},
 };
 
+// --------------------------------------------------------------- GetPix
+// Colour of a point of the game window: 1 as a number (red in the lowest
+// byte), 5 its red part. Derived from DownCounter, which builds its levels
+// from two pictures it shows for a moment (compared with the original). The
+// window is read as last painted, so it has to be painted after every tick.
+const GetPixel = {
+  create(inst, r, rt) { inst.ext = { at: -1, data: null }; rt.readsScreen = true; },
+  conditions: {},
+  actions: {},
+  expressions: {
+    1: expr(2, (inst, [x, y], ev) => screenPoint(ev.interp.rt, inst.ext, int(x), int(y))),
+    5: expr(2, (inst, [x, y], ev) => screenPoint(ev.interp.rt, inst.ext, int(x), int(y)) & 255),
+  },
+};
+function screenPoint(rt, s, x, y) {
+  const c = rt.canvas;
+  if (!c?.getContext || x < 0 || y < 0 || x >= c.width || y >= c.height) return 0;
+  if (s.at !== rt.tickCount || s.width !== c.width) {
+    s.data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    s.at = rt.tickCount; s.width = c.width;
+  }
+  const i = (y * c.width + x) * 4;
+  return s.data[i] | (s.data[i + 1] << 8) | (s.data[i + 2] << 16);
+}
+
+// ----------------------------------------------------------------- Lens
+// Round magnifying glass centred on its position; shows what lies below it
+// in the drawing order. EDITDATA: u16 width and height at 4, 1 = round at 8,
+// strength as text at 13. Action 3 sets the strength (0 = no effect).
+// Measured on the original of DownCounter (all points inside the circle):
+// strength 0.5 shows the point at 0.681 of the distance from the centre,
+// cut off towards the centre. How the factor follows from other strengths is
+// not measured (assumed: magnification grows evenly). Other shapes
+// (Solar Rescue) are not known and not drawn.
+const LENS_GROWTH = (1 / 0.681 - 1) / 0.5;
+const Lens = {
+  create(inst, r) {
+    const s = inst.ext = { width: 0, height: 0, round: false, strength: 0 };
+    try {
+      r.seek(4); s.width = r.u16(); s.height = r.u16(); s.round = r.u16() === 1;
+      r.seek(13); s.strength = num(r.ascii(8).replace(/\0[\s\S]*$/, ''));
+    } catch { /* short */ }
+    inst.updateBoundingBox = function box() {
+      this.x1 = this.x - (s.width >> 1); this.y1 = this.y - (s.height >> 1);
+      this.x2 = this.x1 + s.width; this.y2 = this.y1 + s.height;
+    };
+    inst.updateBoundingBox();
+  },
+  draw(ctx, inst) {
+    const s = inst.ext, w = s.width, h = s.height;
+    const k = 1 / (1 + LENS_GROWTH * s.strength);
+    if (!s.round || !w || !h || !(k > 0) || k === 1) return;
+    const m = ctx.getTransform();
+    const cx = Math.round(inst.x + m.e), cy = Math.round(inst.y + m.f), rx = w >> 1, ry = h >> 1;
+    if (!s.pads || s.pads[0].width !== w || s.pads[0].height !== h) {
+      s.pads = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
+    }
+    // columns first, then rows: the source of a column depends on x only
+    const [a, b] = s.pads.map((c) => { const g = c.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); return g; });
+    for (let x = 0; x < w; x++) a.drawImage(ctx.canvas, cx + Math.trunc((x - rx) * k), cy - ry, 1, h, x, 0, 1, h);
+    for (let y = 0; y < h; y++) b.drawImage(s.pads[0], 0, ry + Math.trunc((y - ry) * k), w, 1, 0, y, w, 1);
+    b.globalCompositeOperation = 'destination-in';
+    b.beginPath(); b.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI); b.fill();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(s.pads[1], cx - rx, cy - ry);
+    ctx.restore();
+  },
+  conditions: {},
+  actions: { 3: act((inst, a) => { inst.ext.strength = num(a(0)); }) },
+  expressions: {},
+};
+
 export const DRAW_EXTENSIONS = {
+  getpix: GetPixel,
+  lens: Lens,
   bullet: Bullets,
   kcboxa: SystemBox,
   kcboxb: SystemBox,

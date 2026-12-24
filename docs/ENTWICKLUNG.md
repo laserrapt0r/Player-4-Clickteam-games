@@ -168,7 +168,8 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Lens, calldll, ParticleSpray, RTS, Flame, Mode7ex, ActiveX. Der Bericht (`telemetry`) nennt sie.
+Flame, Mode7ex, die eckige Form von Lens. Fremden Maschinencode oder Windows
+selbst brauchen calldll und ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
 
@@ -237,6 +238,27 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   „= 6 → zerstören“), Wölkchen in Out of the Pit (8 Bilder, „≥ 7“) und der
   Schweif in Aquanoid 2 (11 Bilder, „> 8“) verschwinden im Original einzeln
   mit dem Ende ihrer Animation.
+
+- **Globale Objekte** (`runtime.js`, `saveGlobalObjects`): Objekte mit dem
+  Merkmal „Global“ geben Werte, Texte und Merkmale, Zähler Stand und Grenzen,
+  Textobjekte ihren Inhalt an den nächsten Frame weiter, das n‑te Exemplar an
+  das n‑te Exemplar gleichen Namens und Typs, auch beim Neustart des Frames.
+  Beleg: DownCounter setzt beim Laden nach „Frame neu starten“ einen globalen
+  Zähler, der danach die Level freigibt. „Anwendung neu starten“ verwirft sie.
+  Angenommen: Lage und Animation beginnen neu.
+- **Kommazahlen in MMF-1-Ereignissen** (`oldevents.js`, Nummer 23): f64, dann
+  dieselbe Zahl als f32. Früher wurden sie als 0 gelesen (18 Titel).
+- **Ruhende Maus beim Scrollen** (`input.js`): Sie behält ihren Platz im
+  Fenster, ihre Spielfeldlage wandert mit.
+- **GetPix, Lens** (`ext-draw.js`), **RTS, ParticleSpray** (`ext-data.js`):
+  verglichen mit DownCounter. Gemessen sind Aufbau der Level, das Bild der
+  runden Lupe bei Stärke 0,5, das Drehtempo der Geschütze und Zahl und Tempo
+  der Funken. Weniger sicher: andere Lupenstärken, Zielwahl bei mehreren
+  Zielen, Verteilung der Funken.
+- **Power, MouseWheel, StringManip 6** (`ext-data.js`): nur aus den Ereignissen
+  erschlossen.
+- **Active Picture in MMF 1** (`ext-draw.js`): durchsichtig nur mit Bit 0x10,
+  dann in der Farbe des ersten Punkts.
 
 Offene Beobachtungen, bewusst nicht eingebaut:
 
@@ -704,7 +726,7 @@ node test/oldformat.test.mjs [/k] [--parse-only] [--seconds S] [filter…]
 ```
 
 Szenarien (`tools/scenarios/*.json`): Schritte `key`/`hold`, `click`/`move`
-(Spielfeldkoordinaten), `clickObject`, `answer` (Frage-Objekt), `track`
+(Spielfeldkoordinaten; mit `"window": true` Fensterkoordinaten), `clickObject`, `answer` (Frage-Objekt), `track`
 (Objekt per Tasten einem anderen folgen lassen), `probe`; `expect` prüft
 Score/Leben/Frames (`frames`, `notFrames`: 0-basiert; `minFrameStarts`/
 `maxFrameStarts`: Framestarts inkl. Neustarts)/Objekte (`minCount`/`maxCount`,

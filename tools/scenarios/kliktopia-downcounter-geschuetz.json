@@ -1,0 +1,38 @@
+{
+  "match": "MMF1-DownCounter",
+  "comment": "„Load“ gibt mit einem Spielstand die Level frei (globaler Zähler nach Neustart des Frames), Level 7: Das Geschütz (RTS) dreht sich zum Spieler in Reichweite; das andere bleibt stehen",
+  "frame": 4,
+  "seed": 1,
+  "duration": 13,
+  "steps": [
+    {
+      "t": 1,
+      "assert": "__knp.runtime.vfs.write('param.ini','[perso]\\r\\nvalue=10\\r\\n')"
+    },
+    {
+      "t": 1.5,
+      "click": [
+        55,
+        323
+      ]
+    },
+    {
+      "t": 2.6,
+      "click": [
+        34,
+        255
+      ]
+    },
+    {
+      "t": 6.8,
+      "assert": "(() => { const f=__knp.runtime.frameState, g=f.byHandle.get(108); if (!g || g.length < 2) throw new Error('Level nicht aufgebaut'); f.byHandle.get(40)[0].setPosition(200,9700); return true; })()"
+    },
+    {
+      "t": 11,
+      "assert": "(() => { const g=__knp.runtime.frameState.byHandle.get(108).filter((i)=>i.y>9400).sort((a,b)=>a.x-b.x); const d=g.map((i)=>i.direction).join(); if (d !== '29,0') throw new Error('Richtungen '+d); return true; })()"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

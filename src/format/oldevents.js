@@ -236,6 +236,8 @@ function readToken(r, ctx) {
   if (objectType === -1 && (num === 0 || num === 3)) {
     if (num === 0) token.value = r.i32();
     else token.value = r.ascii();
+  } else if (objectType === -1 && num === 23) {
+    token.value = r.f64(); // MMF 1.5: f64, then the same number as f32
   } else if (objectType === -1 && (num === 24 || num === 50)) {
     r.skip(4);
     token.value = r.i16();

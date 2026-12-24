@@ -80,7 +80,13 @@ export class Input {
     const cy = ((e.clientY - r.top) / r.height) * t.height;
     this.windowX = cx;
     this.windowY = cy;
-    const [x, y] = this.toPlayfield ? this.toPlayfield(cx, cy) : [cx, cy];
+    this._placeMouse();
+  }
+
+  // The pointer keeps its place in the window: when the view scrolls under
+  // a resting mouse its playfield position changes.
+  _placeMouse() {
+    const [x, y] = this.toPlayfield ? this.toPlayfield(this.windowX, this.windowY) : [this.windowX, this.windowY];
     this.mouseX = x;
     this.mouseY = y;
   }
@@ -236,6 +242,7 @@ export class Input {
     this.mouseWheel = 0;
     this.wheelUp = false;
     this.wheelDown = false;
+    if (this.toPlayfield) this._placeMouse();
     if (Input.padsConnected) this.pollGamepads();
   }
 }

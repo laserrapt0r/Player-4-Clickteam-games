@@ -18,6 +18,8 @@ import { distinctPalette, paletteInk } from '../src/format/paletteink.js';
 import { Instance } from '../src/runtime/instance.js';
 import { mciCommand } from '../src/runtime/extensions.js';
 import { FrameState } from '../src/runtime/framestate.js';
+import { RuntimeCore } from '../src/runtime/runtime.js';
+import { Input } from '../src/runtime/input.js';
 import { VirtualFS, textToBytes } from '../src/runtime/vfs.js';
 
 let failed = 0;
@@ -311,6 +313,45 @@ test('Fusion 2: animation directions keep their number', () => {
   assert.equal(anim.directions.length, 32);
   const shown = (dir) => (anim.directions[dir] || Instance.prototype.closestDirection.call({}, anim, dir)).frames[0];
   assert.deepEqual([0, 8, 16, 24, 17, 7].map(shown), [100, 108, 116, 124, 116, 108]);
+});
+
+test('global objects hand their state to the next frame', () => {
+  const obj = (name, isGlobal, more) => ({ objectType: 7, handle: 1, item: { name, flags: { Global: isGlobal } }, values: [0], strings: [''], flags: [false], ...more });
+  const frame = (...lists) => ({ byHandle: new Map(lists.map((l, i) => [i, l])) });
+  const rt = Object.assign(Object.create(RuntimeCore.prototype), { game: {} });
+  rt.resetGlobals();
+  rt.frameState = frame([obj('a', true, { values: [5], counterValue: 7 }), obj('a', true, { values: [6] })], [obj('b', false, { values: [9] })]);
+  rt.saveGlobalObjects();
+  rt.frameState = frame([obj('x', true)]); // a frame without the object leaves the state alone
+  rt.saveGlobalObjects();
+  const next = [obj('a', true), obj('a', true), obj('a', true)], other = obj('b', false);
+  rt.frameState = frame(next, [other]);
+  rt.restoreGlobalObjects();
+  assert.deepEqual(next.map((i) => i.values[0]), [5, 6, 0]);
+  assert.equal(next[0].counterValue, 7);
+  assert.equal(other.values[0], 0);
+  next[0].values[0] = 1; // a copy, not the stored list
+  assert.equal(rt.globalObjects.get('7:a')[0].values[0], 5);
+  rt.resetGlobals();
+  assert.equal(rt.globalObjects.size, 0);
+});
+
+test('a resting mouse moves over the playfield when it scrolls', () => {
+  const input = { windowX: 10, windowY: 20, toPlayfield: (x, y) => [x + 300, y + 40] };
+  Input.prototype._placeMouse.call(input);
+  assert.deepEqual([input.mouseX, input.mouseY], [310, 60]);
+});
+
+test('GetPix, Power, StringManip', () => {
+  const data = new Uint8ClampedArray(2 * 2 * 4); data.set([10, 20, 30, 255], 4);
+  const rt = { tickCount: 1, canvas: { width: 2, height: 2, getContext: () => ({ getImageData: () => ({ data }) }) } };
+  const inst = {};
+  DRAW_EXTENSIONS.getpix.create(inst, null, rt);
+  assert.equal(rt.readsScreen, true);
+  const get = (n, ...args) => DRAW_EXTENSIONS.getpix.expressions[n]({ args: () => args, interp: { rt } }, {}, {}, inst);
+  assert.deepEqual([get(1, 1, 0), get(5, 1, 0), get(1, 5, 0)], [10 | (20 << 8) | (30 << 16), 10, 0]);
+  assert.equal(extension(DATA_EXTENSIONS.power).get(0, 2, 5), 32);
+  assert.equal(extension(DATA_EXTENSIONS.stringmanip).get(6, '#', 'ab#c#'), 3);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

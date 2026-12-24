@@ -368,8 +368,22 @@ const StringManip = {
   conditions: { 9: cond((inst, a) => str(a(0)).includes(str(a(1)))) },
   actions: {},
   expressions: {
+    // length of a text without the given sign: Final Vision types its texts
+    // letter by letter up to this number (derived)
+    6: expr(2, (inst, [sign, text]) => (str(sign) ? str(text).split(str(sign)).join('') : str(text)).length),
     19: expr(3, (inst, [text, a, b]) => (str(a) ? str(text).split(str(a)).join(str(b)) : str(text))),
   },
+};
+
+// Power (derived: The Elf Brothers, "25 * power(2, n - 1)")
+const Power = { create(inst) { inst.ext = {}; }, conditions: {}, actions: {}, expressions: { 0: expr(2, (inst, [a, b]) => num(num(a) ** num(b))) } };
+
+// MouseWheel (derived: DownCounter changes the weapon): 1 up, 2 down
+const MouseWheel = {
+  create(inst) { inst.ext = {}; },
+  conditions: { 1: cond((inst, a, interp) => interp.rt.input.wheelUp), 2: cond((inst, a, interp) => interp.rt.input.wheelDown) },
+  actions: {},
+  expressions: {},
 };
 
 // ------------------------------------------------------------ TimeX
@@ -1235,7 +1249,97 @@ function findPath(s) {
   }
 }
 
+// --------------------------------------------------------------- RTS
+// Aiming of gun turrets. Meaning from the values of the turret in
+// DownCounter (value 1 = -1, 4 = 1, 17 = 300) and its original: the turret
+// has no target until the player comes near, then turns by one direction
+// every 12 ticks. Values of the units, by index: 0 target (fixed value, -1 =
+// none), 1 angle to the target, 2 range in pixels; 4 the units, 5 the
+// targets; 6 choose targets; 7 turn (value of the angle, of the wanted
+// angle, of the degrees per tick), which also sets the direction. Assumed:
+// the nearest target is taken, and the range is counted between hot spots.
+const Aiming = {
+  create(inst) { inst.ext = { target: 0, wanted: 0, range: 0, units: [], targets: [] }; },
+  conditions: {},
+  actions: {
+    0: act((inst, a, interp, e) => { inst.ext.target = interp.val(e, 0); }),
+    1: act((inst, a, interp, e) => { inst.ext.wanted = interp.val(e, 0); }),
+    2: act((inst, a, interp, e) => { inst.ext.range = interp.val(e, 0); }),
+    4: act((inst, a, interp, e) => { inst.ext.units = [...objectsOf(interp, e, 0)]; }),
+    5: act((inst, a, interp, e) => { inst.ext.targets = [...objectsOf(interp, e, 0)]; }),
+    6: act((inst) => {
+      const s = inst.ext, targets = s.targets.filter((o) => !o.destroying);
+      for (const u of s.units) {
+        if (u.destroying) continue;
+        let best = null, near = num(u.values[s.range]);
+        for (const o of targets) { const d = distance(u.x, u.y, o.x, o.y); if (d <= near) { near = d; best = o; } }
+        u.values[s.target] = best ? best.id : -1;
+        if (best) u.values[s.wanted] = angleBetween(u.x, u.y, best.x, best.y);
+      }
+    }),
+    7: act((inst, a, interp, e) => {
+      const [at, to, step] = [0, 1, 2].map((i) => interp.val(e, i));
+      for (const u of inst.ext.units) {
+        if (u.destroying) continue;
+        u.values[at] = turnToward(num(u.values[at]), num(u.values[to]), num(u.values[step]));
+        u.setDirection(Math.round(u.values[at] / 11.25) % 32);
+      }
+    }),
+  },
+  expressions: {},
+};
+
+// ------------------------------------------------------- ParticleSpray
+// Sparks: 14/15 place of a group, 6 its angles (from, to), 0 spray. For each
+// new particle "on particle" (2) is triggered, where 13 gives it an object to
+// carry. Read off the bursts in the original of DownCounter: 10 particles,
+// constant speeds up to 6 pixels per tick. Only an approximation: the
+// distribution of the speeds and the other fields of the object data are not
+// known.
+const SPARKS = 10, SPARK_SPEED = 6;
+const ParticleSpray = {
+  create(inst) { inst.ext = { groups: new Map(), list: [], fresh: null }; },
+  update(inst) {
+    const s = inst.ext;
+    s.list = s.list.filter((p) => p.object && !p.object.destroying);
+    for (const p of s.list) {
+      p.x += p.vx; p.y += p.vy;
+      p.object.setPosition(Math.floor(p.x), Math.floor(p.y));
+    }
+  },
+  conditions: { 2: eventCondition((inst, p, a) => int(a(0)) === p.group) },
+  actions: {
+    0: act((inst, a, interp) => {
+      const s = inst.ext, group = int(a(0)), g = groupOf(s, group);
+      for (let i = 0; i < SPARKS; i++) {
+        const v = SPARK_SPEED * interp.random(), w = (g.from + (g.to - g.from) * interp.random()) * RAD;
+        const p = s.fresh = { x: g.x, y: g.y, vx: v * Math.cos(w), vy: -v * Math.sin(w), object: null };
+        fireExt(interp.rt, inst, -83, { group });
+        if (p.object) s.list.push(p);
+      }
+      s.fresh = null;
+    }),
+    6: act((inst, a) => { const g = groupOf(inst.ext, int(a(0))); g.from = num(a(1)); g.to = num(a(2)); }),
+    13: act((inst, a, interp, e) => { // the newest object that no particle has
+      const s = inst.ext, p = s.fresh;
+      if (!p) return;
+      const taken = new Set(s.list.map((q) => q.object));
+      const o = [...(interp.rt.frameState.byHandle.get(e.params[1]?.value?.objectInfo) ?? [])].reverse().find((i) => !i.destroying && !taken.has(i));
+      if (o) { p.object = o; o.setPosition(Math.floor(p.x), Math.floor(p.y)); }
+    }),
+    14: act((inst, a) => { groupOf(inst.ext, int(a(0))).x = num(a(1)); }),
+    15: act((inst, a) => { groupOf(inst.ext, int(a(0))).y = num(a(1)); }),
+  },
+  expressions: {},
+};
+function groupOf(s, n) {
+  if (!s.groups.has(n)) s.groups.set(n, { x: 0, y: 0, from: 0, to: 360 });
+  return s.groups.get(n);
+}
+
 export const DATA_EXTENSIONS = {
+  rts: Aiming,
+  particlespray: ParticleSpray,
   darray: DynamicList,
   garray: GlobalArray,
   pathfind: PathFinder,
@@ -1255,6 +1359,8 @@ export const DATA_EXTENSIONS = {
   parser: StringParser,
   stringmanip: StringManip,
   timex: TimeX,
+  power: Power,
+  mousewheel: MouseWheel,
   ctrlx: CtrlX,
   joystick: Joystick,
   advdir: AdvDir,

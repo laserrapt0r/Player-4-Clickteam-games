@@ -797,7 +797,9 @@ async function playGame(page, report, outDir, isCrashed) {
         else if (ms > 300) holds.push(page.key(st.key, ms)); else await page.key(st.key, ms);
       } else if ((st.click || st.move) && tg) {
         const ct = await page.eval(CLICK_TARGETS_JS).catch(() => ({ view: { offX: 0, offY: 0, scrollX: 0, scrollY: 0 } }));
-        const [x, y] = st.click || st.move;
+        let [x, y] = st.click || st.move;
+        // "window": the point is meant in the window, not in the playfield
+        if (st.window) [x, y] = await page.eval(`__knp.runtime.input.toPlayfield(${+x}, ${+y})`);
         const p = pfToPage(tg, ct.view, x, y);
         lastInput = `${st.click ? 'click' : 'move'} @${x},${y}`;
         report.inputs++;

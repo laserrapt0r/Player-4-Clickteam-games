@@ -1,0 +1,110 @@
+{
+  "match": "MMF1-DownCounter",
+  "comment": "Level 2 aus dem Spielstand: Schüsse auf die Fässer lösen Funken aus (ParticleSpray, 10 je Treffer), Fässer explodieren",
+  "frame": 4,
+  "seed": 1,
+  "duration": 14,
+  "steps": [
+    {
+      "t": 1,
+      "assert": "__knp.runtime.vfs.write('param.ini','[perso]\\r\\nvalue=10\\r\\n')"
+    },
+    {
+      "t": 1.5,
+      "click": [
+        55,
+        323
+      ]
+    },
+    {
+      "t": 2.6,
+      "click": [
+        92,
+        157
+      ]
+    },
+    {
+      "t": 6.9,
+      "assert": "(() => { const r=__knp.runtime; window.__funken=0; setInterval(()=>{ window.__funken=Math.max(window.__funken,(r.frameState.byHandle.get(55)||[]).length); },5); return true; })()"
+    },
+    {
+      "t": 7.2,
+      "click": [
+        150,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 7.6,
+      "click": [
+        174,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 8.0,
+      "click": [
+        198,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 8.4,
+      "click": [
+        222,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 8.8,
+      "click": [
+        246,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 9.2,
+      "click": [
+        270,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 9.6,
+      "click": [
+        294,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 10.0,
+      "click": [
+        318,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 10.4,
+      "click": [
+        342,
+        238
+      ],
+      "window": true
+    },
+    {
+      "t": 12,
+      "assert": "(() => { if (window.__funken < 10 || window.__funken % 10) throw new Error('Funken '+window.__funken); return true; })()"
+    }
+  ],
+  "expect": {
+    "running": true
+  }
+}

@@ -27,6 +27,10 @@ import { videoCanvas } from './ext-apps.js';
 import { t } from '../i18n.js';
 import { frameTransition, createTransitionRun } from './transitions.js';
 
+// what an object marked "global" hands over to the next frame
+const GLOBAL_STATE = ['values', 'strings', 'flags', 'counterValue', 'counterMin', 'counterMax', 'textOverride', 'paragraphIndex'];
+const globalKey = (inst) => `${inst.objectType}:${inst.item.name || `#${inst.handle}`}`;
+
 export class RuntimeCore {
   constructor(game, { input, audio, log = console.log } = {}) {
     this.game = game;
@@ -80,6 +84,33 @@ export class RuntimeCore {
     this.globalValues = (game.globalValues?.items || []).slice();
     this.globalStrings = (game.globalStrings?.items || []).slice();
     this.extGlobals = new Map(); // contents of global stores and arrays (ext-data.js)
+    this.globalObjects = new Map(); // state of the objects marked "global", see below
+    this.forgetObjects = true;      // the frame that is left now saves nothing
+  }
+
+  // Objects with the option "global object" keep their values, strings and
+  // flags, counters their value and range, texts their contents from frame to
+  // frame, and when a frame is restarted. The n-th copy hands over to the n-th
+  // copy of the object of the same name and type; an object without a copy
+  // leaves the older state alone. Position and animation start anew.
+  saveGlobalObjects() {
+    for (const list of this.frameState.byHandle.values()) {
+      const saved = list.filter((i) => i.item.flags?.Global && !i.destroying).map((i) => Object.fromEntries(
+        GLOBAL_STATE.map((key) => [key, Array.isArray(i[key]) ? i[key].slice() : i[key]])));
+      if (saved.length) this.globalObjects.set(globalKey(list[0]), saved);
+    }
+  }
+
+  restoreGlobalObjects() {
+    if (!this.globalObjects.size) return;
+    for (const list of this.frameState.byHandle.values()) {
+      const saved = list[0]?.item.flags?.Global && this.globalObjects.get(globalKey(list[0]));
+      if (!saved) continue;
+      for (const [n, state] of saved.entries()) {
+        if (!list[n]) break;
+        for (const [key, v] of Object.entries(state)) if (v !== undefined) list[n][key] = Array.isArray(v) ? v.slice() : v;
+      }
+    }
   }
 
   resetPlayers() {
@@ -107,6 +138,8 @@ export class RuntimeCore {
       // anaconda set_frame: "end of frame" is generated before detaching
       try { this.events.endOfFrame(); } catch (e) { telemetry.error('endOfFrame', e); }
     }
+    if (this.frameState && !afterFadeIn && !this.forgetObjects) this.saveGlobalObjects();
+    this.forgetObjects = false;
     // Clickteam: samples and music stop at frame change unless the app has
     // "play samples over frames" (audio.js decides)
     this.audio.frameChanged?.();
@@ -162,6 +195,7 @@ export class RuntimeCore {
 
     try {
       this.frameState.populate();
+      this.restoreGlobalObjects();
     } catch (e) {
       this.log(t('rt.frameSetup', { detail: e.message }));
       telemetry.error('populate', e);
@@ -701,6 +735,7 @@ export class Runtime extends RuntimeCore {
     this.stopTicker();
     this.scrollX = 0;
     this.scrollY = 0;
+    this.readsScreen = false;
     if (!super.startFrame(index)) return;
     this.syncView();
     if (!this.uiPaused) this.startTicker();
@@ -851,6 +886,7 @@ export class Runtime extends RuntimeCore {
       // catch up at most 3 ticks to avoid spiral of death
       let ticks = 0;
       while (acc >= interval && ticks < 3) {
+        if (ticks && this.readsScreen) this.render(); // (GetPix)
         acc -= interval;
         ticks++;
         this.safeTick();
