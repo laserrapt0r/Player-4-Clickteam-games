@@ -7,6 +7,7 @@ import { ByteReader } from './bytereader.js';
 import { inflateZlib } from './inflate.js';
 import { Decryptor } from './decrypt.js';
 import { chunkName } from './chunknames.js';
+import { gameToScreen, imageToScreen, screenBits } from './screencolour.js';
 
 const CHUNK_FLAG_NONE = 0;
 const CHUNK_FLAG_COMPRESSED = 1;
@@ -92,6 +93,7 @@ export class GameData {
       if (onChunk) onChunk(id, chunkName(id), flag, data);
       if (id === 32639) break; // Last Chunk
     }
+    this.toScreenColours();
   }
 
   handleChunk(id, data, loaders) {
@@ -131,6 +133,14 @@ export class GameData {
       const loader = loaders[id];
       if (loader) loader(this, new ByteReader(data), data);
     }
+  }
+
+  // the colours a 15/16-bit screen shows (screencolour.js)
+  toScreenColours() {
+    const bits = screenBits(this.header?.graphicsMode, !!this.header?.flags?.changeResolutionMode);
+    if (!bits) return;
+    gameToScreen(this, bits);
+    for (const img of this.images.values()) if (img.rgba) imageToScreen(img.rgba, bits);
   }
 }
 

@@ -118,6 +118,21 @@ export class FrameState {
     return instance;
   }
 
+  // "Follow the playfield" switched off (common flag 0x0800, the same bit in
+  // every product from The Games Factory on): lives, score, status bars keep
+  // their place in the window. Their coordinates are those of the playfield,
+  // so they move with the window: the title of Ancient Sword, placed at 160
+  // before the picture scrolls to 360, stays in the middle.
+  scrolledTo(x, y) {
+    const dx = x - (this.seenX ?? 0), dy = y - (this.seenY ?? 0);
+    if (!dx && !dy) return;
+    this.seenX = x;
+    this.seenY = y;
+    for (const inst of this.instances) {
+      if (inst.item?.properties?.flags?.ScrollingIndependant) inst.setPosition(inst.x + dx, inst.y + dy);
+    }
+  }
+
   destroyInstance(instance, immediate = false) {
     // a running disappearing animation ends with an immediate destroy
     if (instance.destroying === true || (instance.destroying && !immediate)) return;

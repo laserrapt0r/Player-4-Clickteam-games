@@ -29,6 +29,8 @@ import { convertOldEvents } from './oldevents.js';
 import { convertOldExtensionData } from './oldext.js';
 import { defaultMenuData } from './menu.js';
 import { tError } from '../i18n.js';
+import { distinctPalette, isPaletteInk } from './paletteink.js';
+import { fiveBit, gameToScreen } from './screencolour.js';
 
 export const TGF_VERSION = 0x0207;
 const SIGNATURES = { GAME: 'cnc', PAME: 'cnc', GAPP: 'tgf', PAPP: 'tgf' };
@@ -159,19 +161,7 @@ export function bankEntries(data) {
 // (248 -> 255, 192 -> 198). Every pixel of the originals Samhain, Shotgun,
 // Naimistath, That Night Before and Wipe 'em! has such values; the red
 // 248,8,16 of a Wipe 'em! image appears as 255,8,16, its grey -> white
-// gradient in eight even bands. (MMF 1 and Fusion with mode 6 show 15 or 16
-// bits, depending on the title - not covered here.)
-export const fiveBit = (v) => (v & 0xf8) | ((v & 0xff) >> 5);
-
-// all {r, g, b} of a value (texts, shapes, event parameters)
-function coloursToFiveBit(v, depth = 0) {
-  if (!v || typeof v !== 'object' || ArrayBuffer.isView(v) || depth > 10) return;
-  if (typeof v.r === 'number' && typeof v.g === 'number' && typeof v.b === 'number') {
-    v.r = fiveBit(v.r); v.g = fiveBit(v.g); v.b = fiveBit(v.b);
-    return;
-  }
-  for (const x of v instanceof Map ? v.values() : Object.values(v)) coloursToFiveBit(x, depth + 1);
-}
+// gradient in eight even bands. (MMF 1 and Fusion: screencolour.js.)
 
 const BPP = { 2: 1, 3: 1, 4: 3, 5: 1, 6: 2, 7: 2 };
 
@@ -679,6 +669,7 @@ function buildItem(key, obj, def, settings = {}) {
     identifier: c?.identifier || '',
   };
   if (c) {
+    p.flags.ScrollingIndependant = (c.flags & 0x0800) !== 0;
     p.animations = readAnimations(c);
     if (t === 2 || t >= 32) p.movements = readMovement(c);
     if (t === 3 || t === 4) p.text = readText(c, width, height);
@@ -955,11 +946,13 @@ export function parseTgf(u8, { name: fileName = '' } = {}) {
     gd.frames.push(frame);
   });
   if (!gd.frames.length) throw tError('tgf: ', 'fmt.tgfNoLevels');
+  if (mode === 3 && gamePalette && [...gd.frameItems.values()].some((item) => isPaletteInk(item.inkEffect))) {
+    gd.paletteInk = true;
+    for (const f of gd.frames) f.palette = distinctPalette(f.palette || gamePalette);
+  }
   applyFramePalettes(gd, levelItems, imageRecords, gamePalette);
   if (mode === 6) {
-    gd.fiveBit = true;
-    for (const item of gd.frameItems.values()) coloursToFiveBit(item.properties);
-    for (const f of gd.frames) { coloursToFiveBit(f.background); coloursToFiveBit(f.parsedEvents); }
+    gameToScreen(gd, 15);
   }
   return gd;
 }

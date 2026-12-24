@@ -220,15 +220,17 @@ function readAnimationDirection(r, animIndex, dirIndex) {
   return dir;
 }
 
-function readAnimation(r, animIndex) {
+export function readAnimation(r, animIndex) {
   const base = r.tell();
   const offsets = [];
   for (let i = 0; i < 32; i++) offsets.push(r.i16());
-  const directions = [];
+  // by number: the runtime looks for the nearest one if a direction is
+  // missing (the tanks of Battleblade 2 have 0, 4, 8 ... 28)
+  const directions = new Array(32).fill(null);
   for (let i = 0; i < 32; i++) {
     if (offsets[i] !== 0) {
       r.seek(base + offsets[i]);
-      directions.push(readAnimationDirection(r, animIndex, i));
+      directions[i] = readAnimationDirection(r, animIndex, i);
     }
   }
   return { index: animIndex, directions };

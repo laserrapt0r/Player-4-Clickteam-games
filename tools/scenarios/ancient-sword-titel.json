@@ -1,0 +1,11 @@
+{
+ "match": "MMF1-AncientSword",
+ "comment": "Click & Create, 256 Farben: Der Titel läuft nach der MIDI-Position (KCMCI, Sechzehntelnoten; in ms wäre er nach 1 s vorbei). Der Schriftzug (vom Scrollen unabhängig, Merkmal 0x0800) steht bei gescrolltem Bild in der Fenstermitte und blinkt nicht mehr; die Balken (OR auf Palettennummern) sind schwarz; Vögel vergehen nach dem Erscheinen. Verglichen mit dem Original unter Wine.",
+ "frame": 2,
+ "duration": 21,
+ "steps": [
+  { "t": 20, "assert": "(() => { const rt = __knp.runtime, l = rt.frameState.instances, t = l.find((i) => i.item.name === 'f1 title'); return rt.scrollX > 300 && t.visible && !t.flashing && t.x - rt.scrollX === 160; })()" },
+  { "t": 20.2, "assert": "__knp.runtime.frameState.instances.filter((i) => i.item.name === 'f1 tori').length < 8" },
+  { "t": 20.4, "assert": "(() => { const c = document.querySelector('#stage canvas') || document.querySelector('canvas'); const d = document.createElement('canvas'); d.width = d.height = 1; const x = d.getContext('2d'); x.drawImage(c, 160, 10, 1, 1, 0, 0, 1, 1); const p = x.getImageData(0, 0, 1, 1).data; return p[0] + p[1] + p[2] < 8; })()" }
+ ]
+}

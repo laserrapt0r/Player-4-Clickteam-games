@@ -114,7 +114,9 @@ const ACTIVE_CONDITIONS = {
   [-29]: -28,   // ObjectInvisible
   [-30]: -31,   // NoObjectsInZone ?
   [-31]: -31,   // ?
-  [-32]: -32,   // NumberOfObjects (23): Pong 2000 removes the blockade at 0 bricks
+  [-32]: -1,    // AnimationFrame (23): the picture of the animation, from 0. In
+                // the known games 2680 of 2705 values are below the number of
+                // pictures; sparks of 7 pictures are destroyed at 6
   [-33]: -33,   // AllDestroyed ?
   [-34]: -20,   // NodeReached (path bomb explodes)
   [-35]: -21,   // PathFinished (path bomb removed)

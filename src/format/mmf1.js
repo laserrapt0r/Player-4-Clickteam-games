@@ -18,6 +18,7 @@ import { readOldMovement } from './tgf.js';
 import { convertOldExtensionData } from './oldext.js';
 import { tError } from '../i18n.js';
 import { defaultMenuData } from './menu.js';
+import { exeBuild, gameToScreen, imageToScreen, screenBits } from './screencolour.js';
 
 // Offset of the package header ('PAME', product <= 1, major 3, first chunk
 // 0x2223 at +16), or -1.
@@ -706,5 +707,10 @@ export function parseMmf1(u8) {
     }
   }
   if (!gd.frames.length) throw tError('mmf1: ', 'fmt.noFrames');
+  const bits = screenBits(gd.header.mode, !!(gd.header.flags.value & 0x0800), exeBuild(u8));
+  if (bits) {
+    gameToScreen(gd, bits);
+    for (const img of gd.images.values()) if (img.rgba) imageToScreen(img.rgba, bits);
+  }
   return gd;
 }

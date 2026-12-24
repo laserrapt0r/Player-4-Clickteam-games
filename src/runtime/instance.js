@@ -388,6 +388,19 @@ export class Instance {
     }
   }
 
+  // Appearing and Disappearing are the only animations: the object comes and
+  // goes by itself (the birds in the title of Ancient Sword), like one that
+  // has nothing but Disappearing
+  onlyAppears() {
+    let gone = false;
+    for (const [index, anim] of this.animations) {
+      if (!anim?.directions?.some((d) => d?.frames?.length)) continue;
+      if (index === ANIM.DISAPPEARING) gone = true;
+      else if (index !== ANIM.APPEARING) return false;
+    }
+    return gone;
+  }
+
   animationEnded() {
     const wasForced = this.animForced;
     this.animForced = false;
@@ -395,6 +408,8 @@ export class Instance {
     this.rt.events?.notifyAnimationFinished(this, this.animIndex);
     if (this.animIndex === ANIM.DISAPPEARING) {
       this.rt.frameState.destroyInstance(this, true);
+    } else if (!this.destroying && this.animIndex === ANIM.APPEARING && this.onlyAppears()) {
+      this.rt.frameState.destroyInstance(this); // with its disappearing animation
     } else if (!this.destroying && wasForced && this.oldAnimIndex !== -1) {
       // forced one-shot (appearing, shooting, ForceAnimation) is over:
       // back to the animation the movement/state asked for meanwhile

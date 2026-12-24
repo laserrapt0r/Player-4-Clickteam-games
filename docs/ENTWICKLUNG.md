@@ -183,27 +183,47 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   Worts bei 0x26, Stärke in Prozent bei 0x3C. „Halbdurchsichtig“ ist am
   Original (Aquanoid 2) verglichen, AND an Wipe 'em! Frame 4 (roter Kreis:
   über Weiß unverändert, über Grau 247 wird aus 255 ebenfalls 247);
-  Umkehren, XOR und OR folgen nur aus der Nummernfolge.
+  Umkehren folgt nur aus der Nummernfolge.
+- **XOR, AND, OR in 256-Farben-Spielen von TGF/CnC** (`paletteink.js`) wirken
+  auf Palettennummern, nicht auf Farben. Beleg: Titel von Ancient Sword
+  (Gegenlicht, Balken, Schrifteinblendung; XOR dort nicht zu sehen). Gleiche
+  Farben einer Palette werden dafür um eine Stufe unterscheidbar gemacht.
+- **Vom Scrollen unabhängige Objekte** (`framestate.js`, `scrolledTo`):
+  Objektmerkmal 0x0800, dasselbe Bit in TGF, CnC, MMF 1 und Fusion. Leben,
+  Punkte und Statusleisten behalten ihren Platz im Fenster; ihre Koordinaten
+  wandern mit. Gemessen am Titel von Ancient Sword (CnC); dass das Bit überall so
+  gilt, zeigen die Objekte, die es tragen (Lives, Score, life meter …).
+- **Richtungen einer Animation** (`loaders/objects.js`): 32 Plätze nach
+  Nummer, fehlende werden durch die nächstgelegene ersetzt. Früher lagen sie
+  dicht gepackt, und Spiele mit 4 oder 8 Richtungen zeigten falsche Bilder
+  (Panzer in Battleblade 2).
+- **Nur „Erscheinen“ und „Verschwinden“** (`instance.js`, `onlyAppears`): Das
+  Objekt vergeht nach dem Erscheinen von selbst (Vögel in Ancient Sword).
+- **„Anzeigen“ beendet ein Blinken** (Titel und Gegenlicht in Ancient Sword).
+- **KCMCI, MIDI-Position** (`extensions.js`): ohne „set … time format ms“ in
+  Sechzehntelnoten (song pointer). Ancient Sword führt denselben Ablauf nach
+  Bildern und nach Position: 640 Bilder (12,8 s) entsprechen Position 126, bei
+  145 Schlägen je Minute 13,0 s.
 - **Farbmodus 6 in TGF/CnC** (`tgf.js`, `fiveBit`): Die Laufzeit zeichnet mit
   15 Bit, auf dem Bildschirm wird 248 zu 255 und 192 zu 198; Verläufe haben
   eine Stufe je Farbe. Alle fünf geprüften Titel mit Modus 6 zeigen nur
-  solche Werte. MMF 1 und Fusion mit Modus 6 zeigen je nach Titel 15 oder 16
-  Bit – woran das liegt, ist offen, dort bleibt es bei 248.
+  solche Werte.
+- **Farbmodus in MMF 1 und Fusion** (`screencolour.js`): Schaltet das Programm
+  die Bildschirmauflösung um (Kopfbit 0x0800), zeichnet es auf einem echten
+  15/16-Bit-Bildschirm: Modus 6 immer, bei MMF 1.2 (bis Build 98) auch
+  24-Bit-Spiele. Bis Build 112 und in Fusion 2 sind es 16 Bit (248 wird zu
+  255/251/255), ab Build 116 15 Bit (255/255/255). Ohne das Bit bleibt 248.
+  Belegt an 14 Originalen mit und mehreren ohne das Bit; die Buildnummer steht
+  in der Versionsangabe der EXE. Fusion 2 ist nur an einem Titel gemessen,
+  MMF-Builds 99–104 und 113–115 an keinem.
+- **Bedingung −32 von K&P/TGF/CnC** (`oldevents.js`) vergleicht das Bild der
+  Animation, nicht die Anzahl der Objekte: Funken in Moon Strike (7 Bilder,
+  „= 6 → zerstören“), Wölkchen in Out of the Pit (8 Bilder, „≥ 7“) und der
+  Schweif in Aquanoid 2 (11 Bilder, „> 8“) verschwinden im Original einzeln
+  mit dem Ende ihrer Animation.
 
 Offene Beobachtungen, bewusst nicht eingebaut:
 
-- Abgeschossene Objekte mit einmaliger Animation: In Out of the Pit (CnC,
-  Frame 2, Wölkchen) und Moon Strike (Klik & Play, Frame 4, Funken)
-  verschwinden sie im Original mit dem Ende der Animation, bei uns bleibt das
-  letzte Bild. In seawar (Klik & Play, Frame 2, Schiffe), Monster Jr (TGF,
-  Frame 4, Stern) und South Park Snowboarding (Fusion, Frame 3, Bäume)
-  fliegen sie im Original weiter. Geprüft und ohne Unterschied: Merkmale im
-  Objektkopf, eigene Bewegung, Schussparameter, Tempo. Gemeinsam ist den
-  beiden ersten nur ein Ereignis „Anzahl des Objekts … → zerstören“.
-- Aquanoid 2 (TGF), Vorspann: „Anzahl der Objekte > 8 → zerstören“ nimmt im
-  Original nur das älteste Objekt weg, bei uns alle. Als allgemeine Regel
-  erprobt und verworfen: Out of the Pit entfernt sich damit weiter vom
-  Original (Punkte bleiben stehen).
 - Hindernisse: Kein Spiel der Sammlungen lässt Vektor-, Kreis-, Ellipsen-,
   InAndOut- oder SpaceShip-Bewegungen abprallen oder anhalten.
 

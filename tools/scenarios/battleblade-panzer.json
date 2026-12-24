@@ -1,0 +1,9 @@
+{
+ "match": "MMF2-battleblade2",
+ "comment": "Fusion 2, Level 1 (Frame 5): Panzer haben nur die Richtungen 0, 4, 8 ... 28 und zielen auf das Schiff links; sie müssen das Bild der nächstgelegenen Richtung zeigen (nicht den Platz in einer gepackten Liste). Verglichen mit dem Original unter Wine.",
+ "frame": 5,
+ "duration": 9,
+ "steps": [
+  { "t": 8, "assert": "(() => { const l = __knp.runtime.frameState.instances.filter((i) => i.item.name === 'tank' && i.animIndex === 0); return l.length > 0 && l.every((i) => { const d = Math.abs(i.currentDir.index - i.direction) % 32; return Math.min(d, 32 - d) <= 2; }); })()" }
+ ]
+}

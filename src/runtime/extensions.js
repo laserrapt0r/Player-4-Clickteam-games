@@ -19,6 +19,7 @@ import { MUSIC_EXTENSIONS } from './ext-music.js';
 import { soundFile } from './vfs.js';
 import { CONTROL_EXTENSIONS, buttonWidget, syncButton, buttonImageSize } from './ext-controls.js';
 import { t } from '../i18n.js';
+import { parseSMF } from './midi.js';
 
 const bits = (value, names) => {
   const out = {};
@@ -335,9 +336,36 @@ function wavInfo(data) {
   return info;
 }
 
+// MIDI files: the sequencer counts in song pointers (sixteenth notes) unless
+// "set <device> time format milliseconds" was sent. Ancient Sword runs its
+// title by position with a second path by frames beside it: 126 there are
+// 640 frames (12.8 s), at the 145 bpm of the file 13.0 s.
+function midiInfo(data) {
+  try {
+    const smf = parseSMF(data);
+    const tempo = smf.tempoChanges[0]?.tick === 0 ? smf.tempoChanges : [{ tick: 0, time: 0, usPerQuarter: 500000 }, ...smf.tempoChanges];
+    return { length: Math.round(smf.duration * 1000), ppq: smf.division, tempo };
+  } catch { return null; }
+}
+
+function songPointer(info, ms) {
+  let t = info.tempo[0];
+  for (const c of info.tempo) if (c.time * 1000 <= ms) t = c;
+  return Math.floor(((t.tick + ((ms / 1000 - t.time) * 1e6 * info.ppq) / t.usPerQuarter) * 4) / info.ppq + 1e-6);
+}
+
+function songPointerToMs(info, pointer) {
+  const tick = (pointer * info.ppq) / 4;
+  let t = info.tempo[0];
+  for (const c of info.tempo) if (c.tick <= tick) t = c;
+  return (t.time + ((tick - t.tick) * t.usPerQuarter) / (info.ppq * 1e6)) * 1000;
+}
+
+const mciUnits = (d, ms) => (d.info?.tempo && !d.milliseconds ? songPointer(d.info, ms) : Math.round(ms));
+
 // "status <gerät> <item>" (wavedit: length, channels, bitspersample,
 // samplespersec, mode, position). Ergebnis als Text, Zeit in ms (Standard-
-// Zeitformat von waveaudio). Erschlossen: Ausdruck 0 = Ergebnis als Zahl,
+// Zeitformat von waveaudio; MIDI siehe midiInfo). Erschlossen: Ausdruck 0 = Ergebnis als Zahl,
 // Ausdruck 1 = Ergebnis als Text (wavedit setzt Zähler bzw. "Music
 // Mode..." damit).
 function mciStatus(rt, s, dev, item) {
@@ -346,15 +374,17 @@ function mciStatus(rt, s, dev, item) {
   const pos = () => {
     if (d.mode !== 'playing') return d.pos ?? 0;
     const p = Math.round(((rt.tickCount - d.startTick) * 1000) / (rt.frameRate || 50)) + (d.pos ?? 0);
+    if (d.loop && d.info?.length) return p % d.info.length;
     if (d.info && p >= d.info.length) { d.mode = 'stopped'; d.pos = d.info.length; return d.pos; }
     return p;
   };
   switch (item) {
-    case 'length': return String(d.info?.length ?? 0);
+    case 'length': return String(mciUnits(d, d.info?.length ?? 0));
     case 'channels': return String(d.info?.channels ?? 0);
     case 'bitspersample': return String(d.info?.bits ?? 0);
     case 'samplespersec': return String(d.info?.rate ?? 0);
-    case 'position': return String(pos());
+    case 'position': return String(mciUnits(d, pos()));
+    case 'position-ms': return String(pos()); // for stop/pause
     case 'mode': pos(); return d.mode;
     case 'ready': return 'true';
     default: return '';
@@ -374,7 +404,7 @@ export function mciCommand(rt, inst, command) {
     const dev = (a > 0 && words[a + 1] ? words[a + 1] : target).toLowerCase();
     if (a > 0 && words[a + 1]) s.aliases.set(dev, target);
     const item = MCI_EXT.test(target) ? soundFile(rt, target) : null;
-    s.devices.set(dev, { file: target, info: item && /\.wav$/i.test(item.name) ? wavInfo(item.data) : null, mode: item ? 'stopped' : 'not ready', pos: 0 });
+    s.devices.set(dev, { file: target, info: !item ? null : /\.wav$/i.test(item.name) ? wavInfo(item.data) : midiInfo(item.data), mode: item ? 'stopped' : 'not ready', pos: 0 });
     return;
   }
   if (verb === 'status') {
@@ -383,10 +413,12 @@ export function mciCommand(rt, inst, command) {
   }
   const dev = s.devices.get(target.toLowerCase());
   if (dev) {
-    if (verb === 'play') { if (dev.mode !== 'playing') dev.startTick = rt.tickCount; if (dev.mode === 'stopped' && dev.info && dev.pos >= dev.info.length) dev.pos = 0; dev.mode = 'playing'; }
-    else if (verb === 'stop' || verb === 'pause') { dev.pos = Number(mciStatus(rt, s, target.toLowerCase(), 'position')); dev.mode = verb === 'stop' ? 'stopped' : 'paused'; }
+    if (verb === 'play') { if (dev.mode !== 'playing') dev.startTick = rt.tickCount; if (dev.mode === 'stopped' && dev.info && dev.pos >= dev.info.length) dev.pos = 0; dev.mode = 'playing'; dev.loop = words.some((w) => w.toLowerCase() === 'repeat'); }
+    else if (verb === 'stop' || verb === 'pause') { dev.pos = Number(mciStatus(rt, s, target.toLowerCase(), 'position-ms')); dev.mode = verb === 'stop' ? 'stopped' : 'paused'; }
     else if (verb === 'close') s.devices.delete(target.toLowerCase());
-    else if (verb === 'seek') { dev.pos = /to\s+start/i.test(command) ? 0 : Number(words[3]) || 0; if (dev.mode === 'playing') dev.startTick = rt.tickCount; }
+    else if (verb === 'set' && /time\s+format\s+(ms|milliseconds)/i.test(command)) dev.milliseconds = true;
+    else if (verb === 'set' && /time\s+format\s+song\s+pointer/i.test(command)) dev.milliseconds = false;
+    else if (verb === 'seek') { dev.pos = /to\s+start/i.test(command) ? 0 : Number(words[3]) || 0; if (dev.pos && dev.info?.tempo && !dev.milliseconds) dev.pos = songPointerToMs(dev.info, dev.pos); if (dev.mode === 'playing') dev.startTick = rt.tickCount; }
   }
   target = s.aliases.get(target.toLowerCase()) ?? target;
   const lower = target.toLowerCase();

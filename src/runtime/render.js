@@ -10,7 +10,8 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
-import { fiveBit } from '../format/tgf.js';
+import { isPaletteInk, paletteInk } from '../format/paletteink.js';
+import { screenColour } from '../format/screencolour.js';
 import { drawRtf } from './rtf.js';
 import { BITMAP_FONTS, CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
 
@@ -752,12 +753,12 @@ export function drawTextBox(ctx, game, { x, y, w, h, text, color, fontHandle, fo
 
 // ------------------------------------------------------------ primitives
 
-// gradient of a 15-bit game: one band per colour (fiveBit)
-export function bandedStops(gradient, from, to, length) {
+// gradient on a 15/16-bit screen: one band per colour (screencolour.js)
+export function bandedStops(gradient, from, to, length, bits = 15) {
   let last = null;
   for (let i = 0; i < length; i++) {
-    const at = (k) => fiveBit(Math.trunc(from[k] + ((to[k] - from[k]) * i) / length));
-    const c = rgb({ r: at('r'), g: at('g'), b: at('b') });
+    const at = (k) => Math.trunc(from[k] + ((to[k] - from[k]) * i) / length);
+    const c = rgb(screenColour({ r: at('r'), g: at('g'), b: at('b') }, bits));
     if (c === last) continue;
     if (last) gradient.addColorStop(i / length, last);
     gradient.addColorStop(i / length, c);
@@ -792,7 +793,7 @@ function drawShape(ctx, game, shape, x, y, w, h) {
   else if (fill === 2) {
     const vertical = (shape.gradientFlags & 1) !== 0;
     const g = vertical ? ctx.createLinearGradient(x, y, x, y + h) : ctx.createLinearGradient(x, y, x + w, y);
-    if (game.fiveBit) bandedStops(g, shape.color1, shape.color2 || shape.color1, Math.round(vertical ? h : w));
+    if (game.screenBits) bandedStops(g, shape.color1, shape.color2 || shape.color1, Math.round(vertical ? h : w), game.screenBits);
     else {
       g.addColorStop(0, rgb(shape.color1));
       g.addColorStop(1, rgb(shape.color2 || shape.color1));
@@ -843,7 +844,7 @@ function applyInk(ctx, item, inst) {
   if (layer?.alpha !== undefined) alpha *= layer.alpha / 255;
   ctx.globalAlpha = alpha;
   const op = INK_COMPOSITE[effect];
-  if (op) ctx.globalCompositeOperation = op;
+  if (op && !inst?.plainInk) ctx.globalCompositeOperation = op;
 }
 
 function resetInk(ctx) {
@@ -1100,9 +1101,38 @@ function invertUnder(ctx, inst) {
   ctx.restore();
 }
 
+// XOR/AND/OR of a 256-colour game (paletteink.js): the object is drawn alone
+// on a second canvas and combined pixel by pixel. false: no palette
+function drawPaletteInk(rt, inst, effect) {
+  const ctx = rt.ctx;
+  const palette = rt.frameState?.frame?.palette;
+  if (!palette || !ctx.getImageData || typeof document === 'undefined') return false;
+  const { width, height } = ctx.canvas;
+  const m = ctx.getTransform();
+  const x0 = Math.max(0, Math.floor(inst.x1 * m.a + m.e)), y0 = Math.max(0, Math.floor(inst.y1 * m.d + m.f));
+  const w = Math.min(width, Math.ceil(inst.x2 * m.a + m.e)) - x0, h = Math.min(height, Math.ceil(inst.y2 * m.d + m.f)) - y0;
+  if (w <= 0 || h <= 0) return true; // outside the window
+  const layer = rt.inkCanvas ??= document.createElement('canvas');
+  if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
+  const own = layer.getContext('2d', { willReadFrequently: true });
+  own.setTransform(1, 0, 0, 1, 0, 0);
+  own.clearRect(x0, y0, w, h);
+  own.setTransform(m);
+  own.imageSmoothingEnabled = false;
+  rt.ctx = own;
+  inst.plainInk = true;
+  try { drawVisible(rt, inst); } finally { rt.ctx = ctx; inst.plainInk = false; }
+  const under = ctx.getImageData(x0, y0, w, h);
+  paletteInk(effect, palette, under.data, own.getImageData(x0, y0, w, h).data);
+  ctx.putImageData(under, x0, y0);
+  return true;
+}
+
 export function drawInstance(rt, inst) {
   if (!instanceVisible(rt, inst)) return;
-  if (((inst.ink ? inst.ink.effect : inst.item?.inkEffect ?? 0) & 0xff) !== 11) { drawVisible(rt, inst); return; }
+  const effect = (inst.ink ? inst.ink.effect : inst.item?.inkEffect ?? 0) & 0xff;
+  if (rt.game.paletteInk && isPaletteInk(effect) && drawPaletteInk(rt, inst, effect)) return;
+  if (effect !== 11) { drawVisible(rt, inst); return; }
   // SUB: background minus object, not below 0 (canvas has no such operation:
   // inverted background plus object, inverted again)
   invertUnder(rt.ctx, inst);
@@ -1166,6 +1196,7 @@ export function renderRuntime(rt) {
   rt.view = view;
   rt.scrollX = view.scrollX;
   rt.scrollY = view.scrollY;
+  fs.scrolledTo?.(view.scrollX, view.scrollY);
   const ctx = rt.ctx;
   beginFrame(ctx, rt.game, fs.frame, view, fs.backgroundColor);
   try {

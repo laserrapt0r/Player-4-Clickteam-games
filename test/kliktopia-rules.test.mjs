@@ -5,12 +5,17 @@
 // Arvoesine under Wine, given a score file of our own. No game file needed.
 
 import { strict as assert } from 'node:assert';
-import { decodeTgfImage, fiveBit, readInk } from '../src/format/tgf.js';
+import { decodeTgfImage, readInk } from '../src/format/tgf.js';
+import { exeBuild, fiveBit, imageToScreen, screenBits } from '../src/format/screencolour.js';
 import { bandedStops } from '../src/runtime/render.js';
 import { DRAW_EXTENSIONS } from '../src/runtime/ext-draw.js';
 import { ByteReader } from '../src/format/bytereader.js';
-import { readObjectCommon } from '../src/format/loaders/objects.js';
+import { readAnimation, readObjectCommon } from '../src/format/loaders/objects.js';
 import { DATA_EXTENSIONS } from '../src/runtime/ext-data.js';
+import { convertOldEvents } from '../src/format/oldevents.js';
+import { distinctPalette, paletteInk } from '../src/format/paletteink.js';
+import { Instance } from '../src/runtime/instance.js';
+import { mciCommand } from '../src/runtime/extensions.js';
 import { FrameState } from '../src/runtime/framestate.js';
 import { VirtualFS, textToBytes } from '../src/runtime/vfs.js';
 
@@ -140,6 +145,100 @@ test('The Games Factory: ink effect and strength in percent', () => {
   assert.deepEqual(head(8, 100), { inkEffect: 1, inkEffectValue: 128 });
   assert.deepEqual(head(24, 0), { inkEffect: 5, inkEffectValue: 0 });
   assert.equal(head(1, 50).inkEffect, 0);
+});
+
+test('Klik & Play to Click & Create: condition -32 compares the animation picture, -2 counts objects', () => {
+  // one group (10-byte head) with one condition of an Active and no action
+  const group = (num) => {
+    const d = new Uint8Array(24); const v = new DataView(d.buffer);
+    v.setInt16(0, -24, true); d[2] = 1;
+    v.setUint16(10, 14, true); v.setInt8(12, 2); v.setInt8(13, num);
+    return d;
+  };
+  const num = (n) => convertOldEvents(group(n), { flavor: 'knp', raw: true }).groups[0].conditions[0].num;
+  assert.equal(num(-32), -1);
+  assert.equal(num(-2), -32);
+  assert.equal(num(-3), -33);
+});
+
+test('MMF 1 and Fusion, colour mode 6: 15/16-bit screen only when the resolution changes', () => {
+  assert.equal(screenBits(6, false), 0);     // Mina of the Pirates, Frikik: 248 stays
+  assert.equal(screenBits(4, true, 105), 0); // The Speed Engine
+  assert.equal(screenBits(4, true), 0);      // Bernard & Hank (Fusion 2)
+  assert.equal(screenBits(4, true, 98), 16); // Puzz Power, Fireworks II
+  assert.equal(screenBits(6, true, 98), 16); // Eternal Daughter
+  assert.equal(screenBits(6, true, 112), 16); // Streambolt
+  assert.equal(screenBits(6, true, 116), 15); // Commando
+  assert.equal(screenBits(6, true), 16);     // Battleblade 2 (Fusion 2)
+  const shown = (bits) => { const p = new Uint8Array([248, 248, 192, 255, 248, 192, 32, 255, 9, 9, 9, 0]); imageToScreen(p, bits); return [...p]; };
+  assert.deepEqual(shown(16), [255, 251, 198, 255, 255, 195, 33, 255, 9, 9, 9, 0]);
+  assert.deepEqual(shown(15), [255, 255, 198, 255, 255, 198, 33, 255, 9, 9, 9, 0]);
+  const res = (a, b) => new Uint8Array([1, 0xbd, 0, 0xbd, 4, 0xef, 0xfe, 0, 0, 1, 0, 5, 0, 2, 0, a, 0, b, 0]);
+  assert.equal(exeBuild(res(105, 0)), 105);
+  assert.equal(exeBuild(res(0, 116)), 116);
+  assert.equal(exeBuild(new Uint8Array(40)), 0);
+});
+
+test('KCMCI: MIDI position in song pointers (sixteenth notes), on request in ms', () => {
+  // one track, 480 ticks per quarter, 150 bpm, then 75 bpm after 4 quarters; ends after 8
+  const track = [0, 0xff, 0x51, 3, 0x06, 0x1a, 0x80, 0x8f, 0x00, 0xff, 0x51, 3, 0x0c, 0x35, 0x00, 0x8f, 0x00, 0xff, 0x2f, 0];
+  const mid = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+  const rt = { tickCount: 0, frameRate: 50, vfs: { read: () => mid }, audio: { playMusic() {}, stopMusic() {} } };
+  const inst = {};
+  const ask = (item) => { mciCommand(rt, inst, `status bgm ${item}`); return inst.mci.result; };
+  mciCommand(rt, inst, 'open a.mid alias bgm');
+  assert.equal(ask('length'), '32');
+  mciCommand(rt, inst, 'play bgm');
+  rt.tickCount = 50; assert.equal(ask('position'), '10');  // 1 s at 150 bpm
+  rt.tickCount = 120; assert.equal(ask('position'), '20'); // 1.6 s, then 0.8 s at 75 bpm
+  mciCommand(rt, inst, 'set bgm time format milliseconds');
+  assert.equal(ask('position'), '2400');
+  assert.equal(ask('length'), '4800');
+});
+
+test('256 colours: AND, OR and XOR combine palette numbers', () => {
+  const grey = (v) => ({ r: v, g: v, b: v });
+  const pal = distinctPalette(Array.from({ length: 256 }, (_, i) => grey([0, 191].includes(i) ? 0 : i)));
+  assert.equal(new Set(pal.map((c) => `${c.r},${c.g},${c.b}`)).size, 256);
+  assert.ok(pal[191].r + pal[191].g + pal[191].b <= 1); // still black
+  const px = (i) => [pal[i].r, pal[i].g, pal[i].b, 255];
+  const ink = (effect, a, b) => { const to = new Uint8Array(px(a)); paletteInk(effect, pal, to, new Uint8Array(px(b))); return pal.findIndex((c) => c.r === to[0] && c.g === to[1] && c.b === to[2]); };
+  assert.equal(ink(4, 0b10100101, 0b11001111), 0b10000101);
+  assert.equal(ink(5, 191, 15), 191);
+  assert.equal(ink(5, 0, 15), 15);
+  assert.equal(ink(3, 0b1100, 0b1010), 0b0110);
+  const to = new Uint8Array(px(9)); paletteInk(4, pal, to, new Uint8Array([1, 1, 1, 0]));
+  assert.deepEqual([...to], px(9));
+});
+
+test('objects that do not follow the playfield move with the window', () => {
+  const inst = (fixed) => ({ x: 160, y: 120, item: { properties: { flags: { ScrollingIndependant: fixed } } }, setPosition(x, y) { this.x = x; this.y = y; } });
+  const state = { instances: [inst(true), inst(false)] };
+  const at = () => state.instances.map((i) => [i.x, i.y]);
+  const scroll = (x, y) => FrameState.prototype.scrolledTo.call(state, x, y);
+  scroll(360, 0); assert.deepEqual(at(), [[520, 120], [160, 120]]);
+  scroll(360, 0); assert.deepEqual(at(), [[520, 120], [160, 120]]);
+  scroll(100, 50); assert.deepEqual(at(), [[260, 170], [160, 120]]);
+});
+
+test('an object with nothing but Appearing and Disappearing goes by itself', () => {
+  const only = (...list) => Instance.prototype.onlyAppears.call({ animations: new Map(list.map((i) => [i, { directions: [{ frames: [1] }] }])) });
+  assert.equal(only(3, 4), true);   // the birds of Ancient Sword
+  assert.equal(only(3), false);
+  assert.equal(only(0, 3, 4), false);
+});
+
+test('Fusion 2: animation directions keep their number', () => {
+  // directions 0, 8, 16, 24 with one picture each (100 + number)
+  const d = new Uint8Array(64 + 4 * 10); const v = new DataView(d.buffer);
+  [0, 8, 16, 24].forEach((dir, k) => {
+    const at = 64 + 10 * k;
+    v.setInt16(2 * dir, at, true); v.setUint16(at + 6, 1, true); v.setInt16(at + 8, 100 + dir, true);
+  });
+  const anim = readAnimation(new ByteReader(d), 0);
+  assert.equal(anim.directions.length, 32);
+  const shown = (dir) => (anim.directions[dir] || Instance.prototype.closestDirection.call({}, anim, dir)).frames[0];
+  assert.deepEqual([0, 8, 16, 24, 17, 7].map(shown), [100, 108, 116, 124, 116, 108]);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

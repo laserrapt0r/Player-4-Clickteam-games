@@ -75,7 +75,7 @@ function describeItem(item) {
     let frameCount = 0;
     if (p.animations) {
       for (const a of p.animations.values()) {
-        for (const d of a.directions) frameCount += d.frames.length;
+        for (const d of a.directions.filter(Boolean)) frameCount += d.frames.length;
       }
     }
     bits.push(`anims=${anims}(${frameCount}f)`);
@@ -148,7 +148,7 @@ if (args[0] === '--sweep') {
           }
           if (p.animations && bank.size) {
             for (const a of p.animations.values()) {
-              for (const d of a.directions) {
+              for (const d of a.directions.filter(Boolean)) {
                 for (const f of d.frames) {
                   totalFrameRefs++;
                   if (!bank.has(f)) badFrameRefs++;
@@ -202,7 +202,7 @@ if (args[0] === '--sweep') {
       const p = item.properties;
       if (p?.kind === 'common' && p.animations) {
         for (const a of p.animations.values()) {
-          for (const d of a.directions) {
+          for (const d of a.directions.filter(Boolean)) {
             for (const f of d.frames) { total++; if (!bank.has(f)) bad++; }
           }
         }

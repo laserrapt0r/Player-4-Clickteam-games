@@ -674,8 +674,10 @@ export const ACTIONS = {
   Hide: {
     executeInstance(interp, e, inst) { inst.visible = false; },
   },
+  // ends blinking as well: the title of Ancient Sword blinks for 10 ticks and
+  // stands still from "show" on
   Show: {
-    executeInstance(interp, e, inst) { inst.visible = true; },
+    executeInstance(interp, e, inst) { inst.visible = true; inst.flashing = false; },
   },
   // anaconda Instance.flash: blinks from now on (render.js blinks
   // instances with inst.flashing set)

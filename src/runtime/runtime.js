@@ -7,6 +7,7 @@
 // requestAnimationFrame ticker and drawing.
 
 import { FrameState } from './framestate.js';
+import { coloursToScreen } from '../format/screencolour.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { renderRuntime, computeView, fontSpec, textCell, coreFontCell, gdiCharWidths, gdiTextWidth, systemCharWidths } from './render.js';
@@ -146,6 +147,7 @@ export class RuntimeCore {
           build: this.game.productBuild,
           twoFivePlus: this.game.twoFivePlus,
         });
+        if (this.game.screenBits) coloursToScreen(parsed, this.game.screenBits);
         this.buildQualifiers(parsed);
         this.events = new EventInterpreter(this, parsed);
       } else if (frame.parsedEvents) {
@@ -620,6 +622,7 @@ export class RuntimeCore {
     this.scrollX = v.scrollX;
     this.scrollY = v.scrollY;
     this.view = v;
+    this.frameState?.scrolledTo(v.scrollX, v.scrollY);
   }
 
   attachMovement(instance, index = 0) {
