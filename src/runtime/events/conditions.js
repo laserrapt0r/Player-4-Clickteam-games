@@ -154,6 +154,12 @@ export const CONDITIONS = {
   CompareForObject: {
     checkInstance(interp, e) { return interp.cmp(e, interp.expr(e, 0), interp.expr(e, 1)); },
   },
+  IsOnLayer: {
+    checkInstance(interp, e, inst) { return interp.cmp(e, inst.layer + 1, interp.expr(e, 0)); },
+  },
+  IsInstanceNumber: {
+    checkInstance(interp, e, inst) { return interp.cmp(e, inst.instanceNumber, interp.expr(e, 0)); },
+  },
   GroupActivated: {
     check(interp, e) {
       const container = interp.containerForPointer(e);

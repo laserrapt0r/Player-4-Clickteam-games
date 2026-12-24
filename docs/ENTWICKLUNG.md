@@ -168,14 +168,30 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Lens, calldll, DArray/GArray, INI++, PathFind, ParticleSpray, RTS, Flame,
-Mode7ex, ActiveX. Der Bericht (`telemetry`) nennt sie.
+Lens, calldll, ParticleSpray, RTS, Flame, Mode7ex, ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
 
 - **List View** (`ext-data.js`): Tabelle samt Datei (Laden, Speichern, Zeilen
   einfügen/löschen, nach Zahlen sortieren). Das Steuerelement wird nicht
   gezeichnet; der einzige bekannte Nutzer stellt es neben das Spielfeld.
+- **DArray, GArray** (`ext-data.js`), **INI++** (`ext-apps.js`): Dateiformate
+  aus mitgelieferten bzw. vom Original geschriebenen Dateien (Otoczony, Funny
+  Furries 2 Xmas, Lobotector). Gebaut sind nur die Nummern, die in bekannten
+  Spielen vorkommen. Offen: Schreibweise von Texten in DArray-Dateien.
+- **Bedingungen -46 und -49** (Fusion 2.5): Nummer der Ebene (ab 1) und
+  Instanznummer, die die Datei jedem platzierten Objekt gibt. Beleg:
+  Lobotector, Regler im Optionsfenster stehen wie im Original.
+- **Ebenen mit Merkmal „toHide“** sind beim Start unsichtbar; **Textobjekte**
+  haben den Rahmen aus der Datei (Mausklicks, Überlappung). Beides an
+  Lobotector verglichen. Offen dort: Im Original unter Wine dunkelt die
+  halbdurchsichtige Fläche hinter dem Fenster das Bild nicht ab, bei uns
+  schon; ob das an Wine liegt, ist nicht geklärt.
+- **Liste (kclist) ohne Auswahl** liefert eins weniger als die erste Zeile (0,
+  wenn sie ab 1 zählt); erschlossen aus der Ladeschleife von Bibly Revolution.
+- **PathFind** (`ext-data.js`): Bedeutung nur aus den Ereignissen von Bibly
+  Revolution; dessen Levelauswahl bleibt unter Wine schwarz. Angenommen:
+  Schritte nur waagerecht und senkrecht, erster Punkt ist der Start.
 - **Bullet** (`ext-draw.js`): Funken als Kopien eines Objektbilds. Radius und
   Deckkraft je Takt sind gemessen. Weniger sicher: Drehsinn der Winkel und
   Objekte mit anderer Lebensdauer als 20 Takte.

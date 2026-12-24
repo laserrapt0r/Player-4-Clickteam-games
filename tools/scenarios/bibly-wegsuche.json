@@ -1,0 +1,43 @@
+{
+ "match": "MMF2-Bibly_Revolution",
+ "comment": "PathFind und kclist: Das Level wird Zeile für Zeile aus der Liste gelesen (ohne Auswahl liefert eine ab 1 zählende Liste 0, sonst blieb das Level leer). Ein Klick auf ein freies Feld führt die Figur dorthin, ein versperrtes Ziel ergibt keinen Weg. Bedeutung aus den Ereignissen erschlossen, das Original kommt unter Wine nicht ins Level.",
+ "frame": 1,
+ "seed": 1,
+ "duration": 12,
+ "steps": [
+  {
+   "t": 2,
+   "assert": "(__knp.runtime.globalStrings[1] = 'Level/Easy/Arena.lev', true)"
+  },
+  {
+   "t": 5,
+   "assert": "__knp.runtime.frameState.instances.length > 100"
+  },
+  {
+   "t": 6,
+   "click": [
+    400,
+    300
+   ]
+  },
+  {
+   "t": 6.6,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.ext?.blocked).ext.path.length === 0 && __knp.runtime.frameState.byHandle.get(31)[0].x === 192"
+  },
+  {
+   "t": 7,
+   "click": [
+    272,
+    208
+   ]
+  },
+  {
+   "t": 7.4,
+   "assert": "__knp.runtime.frameState.instances.find((i) => i.ext?.blocked).ext.path.length === 3"
+  },
+  {
+   "t": 11,
+   "assert": "Math.abs(__knp.runtime.frameState.byHandle.get(31)[0].x - 256) <= 3 && Math.abs(__knp.runtime.frameState.byHandle.get(31)[0].y - 192) <= 3"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "dir": "MMF1-Otoczony__BROO__Polish",
+ "comment": "DArray: Sparringspiel mit der mitgelieferten Leveldatei plansza4.dat (51 Teile). Verglichen mit dem Original unter Wine: gleiche Teile an gleicher Stelle.",
+ "frame": 1,
+ "seed": 1,
+ "duration": 9,
+ "steps": [
+  {
+   "t": 2,
+   "click": [
+    112,
+    230
+   ]
+  },
+  {
+   "t": 3,
+   "click": [
+    532,
+    292
+   ]
+  },
+  {
+   "t": 4,
+   "click": [
+    553,
+    234
+   ]
+  },
+  {
+   "t": 7,
+   "assert": "__knp.frameIndex === 1"
+  },
+  {
+   "t": 7.2,
+   "assert": "(() => { const l = __knp.runtime.frameState.instances.find((i) => i.ext?.list)?.ext.list; const p = __knp.runtime.frameState.instances.map((i) => i.x + ',' + i.y); return l.length === 153 && [[119, 365], [18, 210], [621, 301]].every(([x, y]) => p.some((q) => q === x + ',' + y || q === (x + 2400) + ',' + y)); })()"
+  }
+ ]
+}

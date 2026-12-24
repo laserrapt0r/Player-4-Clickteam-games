@@ -32,7 +32,10 @@ export class FrameState {
     // box: backdrops placed later cover it; seen on the original of Skyhammer)
     this.background = [];
     // changes of the Layer extension end with the frame
-    for (const l of frame.layers || []) { delete l.shown; delete l.alpha; }
+    for (const l of frame.layers || []) {
+      delete l.shown; delete l.alpha;
+      if (l.flags?.toHide) l.shown = false; // "visible at start" switched off (Lobotector: options)
+    }
     rt.recolored = null;            // "Replace color" too
     this.width = frame.width;
     this.height = frame.height;
@@ -66,11 +69,11 @@ export class FrameState {
       if (!item) continue;
       // anaconda ObjectPlayer.initialize: "do not create at start"
       if (item.properties?.flags?.DoNotCreateAtStart) continue;
-      this.createInstance(item, inst.x, inst.y, inst.layer);
+      this.createInstance(item, inst.x, inst.y, inst.layer, inst.instance);
     }
   }
 
-  createInstance(item, x, y, layer = 0) {
+  createInstance(item, x, y, layer = 0, instanceNumber = 0) {
     const ext = item.objectType >= 32;
     if (!SUPPORTED_TYPES.has(item.objectType) && !(ext && extensionFor(this.rt.game, item.objectType))) {
       const t = item.objectType;
@@ -82,6 +85,7 @@ export class FrameState {
       }
     }
     const instance = new Instance(this.rt, item, x, y, layer);
+    instance.instanceNumber = instanceNumber;
     // anaconda ObjectPlayer.initialize: hidden unless "visible at start"
     const newFlags = item.properties?.newFlags;
     if (item.objectType > OBJ.BACKDROP && newFlags && !newFlags.VisibleAtStart) {

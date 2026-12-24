@@ -1,0 +1,35 @@
+{
+ "dir": "CF25-Lobotector",
+ "comment": "INI++: ohne Datei gelten die Vorgaben 90 (Ton) und 70 (Musik); die Regler finden sich über die Instanznummer (Bedingung -49) und stehen wie im Original unter Wine bei 357 und 317. „OK“ schreibt beide Werte.",
+ "frame": 1,
+ "seed": 1,
+ "duration": 9,
+ "steps": [
+  {
+   "t": 5,
+   "assert": "__knp.runtime.globalValues[18] === 90 && __knp.runtime.globalValues[12] === 70"
+  },
+  {
+   "t": 6,
+   "click": [
+    240,
+    243
+   ]
+  },
+  {
+   "t": 7,
+   "assert": "__knp.runtime.frameState.byHandle.get(7).map((i) => i.x).join() === '357,317'"
+  },
+  {
+   "t": 7.2,
+   "click": [
+    240,
+    290
+   ]
+  },
+  {
+   "t": 8.5,
+   "assert": "(() => { const f = __knp.runtime.vfs.ini('C:\\\\GAME\\\\settings.ini'); return f.get('', 'Sound') === '90' && f.get('', 'Music') === '70'; })()"
+  }
+ ]
+}

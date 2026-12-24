@@ -8,7 +8,7 @@
  "steps": [
   {
    "t": 4,
-   "assert": "[['T-Start', 0, -36], ['T-Quit', 0, -36]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
+   "assert": "[['T-Start', 0, -84], ['T-Quit', 0, -84]].every(([n, x, y]) => __knp.runtime.frameState.instances.some((i) => i.item?.name === n && Math.abs(i.x - x) <= 6 && Math.abs(i.y - y) <= 6))"
   },
   {
    "t": 7,

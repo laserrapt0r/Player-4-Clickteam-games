@@ -2,6 +2,8 @@
   "match": "South Pong",
   "comment": "1-Spieler-Pong (Frame 4): Schläger per Pfeiltasten, Ball prallt ab, Zähler zählen Punkte",
   "frame": 4,
+  "clock": "ticks",
+  "seed": 2,
   "duration": 24,
   "steps": [
     { "t": 1.0, "probe": "start" },

@@ -167,7 +167,7 @@ function listExpressions(combo) {
   const S = (inst) => inst?.ext;
   const cur = (s) => (s ? lineAt(s, s.sel) : '');
   const ex = {
-    0: (ev, st, tok, inst) => { const s = S(inst); return s ? (s.sel < 0 ? -1 : s.sel + (-s.indexOffset)) : 0; },
+    0: (ev, st, tok, inst) => { const s = S(inst); return s ? s.sel - s.indexOffset : 0; }, // without a selection one less than the first line (Bibly Revolution steps on from there)
     1: (ev, st, tok, inst) => cur(S(inst)),
     2: (ev, st, tok, inst) => dirLine(cur(S(inst))),
     3: (ev, st, tok, inst) => driveLine(cur(S(inst))),

@@ -173,6 +173,8 @@ export const conditionObjectNames = {
   [-38]: 'IsItalic',
   [-37]: 'IsBold',
   [-45]: 'CompareForObject', // Fusion 2.5: two values, tested per object
+  [-46]: 'IsOnLayer', // number of the layer, from 1
+  [-49]: 'IsInstanceNumber', // number the frame data give each placed object
   [-41]: 'OnEachObject', // Fusion 2.5: loop started by ForEach
   [-36]: 'CompareAlterableString',
   [-35]: 'NamedNodeReached',

@@ -1,6 +1,6 @@
 // Extensions without a picture of their own: fast loops (kcfloop), number
 // and text stores (kcarray, kcstore, gstorex, 1000 Global Values, AssArray,
-// darray), strings (parser, StringManip), clock, trigonometry (kcamath,
+// darray, garray), path finding, strings (parser, StringManip), clock, trigonometry (kcamath,
 // AdvDir), layers, keyboard/joystick, "Platform movement", pause (TimeX).
 //
 // Sources: names and numbers of the actions, conditions and expressions
@@ -1122,7 +1122,123 @@ const ListView = {
   },
 };
 
+// -------------------------------------------------------------- darray
+// "DArray" (Otoczony): list that grows by appending, entries are numbers or
+// texts, counted from 0. File as shipped with the game: line "[3EEArray]",
+// then one line per entry, numbers with "=" before them, and an empty line.
+// Not seen in a file: texts (taken as lines without "=").
+const LIST_HEAD = '[3EEArray]';
+const DynamicList = {
+  create(inst) { inst.ext = { list: [] }; },
+  conditions: {},
+  actions: {
+    8: act((inst, a) => { inst.ext.list.push(str(a(0))); }), // append text
+    9: act((inst, a) => { inst.ext.list.push(num(a(0))); }), // append number
+    17: act((inst) => { inst.ext.list = []; }),
+    58: act((inst, a, interp) => { // save
+      const lines = inst.ext.list.map((v) => (typeof v === 'number' ? `=${v}` : v));
+      interp.rt.vfs?.write(str(a(0)), textToBytes([LIST_HEAD, ...lines, '', ''].join('\r\n')));
+    }),
+    59: act((inst, a, interp) => { // load
+      const data = interp.rt.vfs?.read(str(a(0)));
+      const lines = data ? bytesToText(data).split(/\r?\n/) : [];
+      if (lines.shift() !== LIST_HEAD) return;
+      for (let i = 0; i < 2 && lines.at(-1) === ''; i++) lines.pop();
+      inst.ext.list = lines.map((v) => (v.startsWith('=') ? num(v.slice(1)) : v));
+    }),
+  },
+  expressions: {
+    0: expr(0, (inst) => inst.ext.list.length),
+    2: expr(1, (inst, [i]) => str(inst.ext.list[int(i)])),
+    3: expr(1, (inst, [i]) => num(inst.ext.list[int(i)])),
+  },
+};
+
+// -------------------------------------------------------------- garray
+// "Global Array object": cells counted from 0, shared under the object's
+// name. File written by the unmodified Funny Furries 2 Xmas: all 300 cells as
+// text, a tab after each.
+const GLOBAL_CELLS = 300;
+const GlobalArray = {
+  create(inst, r, rt) { inst.ext = sharedStore(rt, inst, 'garray', () => ({ cells: new Array(GLOBAL_CELLS).fill(0) })); },
+  conditions: {},
+  actions: {
+    2: act((inst, a) => setGlobalCell(inst, a(1), num(a(0)))),
+    3: act((inst, a) => setGlobalCell(inst, a(1), str(a(0)))), // (entrancegat: name of the player)
+    4: act((inst, a, interp) => { interp.rt.vfs?.write(str(a(0)), textToBytes(inst.ext.cells.map((v) => `${v}\t`).join(''))); }),
+    6: act((inst, a, interp) => {
+      const data = interp.rt.vfs?.read(str(a(0)));
+      if (data) bytesToText(data).split('\t').slice(0, GLOBAL_CELLS).forEach((v, i) => { if (v !== '') inst.ext.cells[i] = v; });
+    }),
+  },
+  expressions: { 0: expr(1, (inst, [i]) => num(inst.ext.cells[int(i)])) },
+};
+function setGlobalCell(inst, index, v) {
+  const i = int(index);
+  if (i >= 0 && i < GLOBAL_CELLS) inst.ext.cells[i] = v;
+}
+
+// ------------------------------------------------------------ pathfind
+// "Pathfinding object" (Bibly Revolution): grid of cells with obstacles, the
+// path is walked node by node. The meaning follows from the events of the
+// game; its original does not get as far as a level under Wine. Not observed
+// and therefore chosen: steps only to the four neighbours (a path never cuts
+// the corner of an obstacle), the start is the first node, clearing the
+// obstacles keeps the path found (the game does so every 2 s while walking).
+const MAX_CELLS = 1 << 20;
+const PathFinder = {
+  create(inst) { inst.ext = { w: 0, h: 0, blocked: new Set(), start: [0, 0], goal: [0, 0], path: [], node: 0 }; },
+  conditions: { 1: cond((inst) => inst.ext.path.length > 0) },
+  actions: {
+    1: act((inst) => { const s = inst.ext; s.path = findPath(s); s.node = 0; }),
+    2: act((inst, a) => { const s = inst.ext, x = int(a(0)), y = int(a(1)); if (inGrid(s, x, y)) s.blocked.add(y * s.w + x); }),
+    4: act((inst, a) => { inst.ext.goal = [int(a(0)), int(a(1))]; }),
+    5: act((inst, a) => { inst.ext.start = [int(a(0)), int(a(1))]; }),
+    6: act((inst) => inst.ext.blocked.clear()),
+    7: act((inst) => { const s = inst.ext; if (s.node < s.path.length - 1) s.node++; }),
+    11: act((inst, a) => { // size of the grid
+      const s = inst.ext, w = int(a(0)), h = int(a(1));
+      if (w < 1 || h < 1 || w * h > MAX_CELLS) return;
+      Object.assign(s, { w, h, path: [], node: 0 });
+      s.blocked.clear();
+    }),
+  },
+  expressions: {
+    1: expr(0, (inst) => inst.ext.path[inst.ext.node]?.[0] ?? 0),
+    2: expr(0, (inst) => inst.ext.path[inst.ext.node]?.[1] ?? 0),
+  },
+};
+const inGrid = (s, x, y) => x >= 0 && y >= 0 && x < s.w && y < s.h;
+// shortest path from start to goal, both included; [] without one. The start
+// cell itself may be blocked (the walker stands on it).
+function findPath(s) {
+  const { w, blocked, start, goal } = s;
+  if (!inGrid(s, ...start) || !inGrid(s, ...goal)) return [];
+  const from = start[1] * w + start[0], to = goal[1] * w + goal[0];
+  if (to !== from && blocked.has(to)) return [];
+  const next = new Map([[to, to]]); // searched from the goal, so that the links lead there
+  const queue = [to];
+  for (let q = 0; q < queue.length && !next.has(from); q++) {
+    const c = queue[q], x = c % w, y = (c - x) / w;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = c + dy * w + dx;
+      if (!inGrid(s, x + dx, y + dy) || next.has(n) || (n !== from && blocked.has(n))) continue;
+      next.set(n, c);
+      queue.push(n);
+    }
+  }
+  if (!next.has(from)) return [];
+  const path = [];
+  for (let c = from; ; c = next.get(c)) {
+    path.push([c % w, Math.floor(c / w)]);
+    if (c === to) return path;
+  }
+}
+
 export const DATA_EXTENSIONS = {
+  darray: DynamicList,
+  garray: GlobalArray,
+  pathfind: PathFinder,
   listview: ListView,
   'clickteam-movement-controller': MovementController,
   move: Mover,

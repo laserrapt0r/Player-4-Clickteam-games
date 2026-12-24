@@ -287,7 +287,34 @@ const IniPlus = {
   },
 };
 
+// --------------------------------------------------------------- INI++
+// "Ini++ v1.5" (Lobotector): Datei wählen, Wert setzen (Gruppe, Eintrag, 0,
+// Wert), Wert lesen mit Vorgabe (Gruppe, Eintrag, Vorgabe). Am unveränderten
+// Original gesehen: ohne Datei gelten die Vorgaben, die Gruppe "" steht als
+// "[]" in der Datei. EDITDATA: u8 1, Dateiname (C-String).
+const number = (v) => Number(v) || 0;
+const IniPlusPlus = {
+  create(inst, r) {
+    let file = '';
+    try { r.skip(1); file = r.ascii(); } catch { /* leer */ }
+    inst.ext = { file, ini: true };
+  },
+  conditions: {},
+  actions: {
+    14: { executeInstance(interp, e, inst) { iniOf(interp.rt, inst)?.set(str(interp.expr(e, 0)), str(interp.expr(e, 1)), number(interp.expr(e, 3))); } },
+    43: { executeInstance(interp, e, inst) { inst.ext.file = str(interp.expr(e, 0)); } },
+  },
+  expressions: {
+    8: (ev, st, tok, inst) => {
+      const [g, i, preset] = ev.args(st, 3);
+      const v = inst ? iniOf(ev.interp.rt, inst)?.get(str(g), str(i)) : '';
+      return v ? Number.parseFloat(v) || 0 : number(preset);
+    },
+  },
+};
+
 export const APP_EXTENSIONS = {
+  'ini++': IniPlusPlus,
   kctitle: KcTitle,
   kcshare: Inert,
   kcprint: KcPrint,

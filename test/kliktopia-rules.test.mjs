@@ -11,6 +11,7 @@ import { bandedStops } from '../src/runtime/render.js';
 import { DRAW_EXTENSIONS } from '../src/runtime/ext-draw.js';
 import { ByteReader } from '../src/format/bytereader.js';
 import { readAnimation, readObjectCommon } from '../src/format/loaders/objects.js';
+import { APP_EXTENSIONS } from '../src/runtime/ext-apps.js';
 import { DATA_EXTENSIONS } from '../src/runtime/ext-data.js';
 import { convertOldEvents } from '../src/format/oldevents.js';
 import { distinctPalette, paletteInk } from '../src/format/paletteink.js';
@@ -29,6 +30,77 @@ const u16 = (v) => String.fromCharCode(v & 255, v >> 8);
 const text = (v) => u16(v.length + 1) + v + '\0';
 const ROWS = [['A', '5', '1'], ['B', '1000', '2'], ['C', '-', '3'], ['D', '100', '4'], ['E', '30', '5'], ['F', '100', '6'], ['G', '9', '7']];
 const FILE = `ListView${u16(3)}${u16(7)}${[128, 64, 64].map((w) => u16(w) + u16(0) + text('Column')).join('')}${ROWS.flat().map(text).join('')}`;
+
+// runs actions/expressions of an extension on an instance of its own
+function extension(def, files = {}, data = new Uint8Array(16)) {
+  const vfs = new VirtualFS(new Map(Object.entries(files).map(([n, v]) => [n, textToBytes(v)])), 'ext-test');
+  const rt = { vfs };
+  const inst = { item: { name: 'X' }, objectType: 40 };
+  def.create(inst, new ByteReader(data), rt);
+  const interp = { rt, expr: (e, i) => e.args[i] };
+  return {
+    act: (n, ...args) => def.actions[n].executeInstance(interp, { args }, inst),
+    get: (n, ...args) => def.expressions[n]({ args: () => args, interp }, {}, {}, inst),
+    is: (n) => def.conditions[n].checkInstance(interp, { args: [] }, inst),
+    file: (n) => { const b = vfs.read(n); return b && String.fromCharCode(...b); },
+  };
+}
+
+test('DArray: list file as shipped with Otoczony', () => {
+  const FILE1 = '[3EEArray]\r\n=28\r\n=565\r\n=124\r\n\r\n';
+  const x = extension(DATA_EXTENSIONS.darray, { 'p4.dat': FILE1 });
+  x.act(59, 'p4.dat');
+  assert.deepEqual([x.get(0), x.get(3, 0), x.get(3, 2), x.get(3, 3)], [3, 28, 124, 0]);
+  x.act(58, 'q.dat');
+  assert.equal(x.file('q.dat'), FILE1);
+  x.act(17); x.act(9, 500); x.act(8, 'BROO');
+  assert.deepEqual([x.get(0), x.get(3, 0), x.get(2, 1), x.get(2, 7)], [2, 500, 'BROO', '']);
+});
+
+test('Global Array: file as written by Funny Furries 2 Xmas', () => {
+  const FILE2 = `0\t0\t7\t${'0\t'.repeat(297)}`;
+  const x = extension(DATA_EXTENSIONS.garray, { 'a.ini': FILE2 });
+  x.act(6, 'a.ini');
+  assert.deepEqual([x.get(0, 2), x.get(0, 1), x.get(0, 400)], [7, 0, 0]);
+  x.act(4, 'b.ini');
+  assert.equal(x.file('b.ini'), FILE2);
+  x.act(2, 5, 1);
+  assert.equal(x.get(0, 1), 5);
+});
+
+test('INI++: preset without entry, group without name', () => {
+  const x = extension(APP_EXTENSIONS['ini++']);
+  x.act(43, 'settings.ini', 0);
+  assert.equal(x.get(8, '', 'Sound', 90), 90);
+  x.act(14, '', 'Sound', 0, 0);
+  assert.equal(x.get(8, '', 'Sound', 90), 0);
+  const y = extension(APP_EXTENSIONS['ini++'], { 'settings.ini': '[]\r\nMusic=70\r\nSound=90' });
+  y.act(43, 'C:\\GAME\\settings.ini', 0);
+  assert.equal(y.get(8, '', 'music', 1), 70);
+});
+
+test('Text object: box of the size in the file', () => {
+  const t = new Instance({}, { handle: 1, objectType: 3, properties: { text: { width: 480, height: 80, paragraphs: [] } } }, 0, 256);
+  t.updateBoundingBox();
+  assert.deepEqual([t.x1, t.y1, t.x2, t.y2], [0, 256, 480, 336]);
+});
+
+test('PathFind: around obstacles, node by node', () => {
+  const x = extension(DATA_EXTENSIONS.pathfind);
+  const walk = () => { const p = []; for (let i = 0; i < 9; i++) { p.push(`${x.get(1)},${x.get(2)}`); x.act(7); } return [...new Set(p)].join(' '); };
+  x.act(11, 3, 3);
+  x.act(2, 1, 0); x.act(2, 1, 1);
+  x.act(5, 0, 0); x.act(4, 2, 0);
+  assert.equal(x.is(1), false);
+  x.act(1);
+  assert.equal(x.is(1), true);
+  x.act(6);
+  assert.equal(walk(), '0,0 0,1 0,2 1,2 2,2 2,1 2,0');
+  x.act(2, 1, 0); x.act(2, 1, 1); x.act(2, 1, 2); x.act(1);
+  assert.equal(x.is(1), false);
+  x.act(4, 5, 5); x.act(1);
+  assert.equal(x.is(1), false);
+});
 
 function list() {
   const data = new Uint8Array(236);

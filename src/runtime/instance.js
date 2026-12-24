@@ -62,6 +62,7 @@ export class Instance {
     this.x = x;
     this.y = y;
     this.layer = layerIndex;
+    this.instanceNumber = 0; // see IsInstanceNumber; set for objects placed in the editor
     this.destroying = false;
     this.visible = true;
     // RGBA effect of Fusion 2.5 (0x1000): opacity in the top byte
@@ -159,7 +160,8 @@ export class Instance {
         return;
       }
     }
-    const w = this.ext?.width || p.width || 32, h = this.ext?.height || p.height || 32;
+    // (texts keep their size with the text)
+    const w = this.ext?.width || p.width || p.text?.width || 32, h = this.ext?.height || p.height || p.text?.height || 32;
     this.x1 = this.x; this.y1 = this.y;
     this.x2 = this.x + w; this.y2 = this.y + h;
   }
