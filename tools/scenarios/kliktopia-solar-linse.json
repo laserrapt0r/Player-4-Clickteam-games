@@ -1,0 +1,21 @@
+{
+ "match": "Solar_Rescue",
+ "comment": "Lens, eckig (Frame 28, Europa Stufe 3): Die Wasserfläche am Grund bricht den Verlauf darunter nach einem Höhenbild; das Muster wandert je 20 ms einen Punkt nach rechts (am Original gemessen)",
+ "frame": 28,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 8,
+ "steps": [
+  {
+   "t": 1,
+   "assert": "(() => { __knp.runtime.centerDisplayY=function(){this.scrollY=1200;this.syncView();}; __knp.runtime.centerDisplayY(); return true; })()"
+  },
+  {
+   "t": 4,
+   "assert": "(() => { const r=__knp.runtime, s=r.frameState.instances.find((i)=>i.item.name==='Lens').ext; if(s.round||s.map!==725||s.strength!==1||s.mapX<100||s.mapY!==0||!s.heights) throw new Error(JSON.stringify([s.round,s.map,s.strength,s.mapX,s.mapY,!!s.heights])); let n=0; for(let i=1;i<s.heights.length;i++) if(s.heights[i]!==s.heights[i-1]) n++; if(n<1000) throw new Error('flach '+n); return true; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

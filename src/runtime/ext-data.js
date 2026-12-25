@@ -1034,6 +1034,9 @@ const Mover = {
     3: expr(0, (inst) => inst.ext.gravity),
     4: expr(0, (inst) => Math.trunc(inst.ext.vx) + 0),
     5: expr(0, (inst) => Math.trunc(inst.ext.vy) + 0),
+    // direction of the gravity, 270 = down before anything sets it: the compass
+    // needle of The Modarchive Story II, original game, first gravity switch untouched
+    7: expr(0, (inst) => inst.ext.angle),
     13: expr(4, (inst, [x1, y1, x2, y2]) => Math.trunc(Math.hypot(num(x2) - num(x1), num(y2) - num(y1)))),
     14: expr(4, (inst, a) => Math.trunc(angleBetween(...a))),
   },
@@ -1041,6 +1044,22 @@ const Mover = {
 const heading = (s) => (s.vx || s.vy ? ((Math.atan2(-s.vy, s.vx) * 180) / Math.PI + 360) % 360 : 0);
 function polar(s, v, angle) { const r = (angle * Math.PI) / 180; s.vx = v * Math.cos(r); s.vy = -v * Math.sin(r); }
 function push(s, force, angle) { const r = (angle * Math.PI) / 180; s.vx += (force / 100) * Math.cos(r); s.vy -= (force / 100) * Math.sin(r); }
+
+// ------------------------------------------------------- platswing
+// Swinging blades of Arvoesine, the only known use. Measured there on the
+// original (406 pictures, six swings): expression 5 is the angle, it starts at
+// the outer end with the angle of the settings (55) when the frame starts, is
+// not damped and swings back after 136.6 ticks. How the period follows from
+// the settings is unknown, there is only this one set of values.
+// Actions 0, 1 and 8 name helper objects the game never shows.
+const SWING_TICKS = 136.6;
+const PlatformSwing = {
+  create(inst, r) { r.seek(8); inst.ext = { start: num(r.ascii()), ticks: 0, running: false }; },
+  update(inst) { if (inst.ext.running) inst.ext.ticks++; },
+  conditions: {},
+  actions: { 0: nothing, 1: nothing, 8: nothing, 9: act((inst) => { inst.ext.running = true; }) },
+  expressions: { 5: expr(1, ({ ext: s }) => s.start * Math.cos((2 * Math.PI * s.ticks) / SWING_TICKS)) },
+};
 
 // ----------------------------------------------------------- a2pgv
 // Numbers kept for the whole game: action n sets number n, expression n
@@ -1382,6 +1401,7 @@ export const DATA_EXTENSIONS = {
   listview: ListView,
   'clickteam-movement-controller': MovementController,
   move: Mover,
+  platswing: PlatformSwing,
   a2pgv: NumberedValues,
   kcfloop: FastLoops,
   gffloop: FastLoops,

@@ -874,7 +874,7 @@ async function playGame(page, report, outDir, isCrashed) {
     const shotTimes = SHOTS.map((s) => Math.min(s * 1000, durationMs));
     let nextShot = 0;
     let lastFrame = null;
-    let firstTicks = null;
+    let firstTicks = null, lastTicks = 0;
     while (!done) {
       const el = Date.now() - t0;
       if (isCrashed()) { report.status = 'crashed'; break; }
@@ -885,7 +885,9 @@ async function playGame(page, report, outDir, isCrashed) {
         if (++unresponsive >= 3) { report.status = 'hung'; report.hungAtMs = el; break; }
       } else {
         unresponsive = 0;
-        if (firstTicks === null) firstTicks = { t: s.t, at: el };
+        // a reload within the scenario starts the count again
+        if (firstTicks === null || s.t < lastTicks) firstTicks = { t: s.t, at: el };
+        lastTicks = s.t;
         report.lastTicks = { t: s.t, at: el };
         if (s.f !== lastFrame) {
           report.frames.push({ atMs: el, index: s.f, name: s.n, instances: s.i, after: lastInput });

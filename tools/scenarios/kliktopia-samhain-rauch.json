@@ -1,0 +1,37 @@
+{
+ "match": "TGF-Samhain",
+ "comment": "Bullet 22: Der Rauch am Scheiterhaufen (Frame 5) sinkt erst, steigt dann immer schneller (am Original gemessen). Die Ansicht springt zum Feuer, obwohl ein früheres Ereignis zum selben Animationsende das Objekt löscht",
+ "frame": 5,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 21,
+ "steps": [
+  {
+   "t": 3,
+   "key": "Enter"
+  },
+  {
+   "t": 5.5,
+   "key": "Enter"
+  },
+  {
+   "t": 8,
+   "key": "Enter"
+  },
+  {
+   "t": 10.5,
+   "key": "Enter"
+  },
+  {
+   "t": 12,
+   "key": "Enter"
+  },
+  {
+   "t": 20.5,
+   "assert": "(() => { const o=__knp.runtime.frameState.instances.find((i)=>i.item.name==='Bullet Object').ext; const y=Math.min(...o.list.map((p)=>p.y)), xs=o.list.map((p)=>p.x); if(o.pull!==-0.04||o.list.length<13||y>75||Math.max(...xs)-Math.min(...xs)<3) throw new Error(JSON.stringify([o.pull,o.list.length,y])); if(!(__knp.runtime.scrollX>200)) throw new Error('Ansicht '+__knp.runtime.scrollX); return true; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

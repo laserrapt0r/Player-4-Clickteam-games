@@ -456,8 +456,11 @@ export const CONDITIONS = {
   AnimationFinished: {
     check(interp, e) {
       if (e.triggered) {
+        // An earlier event for the same end of animation may have destroyed
+        // the object; the later ones still run (Samhain, frame 5: event 5
+        // destroys the flash, event 24 moves the view)
         const inst = interp.takePayload(e);
-        if (!inst || !interp.getInstances(e).includes(inst)) return false;
+        if (!inst || !(inst.destroying === true || interp.getInstances(e).includes(inst))) return false;
         interp.selectFor(e, [inst]);
         return true;
       }

@@ -945,22 +945,27 @@ const Cursor = {
 };
 
 // ---------------------------------------------------------------- bullet
-// Particles of The Games Factory (Aquanoid 2): copies of an object's picture
-// fly away from a point, slow down and fade. Measured on the unmodified game
-// under Wine, every tick of the bursts in its opening sequence (180
-// particles, 2 degrees apart): speed 3000 = 3 pixels per tick at the start,
-// 0.03 less with each tick; drawn at the truncated place, the newest below
-// the others, with a quarter of the opacity at first, falling with the third
-// power of the time left; all at the place of the extension in the drawing
-// order. Whether positive angles turn clockwise is less certain (the bursts
-// are nearly symmetric). EDITDATA: speed at 270, most particles 284,
-// life in ticks 294.
+// Particles of The Games Factory: copies of an object's picture fly away
+// from a point, slow down and fade. Measured on the unmodified games under
+// Wine. Aquanoid 2, every tick of the bursts in its opening sequence (180
+// particles, 2 degrees apart, life 20): speed 3000 = 3 pixels per tick at
+// the start, 0.03 less with each tick; drawn at the truncated place, the
+// newest below the others; opacity a quarter at first, falling with the
+// third power of the time left; all at the place of the extension in the
+// drawing order. Samhain, frame 5 (smoke, life 75, 300 pictures): the shot
+// at -90 degrees first goes down, so positive angles turn anticlockwise;
+// the opacity follows the ticks left, not their share of the life, and ends
+// at about one half (dense foot of the smoke). EDITDATA: speed at 270,
+// random spread at 276 (taken as tenths of a degree to both sides; +-7 to
+// +-10 degrees seen for 70), most particles 284, life in ticks 294.
 const BULLET_SLOWDOWN = 0.03;
+const bulletOpacity = (left) => Math.min(0.5, 0.25 * (left / 20) ** 3);
 const Bullets = {
   create(inst, r) {
-    const s = inst.ext = { speed: 3, max: 200, life: 20, image: -1, list: [] };
+    const s = inst.ext = { speed: 3, max: 200, life: 20, spread: 0, pull: 0, image: -1, list: [] };
     try {
       r.seek(270); s.speed = r.i16() / 1000;
+      r.seek(276); s.spread = r.i16();
       r.seek(284); s.max = r.i16();
       r.seek(294); s.life = Math.max(1, r.i16());
     } catch { /* short */ }
@@ -973,7 +978,7 @@ const Bullets = {
     const full = ctx.globalAlpha;
     for (let i = s.list.length - 1; i >= 0; i--) {
       const p = s.list[i];
-      ctx.globalAlpha = full * 0.25 * (1 - p.age / s.life) ** 3;
+      ctx.globalAlpha = full * bulletOpacity(s.life - p.age);
       ctx.drawImage(canvas, Math.floor(p.x) - hotspotX, Math.floor(p.y) - hotspotY);
     }
     ctx.globalAlpha = full;
@@ -986,15 +991,17 @@ const Bullets = {
         p.age++;
         const v = Math.max(0, s.speed - BULLET_SLOWDOWN * p.age);
         p.x += v * p.dx;
-        p.y += v * p.dy;
+        p.fall += s.pull;
+        p.y += v * p.dy + p.fall;
       }
       s.list = s.list.filter((p) => p.age < s.life);
     }),
     1: { // fire from a position (position, angle in tenths of a degree)
       executeInstance(interp, e, inst) {
-        const s = inst.ext, angle = (num(interp.expr(e, 1)) * Math.PI) / 1800;
+        const s = inst.ext, aim = (num(interp.expr(e, 1)) * Math.PI) / 1800;
         for (const { x, y } of interp.positions(e, e.params[0]?.value)) {
-          if (s.list.length < s.max) s.list.push({ x, y, dx: Math.cos(angle), dy: Math.sin(angle), age: 0 });
+          const angle = s.spread ? aim + ((interp.random() * 2 - 1) * s.spread * Math.PI) / 1800 : aim;
+          if (s.list.length < s.max) s.list.push({ x, y, dx: Math.cos(angle), dy: -Math.sin(angle), fall: 0, age: 0 });
         }
       },
     },
@@ -1004,6 +1011,10 @@ const Bullets = {
         if (from) inst.ext.image = from.currentImageHandle;
       },
     },
+    // Vertical pull: so many pixels per tick more with each tick, negative =
+    // upwards. In the smoke of Samhain -30 is 0.04 (+-0.01); that it grows in
+    // proportion is assumed, no other value was measured.
+    22: act((inst, a) => { inst.ext.pull = num(a(0)) / 750; }),
   },
   expressions: {},
 };
@@ -1040,15 +1051,27 @@ function screenPoint(rt, s, x, y) {
 // Measured on the original of DownCounter (all points inside the circle):
 // strength 0.5 shows the point at 0.681 of the distance from the centre,
 // cut off towards the centre. How the factor follows from other strengths is
-// not measured (assumed: magnification grows evenly). Other shapes
-// (Solar Rescue) are not known and not drawn.
+// not measured (assumed: magnification grows evenly).
+// Shape 0 (Solar Rescue, Europa, stage 3) refracts by a height picture (u32
+// at 24), stretched to the size of the object (rows from below) and wrapped
+// in x. A point shows what lies below the lens at the distance of the slope
+// (height here - height at the next point, grey levels * strength); where
+// that lies outside the picture on screen it stays as it is. Action 5 moves
+// the height picture by (x, y). Measured on the original: 550,084 of 550,084
+// points of 452 pictures, one point to the right per call of 5(1, 0). Not
+// measured: strengths other than 1, the slope in x (the scene has nothing to
+// show it; taken like y), y of action 5, action 13 (called once at the
+// start, no effect known), the starting phase in x.
+// The picture lies half the height of the object below its position
+// (measured); in x it covers at least 58..267 from x = 0 (taken: from x).
 const LENS_GROWTH = (1 / 0.681 - 1) / 0.5;
 const Lens = {
   create(inst, r) {
-    const s = inst.ext = { width: 0, height: 0, round: false, strength: 0 };
+    const s = inst.ext = { width: 0, height: 0, round: false, strength: 0, map: 0, mapX: 0, mapY: 0 };
     try {
       r.seek(4); s.width = r.u16(); s.height = r.u16(); s.round = r.u16() === 1;
       r.seek(13); s.strength = num(r.ascii(8).replace(/\0[\s\S]*$/, ''));
+      if (!s.round) { r.seek(24); s.map = r.u32(); }
     } catch { /* short */ }
     inst.updateBoundingBox = function box() {
       this.x1 = this.x - (s.width >> 1); this.y1 = this.y - (s.height >> 1);
@@ -1056,10 +1079,11 @@ const Lens = {
     };
     inst.updateBoundingBox();
   },
-  draw(ctx, inst) {
+  draw(ctx, inst, rt) {
     const s = inst.ext, w = s.width, h = s.height;
+    if (!s.round) { lensRefract(ctx, inst, rt); return; }
     const k = 1 / (1 + LENS_GROWTH * s.strength);
-    if (!s.round || !w || !h || !(k > 0) || k === 1) return;
+    if (!w || !h || !(k > 0) || k === 1) return;
     const m = ctx.getTransform();
     const cx = Math.round(inst.x + m.e), cy = Math.round(inst.y + m.f), rx = w >> 1, ry = h >> 1;
     if (!s.pads || s.pads[0].width !== w || s.pads[0].height !== h) {
@@ -1077,9 +1101,45 @@ const Lens = {
     ctx.restore();
   },
   conditions: {},
-  actions: { 3: act((inst, a) => { inst.ext.strength = num(a(0)); }) },
+  actions: {
+    3: act((inst, a) => { inst.ext.strength = num(a(0)); }),
+    5: act((inst, a) => { inst.ext.mapX += int(a(0)); inst.ext.mapY += int(a(1)); }),
+  },
   expressions: {},
 };
+function lensHeights(s, rt) {
+  const image = rt?.game?.images?.get(s.map);
+  if (!image?.rgba || !s.width || !s.height) return null;
+  const { width: iw, height: ih, rgba } = image, w = s.width, h = s.height;
+  const z = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const iy = ih - 1 - Math.floor((h - 1 - y) * ih / h);
+    for (let x = 0; x < w; x++) z[y * w + x] = rgba[(iy * iw + Math.min(iw - 1, Math.ceil(x * iw / w))) * 4];
+  }
+  return z;
+}
+function lensRefract(ctx, inst, rt) {
+  const s = inst.ext, w = s.width, h = s.height;
+  s.heights ??= lensHeights(s, rt);
+  if (!s.heights || !s.strength) return;
+  const m = ctx.getTransform(), W = ctx.canvas.width, H = ctx.canvas.height;
+  const left = Math.round(inst.x + m.e), top = Math.round(inst.y + m.f) + (h >> 1);
+  const x0 = Math.max(0, left), y0 = Math.max(0, top), x1 = Math.min(W, left + w), y1 = Math.min(H, top + h);
+  if (x1 <= x0 || y1 <= y0) return;
+  const from = new Uint32Array(ctx.getImageData(0, 0, W, H).data.buffer);
+  const out = ctx.createImageData(x1 - x0, y1 - y0), to = new Uint32Array(out.data.buffer);
+  const wrap = (v, n) => ((v % n) + n) % n;
+  for (let y = y0, i = 0; y < y1; y++) {
+    const my = wrap(y - top - s.mapY, h), row = my * w, below = Math.min(h - 1, my + 1) * w;
+    for (let x = x0; x < x1; x++, i++) {
+      const mx = wrap(x - left - s.mapX, w), z = s.heights[row + mx];
+      const sx = x + Math.trunc((z - s.heights[row + (mx + 1) % w]) * s.strength);
+      const sy = y + Math.trunc((z - s.heights[below + mx]) * s.strength);
+      to[i] = from[sx < 0 || sy < 0 || sx >= W || sy >= H ? y * W + x : sy * W + sx];
+    }
+  }
+  ctx.putImageData(out, x0, y0);
+}
 
 // ---------------------------------------------------------------- Flame
 // Fire inside the rectangle of the object. Every tick each point becomes

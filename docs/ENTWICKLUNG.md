@@ -168,7 +168,7 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
 vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Mode7ex, die eckige Form von Lens. Fremden Maschinencode oder Windows
+Mode7ex. Fremden Maschinencode oder Windows
 selbst brauchen calldll und ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
@@ -193,9 +193,14 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
 - **PathFind** (`ext-data.js`): Bedeutung nur aus den Ereignissen von Bibly
   Revolution; dessen Levelauswahl bleibt unter Wine schwarz. Angenommen:
   Schritte nur waagerecht und senkrecht, erster Punkt ist der Start.
-- **Bullet** (`ext-draw.js`): Funken als Kopien eines Objektbilds. Radius und
-  Deckkraft je Takt sind gemessen. Weniger sicher: Drehsinn der Winkel und
-  Objekte mit anderer Lebensdauer als 20 Takte.
+- **Bullet** (`ext-draw.js`): Teilchen als Kopien eines Objektbilds. Radius
+  und Deckkraft je Takt stammen aus Aquanoid 2, Drehsinn, Streuung, Funktion
+  22 (senkrechter Zug) und die Grenze der Deckkraft vom Rauch in Samhain,
+  Frame 5 (300 Aufnahmen). Der Zug −30 ist 0,04 ± 0,01 Punkte je Takt²; dass
+  er sich mit der Zahl im gleichen Verhältnis ändert, ist angenommen.
+- **Ende einer Animation** (`conditions.js`, `AnimationFinished`): Löscht ein
+  Ereignis dabei das Objekt, laufen spätere Ereignisse zum selben Ende
+  trotzdem noch. Beleg: In Samhain, Frame 5, springt die Ansicht so zum Feuer.
 - **Zeicheneffekte in TGF/CnC-Dateien** (`tgf.js`, `readInk`): Bits 10–12 des
   Worts bei 0x26, Stärke in Prozent bei 0x3C. „Halbdurchsichtig“ ist am
   Original (Aquanoid 2) verglichen, AND an Wipe 'em! Frame 4 (roter Kreis:
@@ -284,9 +289,19 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   Bibly Revolution), **kcriched** (am Original verglichen), **Select 1**.
 - **Ohne sichtbare Wirkung**: ibar (zählt nur, nie sichtbar), ChipX 5–7 (nur
   ruhende Wände), dragwnd, kcclkblk; DefMenuOps 7 = Klänge ein.
-- **Weiter offen, weil Beleg fehlt**: Bullet 22 (Samhain), PlatSwing
-  (Arvoesine, Stage 5), Lens 5/13 und Mode7ex (Solar Rescue, späte
-  Stufen), „move“ Ausdruck 7 (Modarchive Story II).
+- **PlatSwing** (`ext-data.js`): Pendel der Klingen in Arvoesine (Frame 13),
+  im Original erspielt und über sechs Schwingungen gemessen: ungedämpft ±55°,
+  136,6 Takte. Wie die Dauer aus den Einstellungen folgt, ist offen (nur ein
+  Satz Werte bekannt).
+- **„move“ Ausdruck 7** (`ext-data.js`): Richtung der Schwerkraft, anfangs 270;
+  abgelesen an der Kompassnadel in Modarchive Story II, Frame 2.
+- **Lens, eckig** (`ext-draw.js`): Wasserfläche in Solar Rescue (Europa, Stufe
+  3), im Original erspielt; Höhenbild, Verschiebung in y und Wandern des
+  Musters (Funktion 5) treffen alle 550 084 ausgewerteten Punkte aus 452
+  Bildern. Angenommen: Verschiebung in x wie in y, andere Stärken als 1.
+  Funktion 13 (einmal beim Start) ist ohne bekannte Wirkung.
+- **Weiter offen, weil Beleg fehlt**: Mode7ex (Abspann von Solar Rescue, nur
+  nach einem Sieg in der vierten versteckten Mondstufe zu sehen).
 - **Flame** (`ext-draw.js`): Feuer der zweiten Mars- und Europa-Stufe von Solar
   Rescue. Beide im unveränderten Original erspielt (Regelung über
   Bildschirmbild und Tasten), Takt für Takt aufgenommen; Mischregel, Richtung,

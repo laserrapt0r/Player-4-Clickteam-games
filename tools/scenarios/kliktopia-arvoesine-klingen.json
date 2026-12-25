@@ -1,0 +1,17 @@
+{
+ "match": "MMF2-Arvoesine",
+ "comment": "PlatSwing (Frame 13): Die Klingen pendeln ungedämpft ±55°, etwa 2,7 s je Schwingung (am Original gemessen)",
+ "frame": 13,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 5,
+ "steps": [
+  {
+   "t": 4,
+   "assert": "(() => { const o=__knp.runtime.frameState.instances.find((i)=>i.extDef&&i.ext?.start===55&&'ticks' in i.ext); if(!o||!o.ext.running||o.ext.ticks<100) throw new Error('PlatSwing '+JSON.stringify(o?.ext)); return true; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

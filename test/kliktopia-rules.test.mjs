@@ -214,6 +214,39 @@ test('Bullet: ring of 180 particles as in the original (radius per tick)', () =>
   assert.equal(inst.ext.list.length, 0);
 });
 
+test('Bullet: spread of the direction and vertical pull (smoke of Samhain)', () => {
+  const B = DRAW_EXTENSIONS.bullet;
+  const data = new Uint8Array(308), v = new DataView(data.buffer);
+  v.setInt16(270, 1500, true); v.setInt16(276, 70, true); v.setInt16(284, 200, true); v.setInt16(294, 75, true);
+  const inst = {};
+  B.create(inst, new ByteReader(data));
+  const draws = [0, 0.5, 1];
+  const interp = { expr: (e, i) => e.args[i], positions: () => [{ x: 0, y: 0 }], random: () => draws.shift() };
+  B.actions[22].executeInstance(interp, { args: [-30], params: [] }, inst);
+  for (let i = 0; i < 3; i++) B.actions[1].executeInstance(interp, { args: [0, -900], params: [] }, inst);
+  const angles = inst.ext.list.map((p) => Math.round((Math.atan2(p.dy, p.dx) * 180) / Math.PI));
+  assert.deepEqual(angles, [97, 90, 83]); // -90 points down
+  const y = [];
+  for (let t = 0; t < 70; t++) { B.actions[0].executeInstance(interp, { args: [], params: [] }, inst); y.push(inst.ext.list[1].y); }
+  assert.ok(Math.max(...y) > 13 && Math.max(...y) < 21, 'turns below the start'); // original: about 18
+  assert.ok(y.at(-1) < -50, 'rises');
+});
+
+test('PlatSwing and "move": values measured in Arvoesine and Modarchive Story II', () => {
+  const swing = DATA_EXTENSIONS.platswing, inst = {};
+  const data = new Uint8Array(80); data.set([0x35, 0x35], 8);
+  swing.create(inst, new ByteReader(data));
+  const angle = () => swing.expressions[5]({ args: () => [0] }, [], null, inst);
+  swing.update(inst);
+  assert.equal(angle(), 55); // does not move before action 9
+  swing.actions[9].executeInstance({}, { params: [] }, inst);
+  for (let t = 0; t < 68; t++) swing.update(inst);
+  assert.ok(angle() < -54.9);
+  for (let t = 0; t < 69; t++) swing.update(inst);
+  assert.ok(angle() > 54.9);
+  assert.equal(DATA_EXTENSIONS.move.expressions[7]({ args: () => [] }, [], null, { ext: { angle: 270 } }), 270);
+});
+
 test('The Games Factory: ink effect and strength in percent', () => {
   const head = (effect, percent) => { const h = new Uint8Array(68); h[0x27] = effect; h[0x3c] = percent; return readInk(h); };
   assert.deepEqual(head(0, 50), { inkEffect: 0, inkEffectValue: 0 });
