@@ -1,0 +1,21 @@
+{
+ "match": "Solar_Rescue",
+ "comment": "Mode7ex (Frame 33, Abspann): Der Boden kommt näher (Aktion 11 zieht je Takt 2 ab), die Wolkenschicht liegt mit Oder darüber, läuft einen je Takt voraus und verschwindet beim Ausblenden (am Original gemessen)",
+ "frame": 33,
+ "clock": "ticks",
+ "seed": 1,
+ "duration": 42,
+ "steps": [
+  {
+   "t": 20,
+   "assert": "(() => { const r=__knp.runtime, f=(n)=>r.frameState.instances.find((i)=>i.item.name===n&&!i.destroyed), a=f('Mode 7 ex')?.ext, b=f('Mode 7 ex 2')?.ext; if(!a||!b||a.image!==608||b.image!==609||a.fog!==1000||a.width!==182||a.height!==65||a.value>3600||a.value<3350||a.value-b.value<800||!a.pad) throw new Error(JSON.stringify([a?.image,b?.image,a?.value,b?.value,!!a?.pad])); const g=a.pad.getContext('2d').getImageData(0,0,182,65).data; const seen=new Set(); for(let i=182*4*60;i<182*4*65;i+=4) seen.add(g[i]*65536+g[i+1]*256+g[i+2]); if(seen.size<20) throw new Error('einfarbig '+seen.size); return true; })()"
+  },
+  {
+   "t": 40,
+   "assert": "(() => { const r=__knp.runtime, f=(n)=>r.frameState.instances.find((i)=>i.item.name===n&&!i.destroyed), a=f('Mode 7 ex')?.ext, b=f('Mode 7 ex 2')?.ext; if(!a||b||a.value>1600) throw new Error(JSON.stringify([a?.value,!!b])); if(Object.keys(__knp.snapshot().errors||{}).length) throw new Error('Laufzeitfehler'); return true; })()"
+  }
+ ],
+ "expect": {
+  "running": true
+ }
+}

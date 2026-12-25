@@ -1,13 +1,13 @@
 {
   "match": "Solar_Rescue",
-  "comment": "Europa, Stufe 2: Dampf (Flame) mit Deckkraft nach Wärme; die Fahne zieht nach rechts und lässt den Hintergrund durchscheinen (Original unter Wine)",
+  "comment": "Europa, Stufe 2: Dampf (Flame) mit Deckkraft nach Wärme; die Fahne zieht nach rechts und lässt den Hintergrund durchscheinen (Original unter Wine). Er liegt vor allem, was der Frame anlegt, und hinter dem, was Ereignisse erzeugen oder nach vorn holen",
   "frame": 27,
   "seed": 1,
   "duration": 8,
   "steps": [
     {
       "t": 6,
-      "assert": "(() => { const r=__knp.runtime, o=r.frameState.instances.find((i)=>i.item.name==='Flame Object'&&i.x===72), s=o.ext; if(s.dx!==2||Math.abs(s.dy)>0||!s.opacity||s.opacity.length!==21) throw new Error(JSON.stringify([s.dx,s.dy,s.opacity?.length])); const hot=s.heat.filter((v)=>v>0).length, a=s.canvas.getContext('2d').getImageData(0,0,s.width,s.height).data; let soft=0; for(let i=3;i<a.length;i+=4) if(a[i]>20&&a[i]<200) soft++; if(hot<300||soft<100) throw new Error(hot+','+soft); return true; })()"
+      "assert": "(() => { const r=__knp.runtime, o=r.frameState.instances.find((i)=>i.item.name==='Flame Object'&&i.x===72), s=o.ext; if(s.dx!==2||Math.abs(s.dy)>0||!s.opacity||s.opacity.length!==21) throw new Error(JSON.stringify([s.dx,s.dy,s.opacity?.length])); const hot=s.heat.filter((v)=>v>0).length, a=s.canvas.getContext('2d').getImageData(0,0,s.width,s.height).data; let soft=0; for(let i=3;i<a.length;i+=4) if(a[i]>20&&a[i]<200) soft++; if(hot<300||soft<100) throw new Error(hot+','+soft); const all=r.frameState.instances, at=all.indexOf(o), of=(re)=>all.map((i,k)=>re.test(i.item.name)?k:-1).filter((k)=>k>=0); if(Math.max(...of(/^(50|100|150) platform$|^Fuel$/))>at||Math.max(...of(/^Snow - Particle$/))<at||Math.min(...of(/^Astro-Group-1$/))<at) throw new Error('Reihenfolge '+at); return true; })()"
     }
   ],
   "expect": {

@@ -77,6 +77,10 @@ export class FrameState {
       if (item.properties?.flags?.DoNotCreateAtStart) continue;
       this.createInstance(item, inst.x, inst.y, inst.layer, inst.instance);
     }
+    // Flame lies in front of everything the frame places, but behind what
+    // events create later, even at the start (Solar Rescue, Europa, stage 2)
+    const late = this.instances?.filter((i) => i.extDef?.aboveFrameObjects);
+    if (late?.length) this.instances = [...this.instances.filter((i) => !late.includes(i)), ...late];
   }
 
   createInstance(item, x, y, layer = 0, instanceNumber = 0) {

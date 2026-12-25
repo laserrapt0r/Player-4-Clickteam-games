@@ -167,8 +167,8 @@ klein geschrieben), Kurzformen `act`/`cond`/`expr` in `ext-data.js`:
 - `format/rtf.js`, `runtime/rtf.js`: Objekt „Formatierter Text“.
 
 Bewusst nicht gebaut, weil sie je nur in ein bis drei bekannten Titeln
-vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen,
-Mode7ex. Fremden Maschinencode oder Windows
+vorkommen und ihre Regeln nicht am Original belegt sind: Box2D-Bewegungen.
+Fremden Maschinencode oder Windows
 selbst brauchen calldll und ActiveX. Der Bericht (`telemetry`) nennt sie.
 
 Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`):
@@ -300,12 +300,24 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   Musters (Funktion 5) treffen alle 550 084 ausgewerteten Punkte aus 452
   Bildern. Angenommen: Verschiebung in x wie in y, andere Stärken als 1.
   Funktion 13 (einmal beim Start) ist ohne bekannte Wirkung.
-- **Weiter offen, weil Beleg fehlt**: Mode7ex (Abspann von Solar Rescue, nur
-  nach einem Sieg in der vierten versteckten Mondstufe zu sehen).
+- **Mode7ex** (`ext-draw.js`): Boden im Abspann von Solar Rescue, im
+  unveränderten Original nach dem Sieg in der letzten versteckten Mondstufe
+  aufgenommen. Projektion, Nebel und Oder-Überlagerung daraus bestimmt. An
+  sechs nicht zur Anpassung benutzten Bildern weichen 89–93 % der Punkte je
+  Farbkanal um höchstens 8 ab; der Rest liegt vor allem in fernen Zeilen
+  (Grenzen der verkleinerten Texturstufen sind Bestwerte). Angenommen:
+  Startwert 5000, Zeilenversatz bei anderen Bildhöhen als 200 und 288, andere
+  Bildgrößen. Aktion 72 (einmal beim Start) ist ohne bekannte Wirkung, alle
+  übrigen Funktionen sind unbekannt.
 - **Flame** (`ext-draw.js`): Feuer der zweiten Mars- und Europa-Stufe von Solar
   Rescue. Beide im unveränderten Original erspielt (Regelung über
   Bildschirmbild und Tasten), Takt für Takt aufgenommen; Mischregel, Richtung,
   Tempo, Lage der Abkühlungskarte und Deckkraft daraus bestimmt.
+  Zeichenreihenfolge (`FrameState.populate`): vor allem, was der Frame
+  anlegt, auch vor späteren Listenplätzen, und hinter allem, was Ereignisse
+  erzeugen oder nach vorn holen (Plattformen, Leute, 66 Schneeflocken,
+  Explosion). Dass sie diesen Platz schon vor dem ersten Dampf hat, ist nur
+  aus dem Alter der Flocken geschlossen. Lens dagegen bleibt an ihrem Platz.
 - **Active Picture in MMF 1** (`ext-draw.js`): durchsichtig nur mit Bit 0x10,
   dann in der Farbe des ersten Punkts.
 
@@ -313,10 +325,6 @@ Offene Beobachtungen, bewusst nicht eingebaut:
 
 - Hindernisse: Kein Spiel der Sammlungen lässt Vektor-, Kreis-, Ellipsen-,
   InAndOut- oder SpaceShip-Bewegungen abprallen oder anhalten.
-- Flame und die erzeugten Rauchobjekte liegen in Solar Rescue (Europa, Stufe
-  2) im Original vor Objekten, die im Frame nach der Flame stehen; der Player
-  zeichnet die Flame an ihrem Platz in der Reihenfolge. Eine einzige Szene
-  zeigt nicht, welche Regel dahintersteht.
 
 ### Bewegungsmodule und Objekte weit außerhalb (Fusion 2)
 

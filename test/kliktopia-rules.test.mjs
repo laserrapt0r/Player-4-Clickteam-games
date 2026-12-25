@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { decodeTgfImage, readInk } from '../src/format/tgf.js';
 import { exeBuild, fiveBit, imageToScreen, screenBits } from '../src/format/screencolour.js';
 import { bandedStops } from '../src/runtime/render.js';
-import { DRAW_EXTENSIONS, flameStep } from '../src/runtime/ext-draw.js';
+import { DRAW_EXTENSIONS, flameStep, mode7Pixels } from '../src/runtime/ext-draw.js';
 import { ByteReader } from '../src/format/bytereader.js';
 import { readAnimation, readObjectCommon } from '../src/format/loaders/objects.js';
 import { APP_EXTENSIONS } from '../src/runtime/ext-apps.js';
@@ -491,6 +491,28 @@ test('Flame: mean of the four neighbours, moved on, less the cooling at the sour
   const inst = { x: 0, y: 0 };
   DRAW_EXTENSIONS.flame.create(inst, new ByteReader(data), { game: { images: new Map() } });
   assert.deepEqual([inst.ext.width, inst.ext.height, inst.ext.dx, inst.ext.dy].map((v) => v + 0), [32, 152, 0, 1]);
+});
+
+test('Mode7ex: rows of the picture as a floor, fog of the object, actions by number', () => {
+  const rgba = new Uint8ClampedArray(200 * 200 * 4); // red = column, green = row
+  for (let i = 0; i < 40000; i++) { rgba[i * 4] = i % 200; rgba[i * 4 + 1] = Math.floor(i / 200); rgba[i * 4 + 3] = 255; }
+  const image = { width: 200, height: 200, rgba };
+  const s = { width: 182, height: 65, value: 1000, fog: 0, colour: { r: 0, g: 255, b: 255 } };
+  const p = mode7Pixels(s, image), at = (x, r) => [...p.subarray((r * 182 + x) * 4, (r * 182 + x) * 4 + 4)];
+  assert.deepEqual(at(91, 49), [100, 180, 0, 255]); // middle; 2400 - 1000 / 50 = 2380
+  assert.deepEqual(at(182 - 1, 49), [109, 180, 0, 255]); // 90 * 1000 / (182 * 50) = 9.9
+  assert.deepEqual(at(0, 49), [90, 180, 0, 255]);
+  const f = mode7Pixels({ ...s, fog: 1000 }, image);
+  assert.deepEqual([...f.subarray(91 * 4, 92 * 4)], [0, 255, 255, 255]); // top row: fog only
+  const data = new Uint8Array(80), v = new DataView(data.buffer);
+  v.setUint16(0, 182, true); v.setUint16(2, 65, true); v.setUint32(52, 0xffff00, true); v.setInt32(56, 1000, true); v.setUint16(76, 608, true);
+  const def = DRAW_EXTENSIONS.mode7ex, inst = { x: 0, y: 0, updateBoundingBox() {} };
+  def.create(inst, new ByteReader(data));
+  assert.deepEqual([inst.ext.width, inst.ext.height, inst.ext.fog, inst.ext.image, inst.ext.value], [182, 65, 1000, 608, 5000]);
+  assert.deepEqual(inst.ext.colour, { r: 0, g: 255, b: 255 });
+  def.actions[72].executeInstance({ expr: () => 0 }, {}, inst); // must not throw
+  def.actions[11].executeInstance({ expr: () => 1234 }, {}, inst);
+  assert.equal(inst.ext.value, 1234);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

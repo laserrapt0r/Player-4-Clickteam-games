@@ -1141,6 +1141,84 @@ function lensRefract(ctx, inst, rt) {
   ctx.putImageData(out, x0, y0);
 }
 
+// -------------------------------------------------------------- Mode7ex
+// A picture lying as a floor: row r (0 = top row of the object) shows the
+// picture at x = half its width + (column - half the object) * v / (w * (r + 1)),
+// y = MODE7_ROW - v / (r + 1), both rounded down and wrapped; v is the
+// value of action and expression 11. Far rows take the picture from smaller
+// versions of itself (halved up to a power of two, one point out of 2^level).
+// Fog in the colour of the object: share (i32 at 56) / 256 / (r + 1).
+// EDITDATA: u16 width, height, fog colour at 52, fog at 56, u16 picture at
+// 76. Measured on the unmodified Solar Rescue (credits, stage 33): picture
+// 200 x 200, 97 % of the points of an opaque picture are within 3 of 255; in
+// six pictures not used for the fit (two floors, OR) 78-86 %, within 8 89-93 %.
+// Derived: MODE7_ROW is 0 for the picture 200 high and 96 for the one 288
+// high; 2400 is the smallest positive number that gives both. The sizes of
+// the smaller versions of pictures that are not 200 x 200 are taken from it.
+// v is 5000 before the first action 11 (the object data have no such number);
+// 72, called once at the start, has no effect that could be seen. Not
+// measured: all other actions and the flags at 16-23.
+const MODE7_START = 5000, MODE7_ROW = 2400;
+const MODE7_LEVELS = [1.36, 2.32, 4.64, 9.28, 18.56, 37.1, 74.2]; // best fit, for v / (r + 0.5)^2
+export function mode7Pixels({ width: w, height: h, value, fog, colour }, image, out = new Uint8ClampedArray(w * h * 4)) {
+  const { width: iw, height: ih, rgba } = image;
+  const wrap = (v, n) => ((v % n) + n) % n;
+  const tables = new Map(); // point of the picture -> point shown, per size and level
+  const table = (n, level) => {
+    const key = n * 32 + level;
+    if (!tables.has(key)) {
+      const full = 2 ** Math.ceil(Math.log2(n)), size = Math.max(1, full >> level);
+      tables.set(key, Int32Array.from({ length: n }, (_, at) => (!level ? at
+        : Math.min(n - 1, Math.floor(((Math.floor(at * size / n) + 1) * (full / size) - 0.6) * n / full)))));
+    }
+    return tables.get(key);
+  };
+  for (let r = 0, i = 0; r < h; r++) {
+    const steep = Math.abs(value) / (r + 0.5) ** 2;
+    const level = MODE7_LEVELS.filter((limit) => steep > limit).length, columns = table(iw, level);
+    const row = table(ih, level)[wrap(Math.floor(MODE7_ROW - value / (r + 1)), ih)] * iw;
+    const f = Math.min(1, Math.max(0, fog / 256 / (r + 1)));
+    for (let x = 0; x < w; x++, i += 4) {
+      const from = (row + columns[wrap(Math.floor((iw >> 1) + (x - (w >> 1)) * value / (w * (r + 1))), iw)]) * 4;
+      out[i] = rgba[from] * (1 - f) + colour.r * f;
+      out[i + 1] = rgba[from + 1] * (1 - f) + colour.g * f;
+      out[i + 2] = rgba[from + 2] * (1 - f) + colour.b * f;
+      out[i + 3] = 255;
+    }
+  }
+  return out;
+}
+const Mode7 = {
+  create(inst, r) {
+    const s = inst.ext = { width: 0, height: 0, value: MODE7_START, fog: 0, colour: rgbOf(0), image: 0 };
+    try {
+      s.width = r.u16(); s.height = r.u16();
+      r.seek(52); s.colour = { r: r.byte(), g: r.byte(), b: r.byte() };
+      r.seek(56); s.fog = r.i32();
+      r.seek(76); s.image = r.u16();
+    } catch { /* short */ }
+    inst.updateBoundingBox();
+  },
+  draw(ctx, inst, rt) {
+    const s = inst.ext, image = rt?.game?.images?.get(s.image);
+    if (!image?.rgba || !s.width || !s.height) return;
+    if (!s.pad) { s.pad = document.createElement('canvas'); s.pad.width = s.width; s.pad.height = s.height; }
+    if (s.drawn !== s.value) {
+      const g = s.pad.getContext('2d'), out = g.createImageData(s.width, s.height);
+      mode7Pixels(s, image, out.data);
+      g.putImageData(out, 0, 0);
+      s.drawn = s.value;
+    }
+    ctx.drawImage(s.pad, Math.floor(inst.x), Math.floor(inst.y));
+  },
+  conditions: {},
+  actions: {
+    11: act((inst, a) => { inst.ext.value = num(a(0)); }),
+    72: nothing,
+  },
+  expressions: { 11: expr(0, (inst) => inst.ext.value) },
+};
+
 // ---------------------------------------------------------------- Flame
 // Fire inside the rectangle of the object. Every tick each point becomes
 // the mean of the four neighbours of the point it comes from (`speed`
@@ -1175,6 +1253,7 @@ export function flameStep(heat, w, h, dx, dy, coolAt) {
 const brightness = ({ width, height, rgba }) => Uint8Array.from({ length: width * height }, (_, i) => (rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3);
 const Flame = {
   ignoresInk: true,
+  aboveFrameObjects: true, // see FrameState.populate
   create(inst, r, rt) {
     const s = inst.ext = { width: 0, height: 0, heat: null, hot: false, dx: 0, dy: 0, colours: null, cooling: null, opacity: null, canvas: null };
     try {
@@ -1241,6 +1320,7 @@ export const DRAW_EXTENSIONS = {
   flame: Flame,
   getpix: GetPixel,
   lens: Lens,
+  mode7ex: Mode7,
   bullet: Bullets,
   kcboxa: SystemBox,
   kcboxb: SystemBox,
