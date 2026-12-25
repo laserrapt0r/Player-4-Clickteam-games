@@ -58,3 +58,27 @@ export function paletteInk(effect, palette, to, from) {
     to[i] = c.r; to[i + 1] = c.g; to[i + 2] = c.b; to[i + 3] = 255;
   }
 }
+
+// The same in games with more colours: the bits of the colour values.
+// Measured on Solar Rescue (OR over textured blocks). `from` may be
+// translucent, then the result is mixed in.
+export function colourInk(effect, to, from) {
+  for (let i = 0; i + 3 < to.length; i += 4) {
+    const alpha = from[i + 3];
+    if (!alpha) continue;
+    for (let c = i; c < i + 3; c++) {
+      const v = effect === 3 ? to[c] ^ from[c] : effect === 4 ? to[c] & from[c] : to[c] | from[c];
+      to[c] = alpha === 255 ? v : to[c] + Math.round((v - to[c]) * alpha / 255);
+    }
+  }
+}
+
+// Values of 0 and 255 only: difference, multiply and screen of the canvas
+// give the same result, without reading the picture back.
+export function onlyFullValues(rgba) {
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (!rgba[i + 3]) continue;
+    for (let c = i; c < i + 3; c++) if (rgba[c] !== 0 && rgba[c] !== 255) return false;
+  }
+  return true;
+}

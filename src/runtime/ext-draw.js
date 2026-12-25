@@ -1086,17 +1086,18 @@ const Lens = {
 // the mean of the four neighbours of the point it comes from (`speed`
 // pixels against the direction: 0 = up, 90 = right, 180 = down), less the
 // cooling picture there (mean of red, green and blue; the picture repeats
-// over the playfield, one point to the left, and does not move). Action 9
-// heats the points covered by an object. What is not cold is painted opaque
-// in the colours of a picture 64 points high, whatever the ink effect of
-// the object says. Measured on the unmodified Solar Rescue (Mars, stage 2),
-// 1100 consecutive ticks: offset of the cooling picture and direction by
-// correlation (0.42, next best 0.02); 82 % of the points have exactly the
-// colour of the original, the others are about 5 of 64 steps away on
-// average. FLAME_HEAT is the best fit; only downwards at speed 1 was seen.
-// The third picture and the second parameter of action 9 (always 0) have no
-// effect that could be seen. EDITDATA: u16 width, height at 4, colours and
-// cooling picture at 8, i32 direction at 24, speed at 28.
+// over the playfield and does not move). Action 9 heats the points covered
+// by an object. What is not cold is painted in the colours of a picture 64
+// points high, whatever the ink effect of the object says: opaque, or with
+// the opacity given by a third picture (its brightness / 256). Measured on
+// the unmodified Solar Rescue, tick by tick: Mars, stage 2 (down, speed 1,
+// opaque; 82 % of the points have exactly the colour of the original, the
+// others are about 5 of 64 steps away) and Europa, stage 2 (right, speed 2,
+// with opacity; correlation with the cooling picture 0.82 for exactly this
+// shift). FLAME_HEAT is the best fit; the second parameter of action 9
+// (always 0) has no effect that could be seen. EDITDATA: u16 width, height
+// at 4, pictures at 8 (colours, cooling, opacity), i32 direction at 24,
+// speed at 28, byte 56: use the opacity.
 const FLAME_HEAT = 244;
 export function flameStep(heat, w, h, dx, dy, coolAt) {
   const next = new Uint8Array(w * h);
@@ -1111,18 +1112,22 @@ export function flameStep(heat, w, h, dx, dy, coolAt) {
   }
   return next;
 }
+const brightness = ({ width, height, rgba }) => Uint8Array.from({ length: width * height }, (_, i) => (rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3);
 const Flame = {
+  ignoresInk: true,
   create(inst, r, rt) {
-    const s = inst.ext = { width: 0, height: 0, heat: null, hot: false, dx: 0, dy: 0, colours: null, cooling: null, canvas: null };
+    const s = inst.ext = { width: 0, height: 0, heat: null, hot: false, dx: 0, dy: 0, colours: null, cooling: null, opacity: null, canvas: null };
     try {
       r.seek(4); s.width = r.u16(); s.height = r.u16();
       s.colours = rt.game.images.get(r.u16()); s.cooling = rt.game.images.get(r.u16());
+      const opacity = rt.game.images.get(r.u16());
       r.seek(24); const angle = (r.i32() * Math.PI) / 180, speed = r.i32();
       s.dx = Math.round(speed * Math.sin(angle)); s.dy = -Math.round(speed * Math.cos(angle));
+      r.seek(56); if (r.byte() === 1 && opacity?.rgba) s.opacity = brightness(opacity);
     } catch { /* short */ }
     s.heat = new Uint8Array(s.width * s.height);
     const c = s.cooling;
-    s.cool = c?.rgba && Uint8Array.from({ length: c.width * c.height }, (_, i) => (c.rgba[i * 4] + c.rgba[i * 4 + 1] + c.rgba[i * 4 + 2]) / 3);
+    s.cool = c?.rgba && brightness(c);
     inst.updateBoundingBox = function box() {
       this.x1 = this.x; this.y1 = this.y; this.x2 = this.x + s.width; this.y2 = this.y + s.height;
     };
@@ -1132,7 +1137,7 @@ const Flame = {
     const s = inst.ext, c = s.cooling;
     if (!s.hot) return;
     const ox = Math.floor(inst.x), oy = Math.floor(inst.y), mod = (v, n) => ((v % n) + n) % n;
-    s.heat = flameStep(s.heat, s.width, s.height, s.dx, s.dy, (x, y) => (s.cool ? s.cool[mod(oy + y, c.height) * c.width + mod(ox + x + 1, c.width)] : 0));
+    s.heat = flameStep(s.heat, s.width, s.height, s.dx, s.dy, (x, y) => (s.cool ? s.cool[mod(oy + y, c.height) * c.width + mod(ox + x, c.width)] : 0));
     s.hot = s.heat.some((v) => v > 0);
   },
   draw(ctx, inst) {
@@ -1144,11 +1149,10 @@ const Flame = {
     for (let i = 0; i < s.heat.length; i++) {
       if (!s.heat[i]) continue;
       const k = ((s.heat[i] * n) >> 8) * 4;
-      img.data[i * 4] = rgba[k]; img.data[i * 4 + 1] = rgba[k + 1]; img.data[i * 4 + 2] = rgba[k + 2]; img.data[i * 4 + 3] = 255;
+      img.data[i * 4] = rgba[k]; img.data[i * 4 + 1] = rgba[k + 1]; img.data[i * 4 + 2] = rgba[k + 2]; img.data[i * 4 + 3] = s.opacity ? s.opacity[(s.heat[i] * s.opacity.length) >> 8] : 255;
     }
     g.putImageData(img, 0, 0);
     ctx.save();
-    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(s.canvas, Math.floor(inst.x), Math.floor(inst.y));
     ctx.restore();
   },

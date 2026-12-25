@@ -14,7 +14,7 @@ import { readAnimation, readObjectCommon } from '../src/format/loaders/objects.j
 import { APP_EXTENSIONS } from '../src/runtime/ext-apps.js';
 import { DATA_EXTENSIONS } from '../src/runtime/ext-data.js';
 import { convertOldEvents } from '../src/format/oldevents.js';
-import { distinctPalette, paletteInk } from '../src/format/paletteink.js';
+import { colourInk, distinctPalette, onlyFullValues, paletteInk } from '../src/format/paletteink.js';
 import { Instance } from '../src/runtime/instance.js';
 import { mciCommand } from '../src/runtime/extensions.js';
 import { FrameState } from '../src/runtime/framestate.js';
@@ -285,6 +285,16 @@ test('256 colours: AND, OR and XOR combine palette numbers', () => {
   assert.equal(ink(3, 0b1100, 0b1010), 0b0110);
   const to = new Uint8Array(px(9)); paletteInk(4, pal, to, new Uint8Array([1, 1, 1, 0]));
   assert.deepEqual([...to], px(9));
+});
+
+test('more colours: AND, OR and XOR combine the bits of the colour values', () => {
+  const ink = (effect, to, from) => { const t = new Uint8ClampedArray(to); colourInk(effect, t, new Uint8ClampedArray(from)); return [...t]; };
+  assert.deepEqual(ink(5, [0x12, 0x80, 0, 255], [0x21, 0x88, 7, 255]), [0x33, 0x88, 7, 255]);
+  assert.deepEqual(ink(4, [255, 255, 255, 255], [247, 0, 1, 255]), [247, 0, 1, 255]);
+  assert.deepEqual(ink(3, [0xf0, 0xff, 5, 255], [0x3c, 0xff, 0, 255]), [0xcc, 0, 5, 255]);
+  assert.deepEqual(ink(5, [1, 2, 3, 255], [255, 255, 255, 0]), [1, 2, 3, 255]);
+  assert.equal(onlyFullValues([255, 0, 255, 255, 9, 9, 9, 0]), true);
+  assert.equal(onlyFullValues([254, 0, 255, 255]), false);
 });
 
 test('objects that do not follow the playfield move with the window', () => {

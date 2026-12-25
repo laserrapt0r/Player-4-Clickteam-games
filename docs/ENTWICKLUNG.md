@@ -205,6 +205,11 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
   auf Palettennummern, nicht auf Farben. Beleg: Titel von Ancient Sword
   (Gegenlicht, Balken, Schrifteinblendung; XOR dort nicht zu sehen). Gleiche
   Farben einer Palette werden dafür um eine Stufe unterscheidbar gemacht.
+- **XOR, AND, OR in Spielen mit mehr Farben** (`paletteink.js`, `colourInk`)
+  verknüpfen die Bits der Farbwerte. Beleg für OR: Eisblöcke in Solar Rescue
+  (Europa, Stufe 2), ruhende Stellen gleich dem Original; XOR ist daraus
+  geschlossen. Objektbilder nur aus Werten 0 und 255 zeichnet die Leinwand
+  selbst, das Ergebnis ist dasselbe.
 - **Vom Scrollen unabhängige Objekte** (`framestate.js`, `scrolledTo`):
   Objektmerkmal 0x0800, dasselbe Bit in TGF, CnC, MMF 1 und Fusion. Leben,
   Punkte und Statusleisten behalten ihren Platz im Fenster; ihre Koordinaten
@@ -282,11 +287,10 @@ Am unveränderten Original beobachtet (Prüfung: `test/kliktopia-rules.test.mjs`
 - **Weiter offen, weil Beleg fehlt**: Bullet 22 (Samhain), PlatSwing
   (Arvoesine, Stage 5), Lens 5/13 und Mode7ex (Solar Rescue, späte
   Stufen), „move“ Ausdruck 7 (Modarchive Story II).
-- **Flame** (`ext-draw.js`): Feuer der zweiten Marsstufe von Solar Rescue. Im
-  unveränderten Original erspielt (Regelung über Bildschirmbild und Tasten),
-  1100 aufeinanderfolgende Takte aufgenommen, Mischregel und Lage der
-  Abkühlungskarte daraus bestimmt; 82 % der Punkte haben genau die Farbe des
-  Originals. Gesehen nur „abwärts, Tempo 1“, andere Richtungen erschlossen.
+- **Flame** (`ext-draw.js`): Feuer der zweiten Mars- und Europa-Stufe von Solar
+  Rescue. Beide im unveränderten Original erspielt (Regelung über
+  Bildschirmbild und Tasten), Takt für Takt aufgenommen; Mischregel, Richtung,
+  Tempo, Lage der Abkühlungskarte und Deckkraft daraus bestimmt.
 - **Active Picture in MMF 1** (`ext-draw.js`): durchsichtig nur mit Bit 0x10,
   dann in der Farbe des ersten Punkts.
 
@@ -294,6 +298,10 @@ Offene Beobachtungen, bewusst nicht eingebaut:
 
 - Hindernisse: Kein Spiel der Sammlungen lässt Vektor-, Kreis-, Ellipsen-,
   InAndOut- oder SpaceShip-Bewegungen abprallen oder anhalten.
+- Flame und die erzeugten Rauchobjekte liegen in Solar Rescue (Europa, Stufe
+  2) im Original vor Objekten, die im Frame nach der Flame stehen; der Player
+  zeichnet die Flame an ihrem Platz in der Reihenfolge. Eine einzige Szene
+  zeigt nicht, welche Regel dahintersteht.
 
 ### Bewegungsmodule und Objekte weit außerhalb (Fusion 2)
 

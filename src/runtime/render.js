@@ -10,7 +10,7 @@
 // clamped to the frame). computeView() returns that mapping; input.js uses it
 // to turn mouse positions into playfield coordinates.
 
-import { isPaletteInk, paletteInk } from '../format/paletteink.js';
+import { colourInk, isPaletteInk, onlyFullValues, paletteInk } from '../format/paletteink.js';
 import { screenColour } from '../format/screencolour.js';
 import { drawRtf } from './rtf.js';
 import { BITMAP_FONTS, CORE_FONT_DATA, CORE_FONT_WIDTHS, CORE_FONT_WIDTHS_FROM, SYSTEM_FONT_WIDTHS } from './fontmetrics.js';
@@ -848,7 +848,7 @@ function drawShape(ctx, game, shape, x, y, w, h) {
 const INK_COMPOSITE = {
   2: 'difference', // invert (approximation)
   3: 'difference', // XOR
-  4: 'multiply',   // AND
+  4: 'multiply',   // AND  (3 to 5: only where drawBitInk leaves it to the canvas)
   5: 'screen',     // OR
   9: 'lighter',    // ADD
   11: 'lighter',   // SUB (between two inversions, see subtract)
@@ -1122,16 +1122,30 @@ function invertUnder(ctx, inst) {
   ctx.restore();
 }
 
-// XOR/AND/OR of a 256-colour game (paletteink.js): the object is drawn alone
-// on a second canvas and combined pixel by pixel. false: no palette
-function drawPaletteInk(rt, inst, effect) {
+// does an object's picture consist of full and empty colour values only?
+const fullValues = new WeakMap(); // image -> boolean
+function canvasInkExact(rt, inst) {
+  const handle = inst.objectType === 2 ? inst.currentImageHandle : null;
+  const img = handle != null ? rt.game.images?.get?.(handle) : null;
+  if (!img?.rgba) return false;
+  let full = fullValues.get(img);
+  if (full === undefined) fullValues.set(img, full = onlyFullValues(img.rgba));
+  return full;
+}
+
+// XOR/AND/OR (paletteink.js): the object is drawn alone on a second canvas
+// and combined pixel by pixel, in 256-colour games by palette number.
+// false: the canvas operation of INK_COMPOSITE will do
+function drawBitInk(rt, inst, effect) {
   const ctx = rt.ctx;
-  const palette = rt.frameState?.frame?.palette;
-  if (!palette || !ctx.getImageData || typeof document === 'undefined') return false;
+  const palette = rt.game.paletteInk ? rt.frameState?.frame?.palette : null;
+  if (!ctx.getImageData || typeof document === 'undefined') return false;
+  if (!palette && canvasInkExact(rt, inst)) return false;
   const { width, height } = ctx.canvas;
   const m = ctx.getTransform();
   const x0 = Math.max(0, Math.floor(inst.x1 * m.a + m.e)), y0 = Math.max(0, Math.floor(inst.y1 * m.d + m.f));
   const w = Math.min(width, Math.ceil(inst.x2 * m.a + m.e)) - x0, h = Math.min(height, Math.ceil(inst.y2 * m.d + m.f)) - y0;
+  if (!Number.isFinite(w + h)) return false; // an object without a size
   if (w <= 0 || h <= 0) return true; // outside the window
   const layer = rt.inkCanvas ??= document.createElement('canvas');
   if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
@@ -1144,15 +1158,17 @@ function drawPaletteInk(rt, inst, effect) {
   inst.plainInk = true;
   try { drawVisible(rt, inst); } finally { rt.ctx = ctx; inst.plainInk = false; }
   const under = ctx.getImageData(x0, y0, w, h);
-  paletteInk(effect, palette, under.data, own.getImageData(x0, y0, w, h).data);
+  const over = own.getImageData(x0, y0, w, h).data;
+  if (palette) paletteInk(effect, palette, under.data, over); else colourInk(effect, under.data, over);
   ctx.putImageData(under, x0, y0);
   return true;
 }
 
 export function drawInstance(rt, inst) {
   if (!instanceVisible(rt, inst)) return;
+  if (inst.extDef?.ignoresInk) { drawVisible(rt, inst); return; }
   const effect = (inst.ink ? inst.ink.effect : inst.item?.inkEffect ?? 0) & 0xff;
-  if (rt.game.paletteInk && isPaletteInk(effect) && drawPaletteInk(rt, inst, effect)) return;
+  if (isPaletteInk(effect) && drawBitInk(rt, inst, effect)) return;
   if (effect !== 11) { drawVisible(rt, inst); return; }
   // SUB: background minus object, not below 0 (canvas has no such operation:
   // inverted background plus object, inverted again)
@@ -1165,7 +1181,7 @@ function drawVisible(rt, inst) {
   const game = rt.game;
   const item = inst.item;
   if (inst.extDef?.draw) { // extension with a picture (ext-draw.js), in its place in the order
-    applyInk(ctx, item, inst);
+    if (!inst.extDef.ignoresInk) applyInk(ctx, item, inst);
     try { inst.extDef.draw(ctx, inst, rt); } finally { resetInk(ctx); }
     return;
   }
